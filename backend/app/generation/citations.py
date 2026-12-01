@@ -83,7 +83,7 @@ def _build_locator(
     if points:
         details.append(f"Điểm {', '.join(points)}")
     if base and details:
-        return f"{base} — {'; '.join(details)}"
+        return f"{base} ({'; '.join(details)})"
     return base or ("; ".join(details) if details else None)
 
 

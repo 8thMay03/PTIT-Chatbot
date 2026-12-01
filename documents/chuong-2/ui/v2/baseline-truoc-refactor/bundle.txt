@@ -1,0 +1,18 @@
+
+
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+JS tải ban đầu — chat (index.html):
+  assets/chat-73D9YmDz.js  118.77 kB │ gzip 33.35 kB
+  assets/textarea-14Gx_ZpP.js  621.54 kB │ gzip 215.11 kB
+  Tổng gzip: 248.46 kB / ngưỡng 273.30 kB
+
+JS tải ban đầu — admin (admin.html):
+  assets/admin-BZrMUF59.js  207.15 kB │ gzip 59.92 kB
+  assets/textarea-14Gx_ZpP.js  621.54 kB │ gzip 215.11 kB
+  Tổng gzip: 275.02 kB
+
+check:bundle đạt.

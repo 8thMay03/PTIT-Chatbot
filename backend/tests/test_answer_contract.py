@@ -134,6 +134,14 @@ def test_parse_related_questions_accepts_json_and_lines() -> None:
     ]
 
 
+def test_parse_related_questions_takes_text_from_objects() -> None:
+    parse = answer_control.parse_related_questions
+    assert parse('[{"chuoi": "A?"}, {"q": "B?"}]', 3) == ["A?", "B?"]
+    assert parse("[{'chuoi': 'C?'}, {'chuoi': 'D?'}]", 3) == ["C?", "D?"]
+    assert parse("{'chuoi': 'E?'}\n{\"cau_hoi\": \"F?\"}", 3) == ["E?", "F?"]
+    assert parse('[{"chuoi": ""}, {"n": 1}, "G?"]', 3) == ["G?"]
+
+
 def test_document_validity_qt3() -> None:
     today = date(2026, 11, 26)
     assert is_document_valid("active", None, today)

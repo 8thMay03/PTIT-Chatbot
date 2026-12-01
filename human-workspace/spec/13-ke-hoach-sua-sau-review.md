@@ -82,6 +82,18 @@
 ### F9. `check:bundle` không còn chặn kích thước JS ban đầu của app chat — nhỏ
 - `scripts/check-bundle.mjs` ~142 chỉ in tổng. **Sửa:** đặt lại ngưỡng gzip cho JS ban đầu của entry chat = số đo hiện tại (sau F1–F8) + 10%, vượt thì thoát lỗi; ghi số đo và ngưỡng vào Tiến độ.
 
+## Lượt 2 (đã duyệt 2026-12-01: "ok gom vào plan 13 lượt 2 đi")
+> **Làm sau khi plan 15 (refactor FE) xong** — tránh hai việc cùng sửa một file. Đường dẫn FE dưới đây là trước refactor; sau refactor tìm theo tên component.
+
+### L1. Gợi ý "Hỏi tiếp" hiện chuỗi thô `{'chuoi': '…'}` (CN04) — quan trọng
+- **Lỗi:** mô hình (qwen2.5:3b) trả JSON là danh sách object (`[{"chuoi": "…"}]`) thay vì danh sách chuỗi; `parse_related_questions` (`backend/app/generation/answer_control.py:96`) dùng `str(item)` → hiện nguyên object (ảnh `documents/chuong-2/ui/v2/baseline-truoc-refactor/web-05-sources.png`).
+- **Sửa:** phần tử là `dict` → lấy giá trị chuỗi khác rỗng đầu tiên; phần tử là chuỗi dạng `{'khóa': '…'}` / `{"khóa": "…"}` → lấy phần giá trị trong nháy; bỏ phần tử không còn chữ. Không sửa prompt.
+- **Test:** `parse_related_questions('[{"chuoi": "A?"}, {"q": "B?"}]', 3) == ["A?", "B?"]`; dòng `{'chuoi': 'C?'}` → `"C?"`; danh sách chuỗi như cũ không đổi.
+
+### L2. Ô "Nguồn" trong "Sửa thông tin" không được để trống (trả lời câu hỏi F2)
+- **Sửa (chỉ FE):** `EditMetadataSheet` (`DocumentPage.tsx`) — để trống ô Nguồn thì hiện lỗi dưới ô "Nguồn không được để trống", không gửi PATCH. Không thêm API.
+- **Test:** xóa trống ô Nguồn → bấm Lưu → thấy lỗi, không gọi `updateMetadata`.
+
 ## Cách test
 - BE: `cd backend; pytest` toàn bộ (ghi số pass/fail thật) + test mới nêu ở từng mục.
 - FE (nếu có mục FE): `npm run typecheck`, `npx vitest run`, `npm run build`, `npm run check:bundle`.
@@ -106,6 +118,8 @@
 | F7 | ✅ xong: `ChatApp.rename` ([ChatApp.tsx](file:///C:/Users/Admin/personal/PTIT-Chatbot/frontend/src/chat/ChatApp.tsx)) chỉ gọi `chat.setTitle` và `refreshHistory()` khi `convApi.rename` thành công; thêm test `F7` trong [ChatStatesHistory.test.tsx](file:///C:/Users/Admin/personal/PTIT-Chatbot/frontend/src/chat/ChatStatesHistory.test.tsx) (`typecheck` ✅, 2 tệp chat **10 passed**) |
 | F8 | ✅ xong: `AnswerCard` ([AnswerCard.tsx](file:///C:/Users/Admin/personal/PTIT-Chatbot/frontend/src/chat/AnswerCard.tsx)) chỉ dựng `retryButton` khi `latest === true` (cả lỗi trước delta và gián đoạn sau delta); cập nhật test cũ truyền `latest={true}` và thêm test `F8` trong [AnswerCard.test.tsx](file:///C:/Users/Admin/personal/PTIT-Chatbot/frontend/src/chat/AnswerCard.test.tsx) (`typecheck` ✅, 2 tệp chat **10 passed**) |
 | F9 | ✅ xong: đặt ngưỡng gzip cho JS ban đầu của entry `chat (index.html)` trong [check-bundle.mjs](file:///C:/Users/Admin/personal/PTIT-Chatbot/frontend/scripts/check-bundle.mjs): số đo sau F1–F8 = **248.455 B (248.46 kB)**, ngưỡng +10% = **273.301 B (273.30 kB)**; đã xác minh vượt ngưỡng trả exit code 1. Suite FE đầy đủ: `typecheck` ✅, `vitest` **64 tệp / 492 passed**, `build` 8.17s, `check:bundle` đạt |
+| L1 (lượt 2) | ✅ 2026-12-01 (Claude Code): `parse_related_questions` lấy chuỗi từ phần tử object (`_question_text`), đọc được list kiểu Python (`ast.literal_eval`) và dòng `{'khóa': '…'}`; test `test_parse_related_questions_takes_text_from_objects`; `test_answer_contract.py` 15 pass |
+| L2 (lượt 2) | ✅ `EditMetadataSheet`: ô Nguồn trống → lỗi "Nguồn không được để trống" dưới ô, không gửi PATCH; test L2 trong `DocumentPage.test.tsx` |
 
 ## Câu hỏi cho Claude Code
 - **F2 — Xóa `source` trong `PATCH /documents/{id}/metadata`:** Đã kiểm tra `DocumentMetadataUpdate` và `update_document_metadata` tại [routes_quyen.py](file:///C:/Users/Admin/personal/PTIT-Chatbot/backend/app/api/routes_quyen.py#L501-L580): hiện tại chỉ có `clear_expiry: bool = False`, còn vòng lặp `for field in ("title", "source", ...)` bỏ qua khi `value is None` và `value.strip()` nếu truyền chuỗi rỗng `""` sẽ lưu `""` vào DB thay vì `NULL`. Theo plan F2 chưa tự thêm API ở BE; đề xuất bổ sung `clear_source: bool = False` (hoặc coi `source == ""` là `None`) để BE xóa `source` về `NULL` giống `clear_expiry`.

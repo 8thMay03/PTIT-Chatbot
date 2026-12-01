@@ -1,0 +1,163 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/api/errors";
+
+const mockExperiment = {
+  get: vi.fn(),
+  save: vi.fn(),
+};
+const mockModels = {
+  registry: vi.fn(),
+  activate: vi.fn(),
+};
+const mockNotify = {
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+  loading: vi.fn(),
+  dismiss: vi.fn(),
+};
+
+vi.mock("@/api/admin", () => ({
+  experiment: mockExperiment,
+  models: mockModels,
+}));
+
+vi.mock("@/lib/notify", () => ({
+  notify: mockNotify,
+}));
+
+const { ConfigPage } = await import("./ConfigPage");
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function buttonByText(scope: Element, text: string): HTMLButtonElement | undefined {
+  return [...scope.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === text);
+}
+
+describe("ConfigPage", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    if (typeof globalThis.ResizeObserver === "undefined") {
+      globalThis.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    mockExperiment.get.mockResolvedValue({
+      experiment: {
+        normalization_enabled: true,
+        follow_up_rewrite_enabled: true,
+        retrieval_mode: "hybrid",
+        reranker_enabled: true,
+        cache_enabled: true,
+        chunk_strategy: "legal",
+      },
+    });
+    mockModels.registry.mockResolvedValue({
+      profiles: [{ id: "p1", kind: "llm", name: "Qwen 7B", provider: "ollama" }],
+      active: { llm: null, embedding: null, reranker: null },
+    });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("đếm thay đổi chưa lưu, cho phép Hoàn tác và gọi toast thành công khi lưu", async () => {
+    mockExperiment.save.mockResolvedValue({
+      experiment: {
+        normalization_enabled: true,
+        follow_up_rewrite_enabled: true,
+        retrieval_mode: "vector",
+        reranker_enabled: false,
+        cache_enabled: true,
+        chunk_strategy: "legal",
+      },
+    });
+
+    await act(async () => {
+      root.render(<ConfigPage />);
+    });
+
+    await vi.waitFor(() => expect(container.querySelector('[aria-label="Xếp hạng lại"]')).not.toBeNull());
+    expect(container.textContent).not.toContain("thay đổi chưa lưu");
+
+    const rerankSwitch = container.querySelector<HTMLButtonElement>('[aria-label="Xếp hạng lại"]')!;
+    const vectorBtn = buttonByText(container, "Vector")!;
+    await act(async () => {
+      rerankSwitch.click();
+      vectorBtn.click();
+    });
+
+    const bar = await vi.waitFor(() => {
+      const region = container.querySelector('[aria-label="Thay đổi chưa lưu"]');
+      expect(region?.textContent).toContain("2 thay đổi chưa lưu");
+      return region!;
+    });
+
+    await act(async () => {
+      buttonByText(bar, "Hoàn tác")!.click();
+    });
+    await vi.waitFor(() => expect(container.querySelector('[aria-label="Thay đổi chưa lưu"]')).toBeNull());
+
+    await act(async () => {
+      rerankSwitch.click();
+      vectorBtn.click();
+    });
+    const dirtyBar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    await act(async () => {
+      buttonByText(dirtyBar, "Lưu cấu hình")!.click();
+    });
+
+    await vi.waitFor(() => expect(mockExperiment.save).toHaveBeenCalledTimes(1));
+    expect(mockExperiment.save).toHaveBeenCalledWith(
+      expect.objectContaining({ retrieval_mode: "vector", reranker_enabled: false })
+    );
+    expect(mockNotify.success).toHaveBeenCalledWith("Đã lưu cấu hình", expect.any(String));
+  });
+
+  it("báo toast lỗi và giữ thay đổi khi lưu cấu hình thất bại", async () => {
+    mockExperiment.save.mockRejectedValue(new ApiError({ status: 500, detail: "Không kết nối được CSDL cấu hình" }));
+
+    await act(async () => {
+      root.render(<ConfigPage />);
+    });
+    const cacheSwitch = await vi.waitFor(
+      () => container.querySelector<HTMLButtonElement>('[aria-label="Bộ nhớ đệm"]')!
+    );
+
+    await act(async () => {
+      cacheSwitch.click();
+    });
+
+    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    await act(async () => {
+      buttonByText(bar, "Lưu cấu hình")!.click();
+    });
+
+    await vi.waitFor(() =>
+      expect(mockNotify.error).toHaveBeenCalledWith("Không lưu được cấu hình", "Không kết nối được CSDL cấu hình")
+    );
+    expect(container.querySelector('[aria-label="Thay đổi chưa lưu"]')?.textContent).toContain("1 thay đổi chưa lưu");
+  });
+
+  it("hiển thị ghi chú chưa có tác dụng dưới mục Cách chia đoạn", async () => {
+    await act(async () => {
+      root.render(<ConfigPage />);
+    });
+
+    const toggle = await vi.waitFor(() => container.querySelector('[aria-label="Cách chia đoạn"]'));
+    expect(toggle).not.toBeNull();
+    expect(container.textContent).toContain("Chưa có tác dụng, đang chờ bộ đoạn chia cố định");
+  });
+});

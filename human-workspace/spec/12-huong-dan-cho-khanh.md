@@ -16,7 +16,7 @@ Nhánh này đưa code về **đúng thiết kế Chương 2 của quyển** (CS
 | **6 cờ thực nghiệm (Bảng 2.25)** | `NORMALIZATION_ENABLED`, `FOLLOW_UP_REWRITE_ENABLED`, `RETRIEVAL_MODE`, `RERANKER_ENABLED`, `CACHE_ENABLED`, `CHUNK_STRATEGY` — sửa trên trang Cấu hình của admin, Khánh đọc qua `settings` |
 | **LLM lỗi** (plan 11) | Không còn trả "đoạn liên quan nhất" khi LLM lỗi: lưu `answer_status = error`, client hiện thẻ lỗi + "Thử lại", không ghi đệm |
 | **Nạp tài liệu** (plan 08) | Nhúng theo lô (`EMBEDDING_BATCH_SIZE`, `EMBEDDING_DOCUMENT_TIMEOUT_SECONDS`), chạy được với Ollama CPU; form tải lên chọn ngành từ danh sách, có tiến trình từng bước |
-| **Frontend** | TypeScript, tách **2 app**: sinh viên `index.html` → `src/chat/`, quản trị `admin.html` → `src/admin/`; Tailwind v4 + shadcn/ui + Sonner + Vaul + Motion, font Be Vietnam Pro. View JS cũ ở gốc `src/` vẫn còn nhưng không còn được dùng |
+| **Frontend** | TypeScript, tách **2 app**: sinh viên `index.html` → `src/apps/chat/`, quản trị `admin.html` → `src/apps/admin/`; dùng chung `src/api`, `src/lib`, `src/components/{ui,common}`; Tailwind v4 + shadcn/ui + Sonner + Vaul + Motion, font Be Vietnam Pro. Toàn bộ là TypeScript (không còn `.js/.jsx`), có ESLint + knip |
 | **Ứng dụng vỏ** | `shell/app` (Expo, WebView nhúng khung chat) + `shell/school-server` (máy chủ giả lập app trường, ký danh tính SV) |
 | **Script** | `scripts/create_student.py`, `scripts/seed_suggested_questions.py`, `scripts/cleanup_legacy_users.py` |
 
@@ -58,6 +58,7 @@ Tài liệu thử nhỏ: `data/test/so-tay-thu-nghiem-v1.docx` (và `v2.docx` đ
 ### Quản trị (http://localhost:5173/admin)
 1. **Tài liệu tri thức**: danh sách theo trạng thái, lọc nhóm.
 2. **Tải lên**: chọn tệp PDF/DOCX, điền thông tin (nhóm, nguồn, ngày ban hành/hết hạn, chính thức, bản scan) và đối tượng (khóa, ngành) → hệ thống trích xuất → **Kiểm tra** (sửa Markdown nếu cần) → xác nhận → chia đoạn + nhúng → `active`.
+   - **Bộ trích xuất:** mặc định Docling (chạy trên máy chủ, miễn phí). Muốn nạp dữ liệu demo bằng LlamaParse (bảng, bản scan ra Markdown gọn hơn): đặt `LLAMAPARSE_ENABLED=true` + `LLAMA_CLOUD_API_KEY` (cloud.llamaindex.ai) trong `.env`, chạy `PTIT_AUTO_INGEST=false docker compose up -d backend`; form Tải lên hiện ô **Bộ trích xuất** để chọn LlamaParse cho từng tệp (mức phí theo `LLAMAPARSE_TIER`, mặc định `cost_effective` = 3 credit/trang). Chưa bật thì ô này ẩn và mọi tệp đi Docling.
 3. **Chi tiết tài liệu**: thông tin, đoạn theo Điều/Khoản hoặc chia cố định, sửa thông tin, xóa mềm, cập nhật phiên bản.
 4. **Phản hồi**: các đánh giá của sinh viên, mở tài liệu nguồn.
 5. **Cấu hình thực nghiệm**: bật/tắt 6 cờ Bảng 2.25, chọn mô hình. Xóa đệm: tắt rồi bật lại "Bộ nhớ đệm" (hoặc `POST /api/admin/cache/clear`).
@@ -72,7 +73,7 @@ Tài liệu thử nhỏ: `data/test/so-tay-thu-nghiem-v1.docx` (và `v2.docx` đ
 - `answer_control.classify_answer`: câu trả lời **không có `[n]` hợp lệ bị thay** bằng câu "không đủ căn cứ" (QT1) — khác hành vi RAG-22 cũ.
 - `llm.py`: LLM đã cấu hình mà lỗi → raise (`LLMStreamError` khi stream), **không còn câu dự phòng**. Chỉ khi chưa cấu hình LLM mới trả đoạn trích (đã bỏ ký hiệu Markdown). Script eval nào trước đây coi câu dự phòng là câu trả lời thì giờ nhận lỗi.
 - QT3 đã có (`retrieval/validity.py`): bỏ tài liệu `superseded`/`deleted`/quá hạn ở cả vector và BM25. Đổi status tài liệu ngoài API → gọi `invalidate_bm25_cache()`.
-- Nguồn trích dẫn có thêm `chunk_id`, `document_id`, `excerpt`, `is_official`, `audiences`.
+- Nguồn trích dẫn có thêm `chunk_id`, `document_id`, `excerpt`, `is_official`, `audiences`. `locator` đổi dạng: "Điều 2. Thẻ sinh viên (Khoản 1, 2)" (trước là "… — Khoản 1, 2"); script eval nào so chuỗi `locator` cần cập nhật.
 - **Chưa đo lại** `eval_retrieval` / `eval_confidence` sau các thay đổi trên — Khánh chạy trên kho của mình, so baseline trước khi merge.
 
 ## 5. Khánh cần bổ sung cho RAG
@@ -99,7 +100,7 @@ Thứ tự ưu tiên theo việc chặn Chương 3 (nguồn: `07-checklist-chung
 - `05` mục 5.1: giữ parent-child (`chunks.metadata`) hay bỏ cho khớp quyển?
 - Phòng ban + liên hệ thật của 6 nhóm tri thức, nhóm nào mặc định (nhập trên admin hoặc `PATCH /knowledge-groups/{id}`).
 - Sổ tay sinh viên (nhiều chủ đề): nạp nguyên cuốn vào một nhóm hay tách theo chương.
-- Danh mục mã ngành chuẩn của PTIT (hiện tạm `CN` = Công nghệ thông tin, `AT` = An toàn thông tin trong `frontend/src/admin/majors.ts`).
+- Danh mục mã ngành chuẩn của PTIT (hiện tạm `CN` = Công nghệ thông tin, `AT` = An toàn thông tin trong `frontend/src/lib/majors.ts`).
 
 ## 6. Lỗi hay gặp
 | Hiện tượng | Nguyên nhân / cách sửa |

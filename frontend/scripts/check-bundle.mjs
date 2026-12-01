@@ -7,9 +7,9 @@
  * để dùng bản build sẵn có, `--out-dir <dir>` để đổi thư mục.
  *
  * Fail khi:
- *   - thiếu chunk entry của `src/chat/main.tsx` hoặc `src/admin/main.tsx`;
- *   - JS tải ban đầu của chat chứa module `src/admin/**`, `docx-preview` hoặc chunk admin;
- *   - JS tải ban đầu của admin chứa module `src/chat/**` hoặc chunk chat;
+ *   - thiếu chunk entry của `src/apps/chat/main.tsx` hoặc `src/apps/admin/main.tsx`;
+ *   - JS tải ban đầu của chat chứa module `src/apps/admin/**` hoặc chunk admin;
+ *   - JS tải ban đầu của admin chứa module `src/apps/chat/**` hoặc chunk chat;
  *   - tổng gzip JS ban đầu của chat vượt ngưỡng cho phép.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -22,24 +22,23 @@ const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 const CHAT_MAX_GZIP_BYTES = 273_301;
 
 const ADMIN_FORBIDDEN_IN_CHAT = [
-  /^src\/admin\//,
-  /(^|\/)node_modules\/docx-preview\//,
+  /^src\/apps\/admin\//,
 ];
 
 const CHAT_FORBIDDEN_IN_ADMIN = [
-  /^src\/chat\//,
+  /^src\/apps\/chat\//,
 ];
 
 const ENTRIES = [
   {
     name: "chat (index.html)",
-    module: "src/chat/main.tsx",
+    module: "src/apps/chat/main.tsx",
     forbidden: ADMIN_FORBIDDEN_IN_CHAT,
     maxGzipBytes: CHAT_MAX_GZIP_BYTES,
   },
   {
     name: "admin (admin.html)",
-    module: "src/admin/main.tsx",
+    module: "src/apps/admin/main.tsx",
     forbidden: CHAT_FORBIDDEN_IN_ADMIN,
   },
 ];

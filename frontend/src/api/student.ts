@@ -1,5 +1,6 @@
 // API của app sinh viên: CN01 đăng nhập, CN02 hỏi đáp, CN03 nguồn, CN04 gợi ý, CN05 lịch sử, CN06 đánh giá.
-import { api, apiStream } from "./http";
+import { api, apiStream } from "@/api/http";
+import { parseNdjson as parseNdjsonStream } from "@/api/ndjson";
 import type {
   ConversationDetail,
   ConversationItem,
@@ -50,35 +51,7 @@ export const feedback = {
 
 /** Tách NDJSON thành event; dòng hỏng bị bỏ qua. Xuất riêng để test không cần mạng. */
 export async function* parseNdjson(body: ReadableStream<Uint8Array>): AsyncGenerator<StreamEvent> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  const parse = (line: string): StreamEvent | null => {
-    const trimmed = line.trim();
-    if (!trimmed) return null;
-    try {
-      return JSON.parse(trimmed) as StreamEvent;
-    } catch {
-      return null;
-    }
-  };
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const event = parse(line);
-        if (event) yield event;
-      }
-    }
-    const last = parse(buffer + decoder.decode());
-    if (last) yield last;
-  } finally {
-    reader.releaseLock();
-  }
+  yield* parseNdjsonStream<StreamEvent>(body);
 }
 
 export async function* streamChat(

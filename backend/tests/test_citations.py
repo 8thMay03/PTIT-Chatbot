@@ -14,7 +14,7 @@ def test_citation_extracts_article_clause_and_point() -> None:
     assert citation["article"] == "Điều 33. Cảnh báo kết quả học tập"
     assert citation["clauses"] == ["2"]
     assert citation["points"] == ["a"]
-    assert citation["locator"] == "Điều 33. Cảnh báo kết quả học tập — Khoản 2; Điểm a"
+    assert citation["locator"] == "Điều 33. Cảnh báo kết quả học tập (Khoản 2; Điểm a)"
 
 
 def test_chunks_from_different_clauses_receive_different_citation_numbers() -> None:
@@ -53,7 +53,7 @@ def test_parent_context_uses_child_evidence_for_precise_clause_citation() -> Non
     }])[0]
 
     assert citation["clauses"] == ["2"]
-    assert citation["locator"] == "Điều 12. Thu học phí — Khoản 2"
+    assert citation["locator"] == "Điều 12. Thu học phí (Khoản 2)"
 
 
 def test_numbered_steps_outside_an_article_are_not_clauses_or_points() -> None:

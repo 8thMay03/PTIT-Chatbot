@@ -1,6 +1,0 @@
-/* App sinh viên đã chuyển sang Tailwind v4 + shadcn/ui trong theme.css. */
-
-.app-loading {
-  min-height: 100dvh;
-  background: var(--background);
-}

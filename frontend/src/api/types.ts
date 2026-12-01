@@ -187,6 +187,14 @@ export interface DocumentMetadataUpdate {
   audiences?: AudienceItem[];
 }
 
+/** Bộ trích xuất đọc được một loại tệp (GET /parsers?file_name=…). */
+export interface ParserOption {
+  name: string;
+  is_default: boolean;
+  variants?: string[];
+  default_variant?: string;
+}
+
 export interface ParseJob {
   id: string;
   kind: string;
@@ -258,7 +266,7 @@ export interface ExperimentConfig {
   chunk_strategy: "fixed" | "legal";
 }
 
-export interface ModelProfile {
+interface ModelProfile {
   id: string;
   kind: "llm" | "embedding" | "reranker";
   name: string;

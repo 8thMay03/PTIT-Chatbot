@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import re
@@ -79,6 +80,19 @@ def generate_related_questions(
     return parse_related_questions(raw, count)
 
 
+# Dòng dạng {'khóa': 'câu hỏi'} hoặc {"khóa": "câu hỏi"} khi model in object thay vì chuỗi.
+_OBJECT_LINE_RE = re.compile(r"""^\s*[-*\d.)\s]*\{\s*['"][^'"]*['"]\s*:\s*['"](.*)['"]\s*\}\s*,?\s*$""")
+
+
+def _question_text(item: object) -> str:
+    """Chuỗi câu hỏi từ một phần tử: object lấy giá trị chuỗi đầu tiên (L1, plan 13 lượt 2)."""
+    if isinstance(item, dict):
+        return next((value for value in item.values() if isinstance(value, str) and value.strip()), "")
+    text = str(item)
+    match = _OBJECT_LINE_RE.match(text)
+    return match.group(1) if match else text
+
+
 def parse_related_questions(raw: str, count: int) -> list[str]:
     text = (raw or "").strip()
     match = re.search(r"\[.*\]", text, re.DOTALL)
@@ -87,13 +101,17 @@ def parse_related_questions(raw: str, count: int) -> list[str]:
         try:
             items = json.loads(match.group(0))
         except ValueError:
-            items = []
+            # Model nhỏ hay in list Python (nháy đơn) thay vì JSON.
+            try:
+                items = ast.literal_eval(match.group(0))
+            except (ValueError, SyntaxError):
+                items = []
     if not isinstance(items, list) or not items:
         # Model không trả JSON: lấy từng dòng có dấu hỏi.
         items = [line for line in text.splitlines() if "?" in line]
     questions: list[str] = []
     for item in items:
-        value = re.sub(r"^[\s\-*\d.)]+", "", str(item)).strip().strip('"')
+        value = re.sub(r"^[\s\-*\d.)]+", "", _question_text(item)).strip().strip('"')
         if value and value not in questions:
             questions.append(value[:300])
     return questions[:count]
