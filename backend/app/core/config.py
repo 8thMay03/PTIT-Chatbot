@@ -73,10 +73,31 @@ class Settings(BaseSettings):
     )
 
     ragas_judge_model: str = Field(default="gpt-4.1-mini", alias="RAGAS_JUDGE_MODEL")
+    ragas_judge_base_url: str | None = Field(default=None, alias="RAGAS_JUDGE_BASE_URL")
+    ragas_judge_api_key: str | None = Field(default=None, alias="RAGAS_JUDGE_API_KEY")
+    ragas_judge_temperature: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=2.0,
+        alias="RAGAS_JUDGE_TEMPERATURE",
+    )
+    ragas_judge_top_p: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=1.0,
+        alias="RAGAS_JUDGE_TOP_P",
+    )
+    ragas_judge_max_tokens: int | None = Field(
+        default=None,
+        ge=1,
+        alias="RAGAS_JUDGE_MAX_TOKENS",
+    )
     ragas_embedding_model: str = Field(
         default="text-embedding-3-small",
         alias="RAGAS_EMBEDDING_MODEL",
     )
+    ragas_embedding_base_url: str | None = Field(default=None, alias="RAGAS_EMBEDDING_BASE_URL")
+    ragas_embedding_api_key: str | None = Field(default=None, alias="RAGAS_EMBEDDING_API_KEY")
 
     embedding_provider: str = Field(default="openai", alias="EMBEDDING_PROVIDER")
     embedding_model: str = Field(

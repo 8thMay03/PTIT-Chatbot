@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ptit-chatbot.local/schemas/ragas-dataset.v1.schema.json",
+  "title": "PTIT Chatbot RAGAS Evaluation Dataset",
+  "description": "Schema chuẩn RAGAS (SingleTurnSample) cho bộ test case đánh giá hệ thống RAG.",
+  "type": "object",
+  "required": ["schema_version", "name", "samples"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "ragas-1.0",
+      "description": "Phiên bản schema của file dataset."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tên bộ test case (ví dụ: ptit_ragas_dev_v1)."
+    },
+    "description": {
+      "type": "string",
+      "description": "Mô tả mục đích và phạm vi bộ test."
+    },
+    "corpus": {
+      "type": "object",
+      "description": "Thông tin tài liệu nguồn tại thời điểm tạo nhãn.",
+      "additionalProperties": false,
+      "properties": {
+        "documents": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        },
+        "version": {
+          "type": "string",
+          "description": "Phiên bản / khóa / ngày ban hành tài liệu (ví dụ: D26-2026)."
+        }
+      }
+    },
+    "samples": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/RagasSample" }
+    }
+  },
+  "$defs": {
+    "RagasSample": {
+      "type": "object",
+      "required": ["id", "user_input", "reference"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$",
+          "description": "ID duy nhất trong file (ví dụ: ptit_001, q_credit_limit)."
+        },
+        "user_input": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Câu hỏi đầu vào gửi cho hệ thống RAG (trường bắt buộc của RAGAS)."
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Câu trả lời tham chiếu (ground truth) ngắn gọn, đủ ý."
+        },
+        "reference_contexts": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Danh sách đoạn văn bản gốc chứa bằng chứng (mảng để hỗ trợ cả single-hop lẫn multi-hop)."
+        },
+        "question_type": {
+          "type": "string",
+          "enum": [
+            "factual",
+            "definition",
+            "procedure",
+            "comparison",
+            "conditional",
+            "multi_hop",
+            "reasoning",
+            "paraphrased",
+            "tabular"
+          ],
+          "description": "Phân loại câu hỏi để chia lát cắt báo cáo."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "medium", "hard"],
+          "description": "Mức độ khó của câu hỏi."
+        },
+        "split": {
+          "type": "string",
+          "enum": ["dev", "test"],
+          "default": "test",
+          "description": "dev dùng khi tune pipeline; test là tập held-out để đánh giá cuối."
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Thông tin bổ sung tùy ý (nguồn tài liệu, Điều/Khoản, người tạo/duyệt).",
+          "additionalProperties": true,
+          "properties": {
+            "source_doc": { "type": "string" },
+            "section": { "type": "string" },
+            "created_by": {
+              "type": "string",
+              "enum": ["human", "synthetic", "hybrid"]
+            },
+            "reviewed_by": { "type": "string" },
+            "notes": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}
