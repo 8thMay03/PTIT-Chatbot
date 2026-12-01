@@ -13,8 +13,8 @@ Retrieval/LLM được thay bằng bản giả; DB là SQLite tạm (``api_db``)
 
 from __future__ import annotations
 
+import itertools
 import json
-import secrets
 import threading
 
 import anyio
@@ -25,12 +25,12 @@ from starlette.requests import Request
 
 from app.api import routes
 from app.api.schemas import ChatRequest
-from app.core import rate_limit
-from app.core.auth import anon_owner_key
+from app.core import rate_limit, user_auth
 from app.core.config import PROJECT_ROOT, Settings, settings
 from app.db.models import Conversation, Message
 from app.llm import CONTENT_DELTA, LLMStreamError, StreamDelta
 from app.main import app
+from tests.conftest import issue_student_token, student_client_for
 
 RETRIEVAL_RESULT = {
     "contexts": [
@@ -92,14 +92,16 @@ def calls(monkeypatch) -> dict[str, int]:
     return counter
 
 
-def _new_sid() -> str:
-    return secrets.token_urlsafe(32)
+_CODE_SEQ = itertools.count(1)
 
 
-def _client(sid: str | None = None, **kwargs) -> TestClient:
-    test_client = TestClient(app, **kwargs)
-    test_client.cookies.set("ptit_sid", sid or _new_sid(), path="/api")
-    return test_client
+def _new_code() -> str:
+    return f"B21DCCN{next(_CODE_SEQ):03d}"
+
+
+def _student(factory, code: str | None = None, **kwargs) -> tuple[TestClient, str]:
+    client, user_id = student_client_for(factory, student_code=code or _new_code(), **kwargs)
+    return client, user_auth.user_owner_key(user_id)
 
 
 def _post(test_client: TestClient, path: str, message: str = "Học phí?", **extra):
@@ -134,7 +136,7 @@ def _assert_rate_limited(response, retry_after: int | None = None) -> int:
 # ==========================================
 @pytest.mark.parametrize("path", CHAT_PATHS)
 def test_length_over_limit_is_rejected_without_side_effects(api_db, calls, path) -> None:
-    response = _post(_client(), path, "a" * (settings.chat_message_max_chars + 1))
+    response = _post(_student(api_db)[0], path, "a" * (settings.chat_message_max_chars + 1))
 
     assert response.status_code == 422
     [error] = response.json()["detail"]
@@ -148,14 +150,14 @@ def test_length_over_limit_is_rejected_without_side_effects(api_db, calls, path)
 
 @pytest.mark.parametrize("path", CHAT_PATHS)
 def test_length_exactly_at_limit_is_accepted(api_db, calls, path) -> None:
-    response = _post(_client(), path, "a" * settings.chat_message_max_chars)
+    response = _post(_student(api_db)[0], path, "a" * settings.chat_message_max_chars)
 
     assert response.status_code == 200, response.text
     assert _counts(api_db) == (1, 2)
 
 
 def test_length_counts_whitespace(api_db, calls) -> None:
-    response = _post(_client(), "/api/chat", "a" + " " * settings.chat_message_max_chars)
+    response = _post(_student(api_db)[0], "/api/chat", "a" + " " * settings.chat_message_max_chars)
 
     assert response.status_code == 422
 
@@ -163,8 +165,9 @@ def test_length_counts_whitespace(api_db, calls) -> None:
 def test_length_limit_follows_settings(api_db, calls, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_message_max_chars", 5)
 
-    assert _post(_client(), "/api/chat", "12345").status_code == 200
-    response = _post(_client(), "/api/chat", "123456")
+    client, _owner = _student(api_db)
+    assert _post(client, "/api/chat", "12345").status_code == 200
+    response = _post(client, "/api/chat", "123456")
     assert response.status_code == 422
     assert response.json()["detail"][0]["msg"] == "Câu hỏi quá dài (tối đa 5 ký tự)."
 
@@ -173,15 +176,15 @@ def test_length_limit_follows_settings(api_db, calls, monkeypatch) -> None:
 # AC-02: hạn mức theo owner
 # ==========================================
 def test_owner_minute_limit_returns_429_then_recovers(api_db, calls, clock) -> None:
-    owner = _client()
+    owner, _ = _student(api_db)
     for index in range(10):
         path = CHAT_PATHS[index % 2]
         assert _post(owner, path).status_code == 200, index
 
     for path in CHAT_PATHS:
         _assert_rate_limited(_post(owner, path), retry_after=6)
-    # Phiên khác cùng IP không bị ảnh hưởng.
-    assert _post(_client(), "/api/chat").status_code == 200
+    # Tài khoản khác cùng IP không bị ảnh hưởng.
+    assert _post(_student(api_db)[0], "/api/chat").status_code == 200
 
     conversations_before = _counts(api_db)
     _assert_rate_limited(_post(owner, "/api/chat"))
@@ -195,7 +198,7 @@ def test_owner_minute_limit_returns_429_then_recovers(api_db, calls, clock) -> N
 def test_owner_day_limit_returns_429_then_recovers(api_db, calls, clock, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_owner_per_minute", 0)
     monkeypatch.setattr(settings, "chat_rate_owner_per_day", 3)
-    owner = _client()
+    owner, _ = _student(api_db)
     for _ in range(3):
         assert _post(owner, "/api/chat").status_code == 200
 
@@ -209,20 +212,21 @@ def test_owner_day_limit_returns_429_then_recovers(api_db, calls, clock, monkeyp
 
 def test_owner_limit_follows_account_not_cookie(api_db, calls, register_user, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_owner_per_minute", 2)
-    student = _client()
+    student = TestClient(app)
     register_user(student)
     assert _post(student, "/api/chat").status_code == 200
     assert _post(student, "/api/chat").status_code == 200
 
     # Đổi ptit_sid nhưng vẫn đăng nhập cùng tài khoản: owner là user:<id>, vẫn bị chặn.
-    student.cookies.set("ptit_sid", _new_sid(), path="/api")
+    student.cookies.set("ptit_sid", "sid-khac-sau-doi-cookie-1234567890", path="/api")
     _assert_rate_limited(_post(student, "/api/chat"))
 
 
 def test_other_session_conversation_404_counts_toward_owner_quota(api_db, calls, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_owner_per_minute", 2)
-    conversation_id = _post(_client(), "/api/chat").json()["conversation_id"]
-    intruder = _client()
+    owner, _ = _student(api_db)
+    conversation_id = _post(owner, "/api/chat").json()["conversation_id"]
+    intruder, _ = _student(api_db)
 
     for path in CHAT_PATHS:
         assert _post(intruder, path, conversation_id=conversation_id).status_code == 404
@@ -235,28 +239,28 @@ def test_other_session_conversation_404_counts_toward_owner_quota(api_db, calls,
 def test_ip_limit_cannot_be_bypassed_by_rotating_cookie(api_db, calls, clock, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_ip_per_minute", 3)
     for index in range(3):
-        assert _post(_client(), CHAT_PATHS[index % 2]).status_code == 200
+        assert _post(_student(api_db)[0], CHAT_PATHS[index % 2]).status_code == 200
 
     for path in CHAT_PATHS:
-        _assert_rate_limited(_post(_client(), path), retry_after=20)
-    # Không cookie nào (phiên mới được cấp mỗi lần) cũng bị chặn.
-    _assert_rate_limited(TestClient(app).post("/api/chat", json={"message": "Học phí?"}))
+        _assert_rate_limited(_post(_student(api_db)[0], path), retry_after=20)
+    # Tài khoản mới cùng IP vẫn bị chặn.
+    _assert_rate_limited(_student(api_db)[0].post("/api/chat", json={"message": "Học phí?"}))
     assert _counts(api_db) == (3, 6)
 
     # IP khác không bị ảnh hưởng.
-    assert _post(_client(client=("203.0.113.9", 50000)), "/api/chat").status_code == 200
+    assert _post(_student(api_db, client=("203.0.113.9", 50000))[0], "/api/chat").status_code == 200
 
     clock.advance(20)
-    assert _post(_client(), "/api/chat").status_code == 200
+    assert _post(_student(api_db)[0], "/api/chat").status_code == 200
 
 
 def test_ip_day_limit(api_db, calls, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_ip_per_minute", 0)
     monkeypatch.setattr(settings, "chat_rate_ip_per_day", 2)
     for _ in range(2):
-        assert _post(_client(), "/api/chat").status_code == 200
+        assert _post(_student(api_db)[0], "/api/chat").status_code == 200
 
-    _assert_rate_limited(_post(_client(), "/api/chat"), retry_after=43200)
+    _assert_rate_limited(_post(_student(api_db)[0], "/api/chat"), retry_after=43200)
 
 
 def test_forwarded_for_is_used_only_from_trusted_proxy(api_db, calls, monkeypatch) -> None:
@@ -264,14 +268,14 @@ def test_forwarded_for_is_used_only_from_trusted_proxy(api_db, calls, monkeypatc
 
     # Không có proxy tin cậy: X-Forwarded-For bị bỏ qua, mọi request chung IP kết nối.
     untrusted = {"X-Forwarded-For": "198.51.100.1"}
-    assert _client(headers=untrusted).post("/api/chat", json={"message": "Học phí?"}).status_code == 200
+    assert _student(api_db, headers=untrusted)[0].post("/api/chat", json={"message": "Học phí?"}).status_code == 200
     spoofed = {"X-Forwarded-For": "198.51.100.2"}
-    _assert_rate_limited(_client(headers=spoofed).post("/api/chat", json={"message": "Học phí?"}))
+    _assert_rate_limited(_student(api_db, headers=spoofed)[0].post("/api/chat", json={"message": "Học phí?"}))
 
     # Request tới từ proxy tin cậy: mỗi client thật (X-Forwarded-For) có hạn mức riêng.
     monkeypatch.setattr(settings, "trusted_proxy_ips", "testclient")
     for client_ip in ("198.51.100.1", "198.51.100.2"):
-        proxied = _client(headers={"X-Forwarded-For": client_ip})
+        proxied, _ = _student(api_db, headers={"X-Forwarded-For": client_ip})
         assert proxied.post("/api/chat", json={"message": "Học phí?"}).status_code == 200
         _assert_rate_limited(proxied.post("/api/chat", json={"message": "Học phí?"}))
 
@@ -285,9 +289,10 @@ def _assert_busy(response) -> None:
     assert response.headers["Retry-After"] == "1"
 
 
-def _start_blocked_stream(monkeypatch, sid: str, make_client=None):
-    """Mở một stream có LLM chờ ``release``; trả (release, thread, kết quả)."""
-    make_client = make_client or _client
+def _start_blocked_stream(monkeypatch, factory, code: str, make_client=None):
+    """Mở một stream có LLM chờ ``release``; trả (release, thread, kết quả, owner_key, client)."""
+    owner_client, owner_key = _student(factory, code=code)
+    stream_client = make_client() if make_client is not None else _student(factory, code=code)[0]
     llm_started = threading.Event()
     release = threading.Event()
     result: dict = {}
@@ -300,50 +305,50 @@ def _start_blocked_stream(monkeypatch, sid: str, make_client=None):
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", blocking_stream)
 
     def run() -> None:
-        response = make_client(sid).post("/api/chat/stream", json={"message": "Câu đầu?"})
+        response = stream_client.post("/api/chat/stream", json={"message": "Câu đầu?"})
         result["status"] = response.status_code
         result["events"] = _parse_ndjson(response.text)
 
     thread = threading.Thread(target=run)
     thread.start()
     assert llm_started.wait(10)
-    return release, thread, result
+    return release, thread, result, owner_key, owner_client
 
 
 def test_second_turn_while_streaming_is_rejected_then_released(api_db, calls, monkeypatch) -> None:
-    sid = _new_sid()
-    release, thread, result = _start_blocked_stream(monkeypatch, sid)
+    code = _new_code()
+    release, thread, result, owner_key, owner = _start_blocked_stream(monkeypatch, api_db, code)
     try:
         counts_while_streaming = _counts(api_db)
         for path in CHAT_PATHS:
-            _assert_busy(_post(_client(sid), path))
+            _assert_busy(_post(owner, path))
         assert _counts(api_db) == counts_while_streaming
         # Owner khác vẫn chat được trong lúc đó.
-        assert _post(_client(), "/api/chat").status_code == 200
+        assert _post(_student(api_db)[0], "/api/chat").status_code == 200
     finally:
         release.set()
         thread.join(10)
 
     assert result["status"] == 200
     assert result["events"][-1]["type"] == "done"
-    assert not rate_limit.chat_active_slots.is_active(anon_owner_key(sid))
-    assert _post(_client(sid), "/api/chat/stream").status_code == 200
+    assert not rate_limit.chat_active_slots.is_active(owner_key)
+    assert _post(owner, "/api/chat/stream").status_code == 200
 
 
 def test_busy_rejection_does_not_consume_owner_quota(api_db, calls, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_owner_per_minute", 2)
-    sid = _new_sid()
-    release, thread, _ = _start_blocked_stream(monkeypatch, sid)
+    code = _new_code()
+    release, thread, _, _owner_key, owner = _start_blocked_stream(monkeypatch, api_db, code)
     try:
         for _ in range(5):
-            _assert_busy(_post(_client(sid), "/api/chat"))
+            _assert_busy(_post(owner, "/api/chat"))
     finally:
         release.set()
         thread.join(10)
 
     # Lượt stream đã dùng 1/2: còn đúng một lượt.
-    assert _post(_client(sid), "/api/chat").status_code == 200
-    _assert_rate_limited(_post(_client(sid), "/api/chat"))
+    assert _post(owner, "/api/chat").status_code == 200
+    _assert_rate_limited(_post(owner, "/api/chat"))
 
 
 def test_slot_released_after_sync_chat_error(api_db, monkeypatch) -> None:
@@ -351,12 +356,10 @@ def test_slot_released_after_sync_chat_error(api_db, monkeypatch) -> None:
         raise RuntimeError("llm down")
 
     monkeypatch.setattr(routes.rag_chain, "answer", failing_answer)
-    sid = _new_sid()
-    owner = TestClient(app, raise_server_exceptions=False)
-    owner.cookies.set("ptit_sid", sid, path="/api")
+    owner, owner_key = _student(api_db, raise_server_exceptions=False)
 
     assert _post(owner, "/api/chat").status_code == 503
-    assert not rate_limit.chat_active_slots.is_active(anon_owner_key(sid))
+    assert not rate_limit.chat_active_slots.is_active(owner_key)
 
 
 def test_slot_released_after_llm_stream_error(api_db, calls, monkeypatch) -> None:
@@ -365,12 +368,12 @@ def test_slot_released_after_llm_stream_error(api_db, calls, monkeypatch) -> Non
         raise LLMStreamError("provider dropped")
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", failing_stream)
-    sid = _new_sid()
+    owner, owner_key = _student(api_db)
 
-    events = _parse_ndjson(_post(_client(sid), "/api/chat/stream").text)
+    events = _parse_ndjson(_post(owner, "/api/chat/stream").text)
 
     assert events[-1]["type"] == "error"
-    assert not rate_limit.chat_active_slots.is_active(anon_owner_key(sid))
+    assert not rate_limit.chat_active_slots.is_active(owner_key)
 
 
 def test_slot_released_after_retrieval_error(api_db, monkeypatch) -> None:
@@ -379,12 +382,12 @@ def test_slot_released_after_retrieval_error(api_db, monkeypatch) -> None:
         yield  # pragma: no cover
 
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", failing_retrieve)
-    sid = _new_sid()
+    owner, owner_key = _student(api_db)
 
-    events = _parse_ndjson(_post(_client(sid), "/api/chat/stream").text)
+    events = _parse_ndjson(_post(owner, "/api/chat/stream").text)
 
     assert events[-1]["type"] == "error"
-    assert not rate_limit.chat_active_slots.is_active(anon_owner_key(sid))
+    assert not rate_limit.chat_active_slots.is_active(owner_key)
 
 
 def test_slot_released_after_unexpected_stream_failure(api_db, calls, monkeypatch) -> None:
@@ -393,26 +396,24 @@ def test_slot_released_after_unexpected_stream_failure(api_db, calls, monkeypatc
         yield  # pragma: no cover
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", broken_stream)
-    sid = _new_sid()
-    owner = TestClient(app, raise_server_exceptions=False)
-    owner.cookies.set("ptit_sid", sid, path="/api")
+    owner, owner_key = _student(api_db, raise_server_exceptions=False)
 
     owner.post("/api/chat/stream", json={"message": "Học phí?"})
 
-    assert not rate_limit.chat_active_slots.is_active(anon_owner_key(sid))
+    assert not rate_limit.chat_active_slots.is_active(owner_key)
 
 
 def test_slot_released_after_404_in_phase_a(api_db, calls) -> None:
-    conversation_id = _post(_client(), "/api/chat").json()["conversation_id"]
-    sid = _new_sid()
+    conversation_id = _post(_student(api_db)[0], "/api/chat").json()["conversation_id"]
+    intruder, intruder_key = _student(api_db)
 
     for path in CHAT_PATHS:
-        assert _post(_client(sid), path, conversation_id=conversation_id).status_code == 404
-        assert not rate_limit.chat_active_slots.is_active(anon_owner_key(sid))
-    assert _post(_client(sid), "/api/chat").status_code == 200
+        assert _post(intruder, path, conversation_id=conversation_id).status_code == 404
+        assert not rate_limit.chat_active_slots.is_active(intruder_key)
+    assert _post(intruder, "/api/chat").status_code == 200
 
 
-async def _asgi_stream(sid: str, disconnect_when, send_error: BaseException | None = None) -> list[dict]:
+async def _asgi_stream(token: str, disconnect_when, send_error: BaseException | None = None) -> list[dict]:
     """POST /api/chat/stream qua ASGI; ``http.disconnect`` khi ``disconnect_when(events)``.
 
     ``send_error``: ``send`` ném lỗi ngay ở ``http.response.start`` (body chưa chạy).
@@ -459,7 +460,7 @@ async def _asgi_stream(sid: str, disconnect_when, send_error: BaseException | No
             (b"host", b"testserver"),
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),
-            (b"cookie", f"ptit_sid={sid}".encode()),
+            (b"cookie", f"{user_auth.USER_COOKIE_NAME}={token}".encode()),
         ],
         "client": ("testclient", 50000),
         "server": ("testserver", 80),
@@ -481,47 +482,49 @@ async def test_slot_released_after_client_disconnect(api_db, calls, monkeypatch)
             llm_closed.set()
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", slow_stream)
-    sid = _new_sid()
+    user_id, token = issue_student_token(api_db, student_code=_new_code())
 
-    events = await _asgi_stream(sid, lambda evts: any(e["type"] == "delta" for e in evts))
+    events = await _asgi_stream(token, lambda evts: any(e["type"] == "delta" for e in evts))
 
     assert events[-1]["type"] != "done"
     assert llm_closed.is_set()
-    assert not rate_limit.chat_active_slots.is_active(anon_owner_key(sid))
+    assert not rate_limit.chat_active_slots.is_active(user_auth.user_owner_key(user_id))
 
 
 async def test_slot_released_when_body_never_starts(api_db, calls) -> None:
-    sid = _new_sid()
+    user_id, token = issue_student_token(api_db, student_code=_new_code())
 
     with pytest.raises(OSError):
-        await _asgi_stream(sid, lambda evts: False, send_error=OSError("socket closed"))
+        await _asgi_stream(token, lambda evts: False, send_error=OSError("socket closed"))
 
     # event_stream chưa từng chạy (không có finally nào của nó chạy): on_close nhả khóa.
     assert calls["retrieve"] == 0
-    assert not rate_limit.chat_active_slots.is_active(anon_owner_key(sid))
+    assert not rate_limit.chat_active_slots.is_active(user_auth.user_owner_key(user_id))
 
 
-def _http_request(sid: str) -> Request:
+def _http_request(token: str) -> Request:
     return Request(
         {
             "type": "http",
             "method": "POST",
             "path": "/api/chat/stream",
-            "headers": [(b"cookie", f"ptit_sid={sid}".encode())],
+            "headers": [(b"cookie", f"{user_auth.USER_COOKIE_NAME}={token}".encode())],
             "client": ("testclient", 50000),
         }
     )
 
 
 def test_slot_expires_when_response_never_runs(api_db, calls, clock) -> None:
-    sid = _new_sid()
+    code = _new_code()
+    _user_id, token = issue_student_token(api_db, student_code=code)
+    owner, _owner_key = _student(api_db, code=code)
 
     # Response được tạo nhưng không bao giờ được gửi (worker lỗi trước khi chạy response).
-    routes.chat_stream(ChatRequest(message="Học phí?"), http_request=_http_request(sid), session_factory=api_db)
-    _assert_busy(_post(_client(sid), "/api/chat"))
+    routes.chat_stream(ChatRequest(message="Học phí?"), http_request=_http_request(token), session_factory=api_db)
+    _assert_busy(_post(owner, "/api/chat"))
 
     clock.advance(settings.chat_active_slot_ttl_seconds)
-    assert _post(_client(sid), "/api/chat").status_code == 200
+    assert _post(owner, "/api/chat").status_code == 200
 
 
 # ==========================================
@@ -531,17 +534,17 @@ def test_disabled_rate_limit_keeps_only_length_check(api_db, calls, monkeypatch)
     monkeypatch.setattr(settings, "chat_rate_limit_enabled", False)
     monkeypatch.setattr(settings, "chat_rate_owner_per_minute", 1)
     monkeypatch.setattr(settings, "chat_rate_ip_per_minute", 1)
-    owner = _client()
+    code = _new_code()
+    owner, _ = _student(api_db, code=code)
 
     for index in range(5):
         assert _post(owner, CHAT_PATHS[index % 2]).status_code == 200
     assert _post(owner, "/api/chat", "a" * (settings.chat_message_max_chars + 1)).status_code == 422
 
     # Không khóa lượt: lượt thứ hai trong lúc stream đầu đang chạy vẫn được nhận.
-    sid = _new_sid()
-    release, thread, _ = _start_blocked_stream(monkeypatch, sid)
+    release, thread, _, _, _ = _start_blocked_stream(monkeypatch, api_db, code)
     try:
-        assert _post(_client(sid), "/api/chat").status_code == 200
+        assert _post(owner, "/api/chat").status_code == 200
     finally:
         release.set()
         thread.join(10)
@@ -571,14 +574,14 @@ def test_env_example_lists_every_chat_limit_setting_with_its_default() -> None:
 def test_admin_skips_quotas_but_keeps_single_turn(api_db, calls, login_admin, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_owner_per_minute", 1)
     monkeypatch.setattr(settings, "chat_rate_ip_per_minute", 1)
-    sid = _new_sid()
-    admin = login_admin(_client(sid))
+    code = _new_code()
+    admin = login_admin(_student(api_db, code=code)[0])
 
     for index in range(4):
         assert _post(admin, CHAT_PATHS[index % 2]).status_code == 200
 
-    release, thread, _ = _start_blocked_stream(
-        monkeypatch, sid, make_client=lambda stream_sid: login_admin(_client(stream_sid))
+    release, thread, _, _, _ = _start_blocked_stream(
+        monkeypatch, api_db, code, make_client=lambda: login_admin(_student(api_db, code=code)[0])
     )
     try:
         _assert_busy(_post(admin, "/api/chat"))
@@ -586,6 +589,6 @@ def test_admin_skips_quotas_but_keeps_single_turn(api_db, calls, login_admin, mo
         release.set()
         thread.join(10)
 
-    # Request admin không trừ hạn mức IP; khách cùng IP vẫn còn lượt của mình.
-    assert _post(_client(), "/api/chat").status_code == 200
-    _assert_rate_limited(_post(_client(), "/api/chat"))
+    # Request admin không trừ hạn mức IP; sinh viên khác cùng IP vẫn còn lượt của mình.
+    assert _post(_student(api_db)[0], "/api/chat").status_code == 200
+    _assert_rate_limited(_post(_student(api_db)[0], "/api/chat"))

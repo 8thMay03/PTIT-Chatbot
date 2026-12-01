@@ -89,6 +89,62 @@
   --purple-500: #a855f7;
   --purple-600: #9333ea;
 
+  /* Calm + bento (thiết kế đã chốt, documents/chuong-2/ui/calm-tokens.css) */
+  --calm-paper: #f6f5f2;
+  --calm-white: #ffffff;
+  --calm-sand-100: #f1efea;
+  --calm-sand-150: #eceae5;
+  --calm-sand-200: #e4e1da;
+  --calm-sand-300: #dad6ce;
+  --calm-sand-skel-from: #efede8;
+  --calm-sand-skel-to: #f8f7f4;
+  --calm-shell: #e6e3dd;
+  --calm-ink: #1c1b1a;
+  --calm-ink-muted: #5f5b55;
+  --calm-ink-faint: #b8b3aa;
+  --calm-red: #8f1d1a;
+  --calm-red-hover: #7a1816;
+  --calm-red-soft: #f6e7e6;
+  --calm-danger: #b42318;
+  --calm-rose: #f6e7e6;
+  --calm-rose-ink: #8f1d1a;
+  --calm-butter: #f3ebc9;
+  --calm-butter-ink: #6b5000;
+  --calm-sage: #dde8dc;
+  --calm-sage-ink: #2f5a35;
+  --calm-lilac: #e6e1f2;
+  --calm-lilac-ink: #4b3c80;
+
+  /* v2 (PTIT UI / shadcn, documents/chuong-2/ui/v2/ptit-ui.css) */
+  --v2-paper: #fafaf8;
+  --v2-muted: #f4f3f0;
+  --v2-secondary: #f1efeb;
+  --v2-muted-ink: #6b6760;
+  --v2-subtle-ink: #8a857d;
+  --v2-border: #e7e5e0;
+  --v2-input: #e2dfd9;
+  --v2-primary-soft: #f7eceb;
+  --v2-destructive-soft: #fdecea;
+  --v2-success: #2f6b3a;
+  --v2-success-soft: #e7f1e6;
+  --v2-warning: #7a5a00;
+  --v2-warning-soft: #fbf3d6;
+  --v2-info: #2f4f8f;
+  --v2-info-soft: #e8eef9;
+  --v2-mark: #fbf0c6;
+  --v2-lichthi: #f8f1d8;
+  --v2-doisong: #e6eef6;
+  --v2-doisong-fg: #2c4d6e;
+  --v2-radius-sm: 6px;
+  --v2-radius: 8px;
+  --v2-radius-lg: 12px;
+  --v2-radius-xl: 16px;
+  --v2-shadow-xs: 0 1px 2px rgba(28, 27, 26, 0.05);
+  --v2-shadow-sm: 0 1px 3px rgba(28, 27, 26, 0.08), 0 1px 2px rgba(28, 27, 26, 0.04);
+  --v2-shadow-md: 0 8px 24px -6px rgba(28, 27, 26, 0.12), 0 2px 6px rgba(28, 27, 26, 0.05);
+  --v2-shadow-lg: 0 24px 48px -12px rgba(28, 27, 26, 0.22);
+  --font-v2: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+
   /* --------------------------------------------------------------------
      Token KHÔNG phụ thuộc theme: bo góc, khoảng cách, chữ, chuyển động
      -------------------------------------------------------------------- */
@@ -98,6 +154,10 @@
   --radius-lg: 20px;
   --radius-xl: 26px;
   --radius-pill: 999px;
+  --radius-tile: 24px;
+  --radius-card: 28px;
+  --tap-size: 44px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -108,7 +168,9 @@
   --space-8: 32px;
   --space-10: 40px;
 
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  /* Chữ hệ điều hành cho phần native của ứng dụng vỏ (S1a, S1b). */
+  --font-native: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
   --text-xs: 11px;
@@ -153,36 +215,37 @@
 :root {
   color-scheme: light;
 
-  /* Nền & bề mặt */
-  --bg: #f6f7f9;
-  --bg-gradient: radial-gradient(1200px 600px at 80% -10%, rgba(151, 38, 53, 0.06), transparent 60%),
-    radial-gradient(900px 500px at 0% 0%, rgba(151, 38, 53, 0.04), transparent 55%);
-  --surface: var(--gray-0);
-  --surface-soft: var(--gray-50);
-  --surface-sunken: var(--gray-100);
-  --surface-sunken-strong: var(--gray-200);
-  --surface-overlay: var(--gray-0);
+  /* Nền & bề mặt (bảng Calm) */
+  --bg: var(--calm-paper);
+  --bg-gradient: none;
+  --surface: var(--calm-white);
+  --surface-soft: var(--calm-paper);
+  --surface-sunken: var(--calm-sand-100);
+  --surface-sunken-strong: var(--calm-sand-150);
+  --surface-overlay: var(--calm-white);
   --surface-glass: rgba(255, 255, 255, 0.72); /* nền kính mờ, đi kèm backdrop-filter */
-  --scrim: rgba(15, 23, 42, 0.45);
+  --scrim: rgba(28, 27, 26, 0.36);
 
   /* Chữ */
-  --text: var(--gray-900);
-  --text-secondary: var(--gray-700);
-  --text-muted: var(--gray-500);
-  --text-faint: var(--gray-400);
-  --text-inverse: var(--gray-0);
+  --text: var(--calm-ink);
+  --text-secondary: var(--calm-ink-muted);
+  --text-muted: var(--calm-ink-muted);
+  --text-faint: var(--calm-ink-faint);
+  --text-inverse: var(--calm-paper);
 
   /* Viền */
-  --border: #e8ebf0;
-  --border-strong: var(--gray-300);
-  --border-subtle: var(--gray-100);
+  --border: var(--calm-sand-200);
+  --border-strong: var(--calm-sand-300);
+  --border-subtle: var(--calm-sand-150);
+  --divider: var(--calm-sand-100);
+  --handle: var(--calm-sand-300);
 
   /* Brand */
-  --brand: var(--brand-600);
-  --brand-hover: var(--brand-700);
-  --brand-active: var(--brand-800);
-  --brand-text: var(--brand-600);
-  --brand-subtle: var(--brand-50);
+  --brand: var(--calm-red);
+  --brand-hover: var(--calm-red-hover);
+  --brand-active: var(--calm-red-hover);
+  --brand-text: var(--calm-red);
+  --brand-subtle: var(--calm-red-soft);
   --brand-subtle-strong: var(--brand-100);
   --brand-border: var(--brand-200);
   --brand-gradient: linear-gradient(135deg, var(--brand-500), var(--brand-700));
@@ -206,9 +269,9 @@
   --warning-subtle: #fffbeb;
   --warning-border: #fde68a;
 
-  --danger: var(--red-600);
+  --danger: var(--calm-danger);
   --danger-hover: var(--red-700);
-  --danger-text: var(--red-700);
+  --danger-text: var(--calm-danger);
   --danger-subtle: #fef2f2;
   --danger-border: #fecaca;
 
@@ -216,6 +279,74 @@
   --info-text: var(--blue-700);
   --info-subtle: #eff6ff;
   --info-border: #bfdbfe;
+
+  /* Thẻ bento và nhãn trạng thái (nền / chữ) */
+  --tile-rose: var(--calm-rose);
+  --tile-rose-text: var(--calm-rose-ink);
+  --tile-butter: var(--calm-butter);
+  --tile-butter-text: var(--calm-butter-ink);
+  --tile-sage: var(--calm-sage);
+  --tile-sage-text: var(--calm-sage-ink);
+  --tile-lilac: var(--calm-lilac);
+  --tile-lilac-text: var(--calm-lilac-ink);
+  --tile-neutral: var(--calm-sand-150);
+  --tile-neutral-text: var(--calm-ink-muted);
+  --hero-bg: var(--calm-ink);
+  --hero-text: var(--calm-paper);
+  --hero-subtext: var(--calm-ink-faint);
+  --bubble-user-bg: var(--calm-ink);
+  --bubble-user-text: var(--calm-paper);
+  --highlight: var(--calm-butter);
+  --skeleton-from: var(--calm-sand-skel-from);
+  --skeleton-to: var(--calm-sand-skel-to);
+  --shell-bg: var(--calm-sand-100);
+  --shell-placeholder: var(--calm-shell);
+  --toggle-off: var(--calm-sand-300);
+  --disabled-bg: var(--calm-sand-300);
+  --shadow-popover: 0 8px 28px rgba(28, 27, 26, 0.16);
+  --shadow-seg: 0 1px 2px rgba(28, 27, 26, 0.1);
+
+  /* Semantic cho Tailwind v4 / shadcn (src/ui/theme.css map @theme inline vào đây) */
+  --background: var(--v2-paper);
+  --foreground: var(--calm-ink);
+  --card: var(--calm-white);
+  --card-foreground: var(--calm-ink);
+  --popover: var(--calm-white);
+  --popover-foreground: var(--calm-ink);
+  --primary: var(--calm-red);
+  --primary-hover: var(--calm-red-hover);
+  --primary-foreground: var(--on-solid);
+  --primary-soft: var(--v2-primary-soft);
+  --secondary: var(--v2-secondary);
+  --secondary-foreground: var(--calm-ink);
+  --muted: var(--v2-muted);
+  --muted-foreground: var(--v2-muted-ink);
+  --subtle-foreground: var(--v2-subtle-ink);
+  --accent-foreground: var(--calm-ink);
+  --destructive: var(--calm-danger);
+  --destructive-foreground: var(--on-solid);
+  --destructive-soft: var(--v2-destructive-soft);
+  --input: var(--v2-input);
+  --mark: var(--v2-mark);
+  --ui-accent: var(--v2-muted);
+  --ui-border: var(--v2-border);
+  --ui-ring: var(--calm-red);
+  --ui-success: var(--v2-success);
+  --ui-success-soft: var(--v2-success-soft);
+  --ui-warning: var(--v2-warning);
+  --ui-warning-soft: var(--v2-warning-soft);
+  --ui-info: var(--v2-info);
+  --ui-info-soft: var(--v2-info-soft);
+  --g-hocphi: var(--v2-primary-soft);
+  --g-hocphi-fg: var(--calm-red);
+  --g-lichthi: var(--v2-lichthi);
+  --g-lichthi-fg: var(--calm-butter-ink);
+  --g-quyche: var(--calm-sage);
+  --g-quyche-fg: var(--calm-sage-ink);
+  --g-hocvu: var(--calm-lilac);
+  --g-hocvu-fg: var(--calm-lilac-ink);
+  --g-doisong: var(--v2-doisong);
+  --g-doisong-fg: var(--v2-doisong-fg);
 
   /* Đổ bóng */
   --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Nền tảng thiết kế Trợ lý PTIT</title>
+<link rel="stylesheet" href="../ptit-ui.css">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8f1d1a}a:hover{color:#7a1816}
+.sw{display:flex;flex-direction:column;gap:6px}
+.sw i{display:block;height:56px;border-radius:10px;border:1px solid rgba(0,0,0,.06)}
+.sec{display:flex;flex-direction:column;gap:16px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.spec{font-size:12px;line-height:18px;color:#6b6760}
+</style>
+
+<style>body{margin:0;background:#e9e7e2}</style>
+</head>
+<body>
+
+
+<div style="width: 1440px; height: 2080px; box-sizing: border-box; padding: 64px 80px; display: flex; flex-direction: column; gap: 48px; background: #fafaf8; font-family: 'Be Vietnam Pro', system-ui, sans-serif; color: #1c1b1a">
+
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div class="t-over">Trợ lý PTIT · hệ thiết kế v2</div>
+<h1 class="t-display a-rise">Calm × shadcn/ui</h1>
+<p class="t-body muted" style="max-width: 720px">Giữ bảng màu Calm và đỏ PTIT, làm lại hình khối: gọn hơn, bo góc một hệ, chữ đậm có quy tắc. Mọi token đặt theo tên biến của shadcn để map thẳng vào <code>tokens.css</code>.</p>
+</div>
+<div class="row">
+<span class="badge b-outline">Be Vietnam Pro 400/500/600</span>
+<span class="badge b-outline">Bo góc 6 · 8 · 12 · 16</span>
+<span class="badge b-outline">Lưới 4px</span>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px">
+<div class="sec">
+<h2 class="t-h2">Màu</h2>
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px">
+<div class="sw"><i style="background:#8f1d1a"></i><span class="t-xs">primary<br><span class="subtle">#8F1D1A</span></span></div>
+<div class="sw"><i style="background:#f7eceb"></i><span class="t-xs">primary-soft<br><span class="subtle">#F7ECEB</span></span></div>
+<div class="sw"><i style="background:#1c1b1a"></i><span class="t-xs">foreground<br><span class="subtle">#1C1B1A</span></span></div>
+<div class="sw"><i style="background:#6b6760"></i><span class="t-xs">muted-fg<br><span class="subtle">#6B6760</span></span></div>
+<div class="sw"><i style="background:#fafaf8"></i><span class="t-xs">background<br><span class="subtle">#FAFAF8</span></span></div>
+<div class="sw"><i style="background:#e7e5e0"></i><span class="t-xs">border<br><span class="subtle">#E7E5E0</span></span></div>
+<div class="sw"><i style="background:#e7f1e6"></i><span class="t-xs">success<br><span class="subtle">#2F6B3A</span></span></div>
+<div class="sw"><i style="background:#fbf3d6"></i><span class="t-xs">warning<br><span class="subtle">#7A5A00</span></span></div>
+<div class="sw"><i style="background:#fdecea"></i><span class="t-xs">destructive<br><span class="subtle">#B42318</span></span></div>
+<div class="sw"><i style="background:#e8eef9"></i><span class="t-xs">info<br><span class="subtle">#2F4F8F</span></span></div>
+<div class="sw"><i style="background:#fbf0c6"></i><span class="t-xs">mark<br><span class="subtle">đánh dấu trích</span></span></div>
+<div class="sw"><i style="background:#f4f3f0"></i><span class="t-xs">muted<br><span class="subtle">#F4F3F0</span></span></div>
+</div>
+<p class="spec">Đỏ PTIT chỉ cho hành động chính và trạng thái đang chọn — không tô nền lớn, không chữ đỏ dài. Pastel Calm chỉ còn ở nhãn nhóm tri thức (22px), không làm nền thẻ to.</p>
+</div>
+
+<div class="sec">
+<h2 class="t-h2">Chữ</h2>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div class="row" style="justify-content: space-between"><span class="t-display">Học phí năm học</span><span class="spec">display 30/38 · 600</span></div>
+<div class="row" style="justify-content: space-between"><span class="t-h1">Tài liệu tri thức</span><span class="spec">h1 22/30 · 600</span></div>
+<div class="row" style="justify-content: space-between"><span class="t-h2">Điều 6. Học phí</span><span class="spec">h2 17/24 · 600</span></div>
+<div class="row" style="justify-content: space-between"><span class="prose">Câu trả lời đọc ở 15/26 cho dễ đọc trên điện thoại.</span><span class="spec">prose 15/26 · 400</span></div>
+<div class="row" style="justify-content: space-between"><span class="t-body">Nội dung giao diện mặc định.</span><span class="spec">body 14/22 · 400</span></div>
+<div class="row" style="justify-content: space-between"><span class="t-sm muted">Ban hành 01/11/2026 · Phòng Giáo vụ</span><span class="spec">sm 13/20 · muted</span></div>
+</div>
+<p class="spec">Quy tắc chữ đậm: chỉ tiêu đề (600) và số liệu then chốt trong câu trả lời (vd "650.000 đồng"). Danh sách, trích đoạn, nhãn: 400–500. Không in đậm cả đoạn.</p>
+</div>
+</div>
+
+<div class="sep"></div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px">
+<div class="sec">
+<h2 class="t-h2">Nút</h2>
+<div class="row">
+<button class="btn btn-primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Tải lên tài liệu</button>
+<button class="btn btn-outline" type="button">Hủy</button>
+<button class="btn btn-secondary" type="button">Bỏ qua</button>
+<button class="btn btn-ghost" type="button">Xem tất cả</button>
+<button class="btn btn-destructive" type="button">Xóa tài liệu</button>
+<button class="btn btn-outline btn-icon" type="button" aria-label="Thêm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+</div>
+<div class="row">
+<button class="btn btn-primary btn-sm" type="button">Lưu</button>
+<button class="btn btn-primary" type="button" disabled>Đang lưu…</button>
+<button class="btn btn-primary btn-lg" type="button">Đăng nhập</button>
+</div>
+<p class="spec">Cao 32 / 36 / 44 (44 cho chạm trên điện thoại). Bo 8px, không bo tròn hẳn trừ nút gửi tin. Nhấn: scale .98, 100ms. Đang chạy: spinner 14px thay icon, giữ nguyên độ rộng.</p>
+</div>
+
+<div class="sec">
+<h2 class="t-h2">Ô nhập, chọn</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<label class="field"><span class="t-label">Mã sinh viên</span><input class="input" value="B24DCCN001"></label>
+<label class="field"><span class="t-label">Đang nhập</span><input class="input is-focus" value="B24DC"></label>
+<label class="field"><span class="t-label">Mật khẩu</span><input class="input is-error" type="password" value="12345"><span class="err">Mã sinh viên hoặc mật khẩu không đúng.</span></label>
+<div class="field"><span class="t-label">Nhóm tri thức</span><div class="select"><span>Học phí</span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#8a857d" stroke-width="2" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg></div></div>
+</div>
+<div class="field"><span class="t-label">Ngành áp dụng — Combobox chọn nhiều</span>
+<div class="select" style="height: auto; min-height: 36px; padding: 5px 8px; gap: 6px; justify-content: flex-start; flex-wrap: wrap">
+<span class="badge b-muted">Công nghệ thông tin<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
+<span class="badge b-muted">An toàn thông tin<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
+<span class="t-sm subtle" style="padding-left: 4px">Tìm ngành…</span>
+</div>
+<span class="hint">Trống = áp dụng cho tất cả ngành. Lưu mã (CN, AT), hiển thị tên.</span></div>
+</div>
+</div>
+
+<div class="sep"></div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px">
+<div class="sec">
+<h2 class="t-h2">Thông báo (Sonner) — góc dưới phải trên web, trên cùng ở điện thoại</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div class="toast a-toast d2"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#2f6b3a" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><div><div class="toast-title">Đã kích hoạt tài liệu</div><div class="toast-desc">so-tay-thu-nghiem-v1 · 10 đoạn đã lập chỉ mục</div></div></div>
+<div class="toast a-toast d4"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#b42318" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><div style="flex: 1"><div class="toast-title">Lập chỉ mục thất bại</div><div class="toast-desc">Mô hình nhúng trả vector 1024 chiều nhưng VECTOR_DIM=1536.</div><button class="btn btn-outline btn-sm" type="button" style="margin-top: 10px">Thử lại</button></div></div>
+<div class="toast a-toast d6"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#6b6760" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg><div><div class="toast-title">Đang lập chỉ mục…</div><div class="toast-desc">Có thể mất vài phút với tài liệu dài.</div></div></div>
+<div class="toast a-toast d8"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#1c1b1a" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><div style="flex: 1"><div class="toast-title">Đã xóa hội thoại</div></div><button class="btn btn-ghost btn-sm" type="button">Hoàn tác</button></div>
+</div>
+<p class="spec">Mọi thao tác ghi (lưu, xóa, đánh giá, nạp, đổi cấu hình) đều có toast. Lỗi giữ đến khi đóng; thành công tự tắt sau 4s. Trượt vào 300ms ease-out, xếp chồng tối đa 3, vuốt để tắt.</p>
+</div>
+
+<div class="sec">
+<h2 class="t-h2">Banner trong trang, trạng thái</h2>
+<div class="alert alert-warning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></svg><div><div class="t-label">Đổi cấu hình sẽ xóa toàn bộ bộ nhớ đệm</div><div class="t-sm">Chỉ đổi trên máy chủ thực nghiệm.</div></div></div>
+<div class="alert alert-info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><div class="t-sm">Thông tin được tổng hợp từ văn bản chính thức. Hãy đối chiếu văn bản gốc trước khi làm thủ tục.</div></div>
+<div class="row">
+<span class="badge b-success"><span class="dot"></span>Đang hiệu lực</span>
+<span class="badge b-warning"><span class="dot"></span>Chờ kiểm tra</span>
+<span class="badge b-info"><span class="dot"></span>Đang xử lý</span>
+<span class="badge b-muted"><span class="dot"></span>Đã bị thay thế</span>
+<span class="badge b-danger"><span class="dot"></span>Lỗi lập chỉ mục</span>
+<span class="badge b-outline">Hết hạn</span>
+</div>
+<div class="row">
+<span class="badge" style="background:#f7eceb;color:#8f1d1a">Học phí</span>
+<span class="badge" style="background:#f8f1d8;color:#6b5000">Lịch thi</span>
+<span class="badge" style="background:#e6efe5;color:#2f5a35">Quy chế đào tạo</span>
+<span class="badge" style="background:#ebe7f5;color:#4b3c80">Học vụ</span>
+<span class="badge" style="background:#e6eef6;color:#2c4d6e">Đời sống sinh viên</span>
+<span class="badge b-muted">FAQ</span>
+</div>
+</div>
+</div>
+
+<div class="sep"></div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px">
+<div class="sec">
+<h2 class="t-h2">Câu trả lời + trích dẫn</h2>
+<div class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div class="prose"><p>Học phí năm học 2026–2027 là <strong>650.000 đồng một tín chỉ</strong><span class="cite on a-pop d4">1</span>. Bạn nộp trong 4 tuần đầu mỗi học kỳ qua tài khoản ngân hàng của Học viện; quá hạn sẽ bị khóa đăng ký học phần học kỳ sau<span class="cite">1</span>.</p></div>
+<div class="row" style="gap: 8px"><span class="t-xs subtle">Áp dụng cho</span><span class="badge b-outline">Khóa D24</span><span class="badge b-outline">Tất cả ngành</span></div>
+</div>
+<p class="spec">Trích dẫn là chip số 18px, xám; đang mở thì đỏ nhạt. Hover (web) hiện thẻ xem nhanh: tên văn bản + Điều + 2 dòng trích. Không gạch chân, không chấm hồng.</p>
+</div>
+
+<div class="sec">
+<h2 class="t-h2">Chuyển động (Motion)</h2>
+<div style="display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px 16px" class="t-sm">
+<span class="t-label">Hiển thị dần</span><span class="muted">Đệm token, nhả theo cụm từ mỗi 30–40ms; từ mới fade-in 100ms (nhanh như Claude/Gemini). Con trỏ ▍ nhấp nháy ở cuối. Markdown parse theo khối đã đóng, không nhảy bố cục.</span>
+<span class="t-label">Bento câu hỏi</span><span class="muted">Mỗi ô vào lần lượt cách 90ms: y 16 → 0, scale .96 → 1, opacity 0 → 1, spring (stiffness 180, damping 22) ≈ 0,75s. Hover nổi 3px + bóng; nhấn scale .98; bấm ô thì ô mở rộng (layoutId) thành tin nhắn của sinh viên.</span>
+<span class="t-label">Vào màn</span><span class="muted">Lời chào rise 6px; ô nhập rise sau 90ms; đăng nhập: logo pop, form rise, mục giới thiệu lần lượt.</span>
+<span class="t-label">Tin nhắn mới</span><span class="muted">y 8px → 0, opacity 0 → 1, 260ms ease-out. Tự cuộn mượt, dừng nếu người dùng cuộn lên.</span>
+<span class="t-label">Sau khi trả lời xong</span><span class="muted">"Áp dụng cho", nguồn, "Hỏi tiếp", đánh giá vào lần lượt cách 40ms (fade + y 4px).</span>
+<span class="t-label">Admin</span><span class="muted">Hàng bảng vào lần lượt 70ms; panel chi tiết trượt phải; thanh tiến trình chạy mượt; thanh "chưa lưu" trượt lên từ đáy.</span>
+<span class="t-label">Drawer nguồn</span><span class="muted">Vaul: kéo từ dưới, snap 50% / 92%; web: panel trượt phải 320ms.</span>
+<span class="t-label">Skeleton</span><span class="muted">Shimmer 1.4s; hiện sau 150ms để tránh nháy khi nhanh.</span>
+<span class="t-label">Nhấn</span><span class="muted">scale .98, 100ms. Hover nền 150ms.</span>
+<span class="t-label">Giảm chuyển động</span><span class="muted">prefers-reduced-motion: tắt trượt, giữ fade 80ms.</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 16px" class="card">
+<div class="sk" style="height: 12px; width: 92%"></div>
+<div class="sk" style="height: 12px; width: 78%"></div>
+<div class="sk" style="height: 12px; width: 54%"></div>
+</div>
+</div>
+</div>
+
+</div>
+
+</body>
+</html>

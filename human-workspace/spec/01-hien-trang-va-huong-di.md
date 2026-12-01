@@ -1,4 +1,5 @@
 # Spec — Hiện trạng hệ thống so với bài toán đồ án và hướng đi tiếp theo
+> 🟡 **Ghi chú 2026-11-23:** phần hiện trạng code (`[x]`, ✅/🆕) trong file này theo `dev @ 92aa804` — đã cũ, baseline mới là `dev @ 84a0cb5`. Phần thiết kế, phân công cập nhật 2026-11-18 vẫn đúng. Quyết định viết quyển: `documents/quyen/quyet-dinh-viet-quyen.md`.
 
 - **Nguồn yêu cầu (chuẩn duy nhất):** `documents/Mô tả bài toán và phạm vi đồ án nhóm 5.docx.md`.
   Các file `documents/01-project-overview.md`, `02-prd.md`, `03-srs.md` được giữ lại để tham khảo nhưng **không dùng** nữa.

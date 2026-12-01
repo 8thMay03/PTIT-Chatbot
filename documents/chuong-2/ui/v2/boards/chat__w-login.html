@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Đăng nhập sinh viên trên web</title>
+<link rel="stylesheet" href="../ptit-ui.css">
+
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}a{color:#8f1d1a}a:hover{color:#7a1816}
+.vp{display:flex;gap:14px;align-items:flex-start}
+.vp .ib{width:36px;height:36px;border-radius:10px;background:#fff;border:1px solid #e7e5e0;display:grid;place-items:center;flex:none}</style>
+
+<style>body{margin:0;background:#e9e7e2}</style>
+</head>
+<body>
+
+
+<div style="width: 1440px; height: 900px; display: flex; font-family: 'Be Vietnam Pro', system-ui, sans-serif; color: #1c1b1a; background: #fafaf8">
+
+<div style="flex: 1 1 0; background: #f4f3f0; border-right: 1px solid #e7e5e0; padding: 48px 72px; display: flex; flex-direction: column; justify-content: space-between">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="width: 32px; height: 32px; border-radius: 9px; background: #8f1d1a; color: #fff; display: grid; place-items: center; font: 700 14px 'Be Vietnam Pro', sans-serif">P</span>
+<span class="t-h3">Trợ lý học vụ PTIT</span>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 32px; max-width: 520px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<h1 class="t-display a-rise-sm" style="font-size: 36px; line-height: 44px">Tra cứu quy định của Học viện trong vài giây</h1>
+<p class="t-body muted" style="font-size: 15px; line-height: 24px">Hỏi bằng tiếng Việt tự nhiên về quy chế đào tạo, học vụ, học phí, lịch thi và đời sống sinh viên. Câu trả lời luôn kèm nguồn văn bản để bạn đối chiếu.</p>
+</div>
+
+<figure class="a-rise d3" style="margin: 0; height: 300px; border-radius: 16px; overflow: hidden; position: relative; border: 1px solid #e2dfd9; background: #efe9df">
+<img src="../login-illustration.svg" alt="Minh họa: điện thoại hiển thị câu trả lời của trợ lý kèm thẻ văn bản gốc, phía sau là khuôn viên Học viện" style="width: 100%; height: 100%; object-fit: cover; display: block">
+<figcaption style="position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border-radius: 999px; background: rgba(255,255,255,.9); box-shadow: 0 1px 3px rgba(28,27,26,.1)"><span class="cite on" style="margin: 0">1</span><span class="t-xs" style="font-weight: 500">Mỗi câu trả lời kèm Điều, Khoản của văn bản gốc</span></figcaption>
+</figure>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px">
+<div class="vp" style="flex-direction: column; gap: 10px"><span class="ib"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#6b6760" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"/></svg></span><div><div class="t-label">Có nguồn trích dẫn</div><div class="t-xs muted" style="margin-top: 2px">Tên văn bản, Điều, Khoản</div></div></div>
+<div class="vp" style="flex-direction: column; gap: 10px"><span class="ib"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#6b6760" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/></svg></span><div><div class="t-label">Đúng khóa, ngành</div><div class="t-xs muted" style="margin-top: 2px">Theo mã sinh viên của bạn</div></div></div>
+<div class="vp" style="flex-direction: column; gap: 10px"><span class="ib"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#6b6760" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><div><div class="t-label">Văn bản còn hiệu lực</div><div class="t-xs muted" style="margin-top: 2px">Bỏ qua bản đã bị thay thế</div></div></div>
+</div>
+</div>
+
+<p class="t-xs subtle">Đồ án tốt nghiệp — Học viện Công nghệ Bưu chính Viễn thông</p>
+</div>
+
+<div style="width: 560px; flex: none; display: flex; align-items: center; justify-content: center; padding: 48px">
+<form class="a-rise d2" style="width: 360px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h2 class="t-h1">Đăng nhập</h2><p class="t-sm muted">Dùng mã sinh viên và mật khẩu tài khoản sinh viên.</p></div>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<label class="field"><span class="t-label">Mã sinh viên</span><input class="input input-lg" placeholder="VD: B24DCCN001" autocomplete="username"></label>
+<label class="field"><span class="t-label">Mật khẩu</span><input class="input input-lg" type="password" autocomplete="current-password"></label>
+</div>
+<button class="btn btn-primary btn-lg btn-block" type="submit">Đăng nhập</button>
+<div class="sep"></div>
+<p class="t-xs subtle" style="line-height: 18px">Mở từ ứng dụng của trường thì được đăng nhập tự động. Trợ lý không tra cứu điểm, lịch thi cá nhân hay công nợ.</p>
+</form>
+</div>
+</div>
+
+</body>
+</html>

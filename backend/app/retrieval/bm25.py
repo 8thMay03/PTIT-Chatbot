@@ -11,6 +11,7 @@ from app.db.models import Chunk
 from app.db.session import SessionLocal
 from app.guardrails.normalization import strip_accents
 from app.ingestion.legal_units import copy_legal_metadata
+from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES, is_document_valid, today_vn
 
 
 _cache_generation = 0
@@ -60,7 +61,9 @@ class BM25Search:
                 return []
 
             # Lọc dataset trước khi cắt top_k; snapshot đã chỉ chứa dataset đang bật.
-            candidates = self._chunks
+            # Hạn tài liệu (QT3) xét lúc tìm vì chỉ mục chỉ dựng lại khi kho thay đổi.
+            today = today_vn()
+            candidates = [c for c in self._chunks if is_document_valid(None, c.get("expiry_date"), today)]
             if dataset_ids is not None:
                 wanted = set(dataset_ids)
                 candidates = [c for c in candidates if c.get("dataset_id") in wanted]
@@ -141,21 +144,23 @@ class BM25Search:
             from app.db.models import Dataset, Document
 
             rows = session.execute(
-                select(Chunk, Document.dataset_id)
+                select(Chunk, Document.dataset_id, Document.expiry_date)
                 .join(Document, Chunk.document_id == Document.id)
                 .join(Dataset, Document.dataset_id == Dataset.id)
                 .where(Dataset.enabled.is_(True))
+                .where(Document.status.not_in(INACTIVE_DOCUMENT_STATUSES))
                 .order_by(Chunk.chunk_index)
             ).all()
 
         snapshots: list[dict] = []
-        for chunk, dataset_id in rows:
+        for chunk, dataset_id, expiry_date in rows:
             metadata = chunk.chunk_metadata or {}
             snapshot = {
                 "source": metadata.get("source", ""),
                 "source_name": metadata.get("source_name", ""),
                 "document_id": chunk.document_id,
                 "dataset_id": dataset_id,
+                "expiry_date": expiry_date,
                 "chunk_id": chunk.id,
                 "heading": metadata.get("heading", ""),
                 "heading_level": metadata.get("heading_level"),

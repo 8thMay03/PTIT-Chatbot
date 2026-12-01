@@ -6,6 +6,7 @@ import pytest
 
 from app.api import routes
 from app.api.schemas import ChatRequest
+from app.generation.refusal import NO_CONTEXT_ANSWER
 from app.llm import CONTENT_DELTA, LLMStreamError, REASONING_DELTA, StreamDelta
 
 EXTRACTIVE_FALLBACK = (
@@ -51,7 +52,7 @@ def _prepare(monkeypatch, stored_messages) -> None:
 
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", fake_iter_retrieve)
 
-    def fake_add_message(session, conversation_id, role, content, metadata=None):
+    def fake_add_message(session, conversation_id, role, content, metadata=None, **columns):
         stored_messages.append({"role": role, "content": content, "metadata": metadata})
         return SimpleNamespace(id=f"{role}-message")
 
@@ -68,29 +69,39 @@ async def _read_events(response) -> list[dict]:
     return events
 
 
-async def test_stream_providers_error_before_first_token_returns_extractive_fallback(monkeypatch) -> None:
+async def test_stream_providers_error_before_first_token_emits_error_and_saves_error(monkeypatch) -> None:
     stored_messages: list[dict] = []
     _prepare(monkeypatch, stored_messages)
+    stored_columns: list[dict] = []
+
+    def capture_add_message(session, conversation_id, role, content, metadata=None, **columns):
+        stored_messages.append({"role": role, "content": content, "metadata": metadata, **columns})
+        stored_columns.append({"role": role, **columns})
+        return SimpleNamespace(id=f"{role}-message")
+
+    monkeypatch.setattr(routes, "add_message", capture_add_message)
 
     def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
-        # Mô phỏng `stream_answer_deltas_with_llm` khi provider lỗi trước token
-        # đầu tiên: toàn bộ câu trả lời dự phòng được yield như một delta thường.
-        yield StreamDelta(kind=CONTENT_DELTA, text=EXTRACTIVE_FALLBACK)
+        if False:
+            yield StreamDelta(kind=CONTENT_DELTA, text="")
+        raise LLMStreamError("LLM streaming failed: HTTPStatusError (HTTP 503)", status_code=503)
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", fake_stream)
+    cache_calls: list[tuple] = []
+    monkeypatch.setattr(routes, "_store_cached_answer", lambda *args, **kwargs: cache_calls.append(args))
 
     response = routes.chat_stream(ChatRequest(message="Học phí?"), session_factory=_fake_session_factory)
     events = await _read_events(response)
 
-    # Bước retrieval bị mock bỏ qua nên chỉ còn event step "generate".
-    assert [event["type"] for event in events] == ["start", "step", "delta", "done"]
-    done_event = events[-1]
-    assert done_event["answer"] == EXTRACTIVE_FALLBACK
-    # Giống /chat: câu trả lời dự phòng được lưu bình thường, không đánh dấu lỗi.
+    assert [event["type"] for event in events] == ["start", "step", "error"]
+    assert not any(event["type"] == "done" for event in events)
+    assert cache_calls == []
     assistant = stored_messages[-1]
     assert assistant["role"] == "assistant"
-    assert assistant["content"] == EXTRACTIVE_FALLBACK
-    assert "error" not in assistant["metadata"]
+    assert assistant["content"] == ""
+    assert assistant["answer_status"] == "error"
+    assert assistant["metadata"]["sources"] == []
+    assert assistant["metadata"]["error"]["type"] == "llm_stream"
 
 
 async def test_stream_forwards_reasoning_effort_to_generation(monkeypatch) -> None:
@@ -261,13 +272,37 @@ async def _stream_answer(monkeypatch, llm_answer: str) -> tuple[dict, dict]:
     return events[-1], stored_messages[-1]
 
 
-async def test_stream_done_keeps_uncited_answer_and_sources(monkeypatch) -> None:
+async def test_stream_replaces_answer_without_valid_citation(monkeypatch) -> None:
+    # QT1: không còn mã trích dẫn hợp lệ → thay câu đã hiển thị bằng câu không đủ căn cứ.
     done_event, assistant = await _stream_answer(monkeypatch, "Tài liệu chưa đề cập mức phạt [9].")
 
-    assert done_event["answer"] == "Tài liệu chưa đề cập mức phạt."
+    assert done_event["answer"] == NO_CONTEXT_ANSWER
+    assert done_event["answer_status"] == "no_context"
+    assert done_event["sources"] == []
+    assert assistant["content"] == NO_CONTEXT_ANSWER
+    assert assistant["metadata"]["sources"] == []
+
+
+async def test_stream_emits_replace_event_before_done(monkeypatch) -> None:
+    stored_messages: list[dict] = []
+    _prepare(monkeypatch, stored_messages)
+
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+        yield StreamDelta(kind=CONTENT_DELTA, text="Câu trả lời không dẫn nguồn.")
+
+    monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", fake_stream)
+    response = routes.chat_stream(ChatRequest(message="Học phí?"), session_factory=_fake_session_factory)
+    events = await _read_events(response)
+
+    assert [event["type"] for event in events][-2:] == ["replace", "done"]
+    assert events[-2]["content"] == NO_CONTEXT_ANSWER
+
+
+async def test_stream_cited_answer_is_answered(monkeypatch) -> None:
+    done_event, _ = await _stream_answer(monkeypatch, "Học phí thu theo tín chỉ [1].")
+
+    assert done_event["answer_status"] == "answered"
     assert [source["citation_id"] for source in done_event["sources"]] == [1]
-    assert assistant["content"] == "Tài liệu chưa đề cập mức phạt."
-    assert len(assistant["metadata"]["sources"]) == 1
 
 
 async def test_stream_refusal_has_no_citation_and_no_sources(monkeypatch) -> None:

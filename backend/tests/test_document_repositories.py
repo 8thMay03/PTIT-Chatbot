@@ -3,10 +3,12 @@ from dataclasses import replace
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Base, Chunk, Dataset, Document
+from app.db.models import Base, Chunk, Conversation, Dataset, Document, MessageSource
 from app.db.repositories import (
     ChunkRecord,
     DocumentRecord,
+    add_message,
+    add_message_sources,
     delete_document,
     get_edited_markdown,
     list_documents,
@@ -63,7 +65,7 @@ def test_save_parsed_document_stores_text_without_chunks() -> None:
     document = save_parsed_document(session, record)
     session.commit()
 
-    assert document.status == "parsed"
+    assert document.status == "needs_review"
     assert document.parsed_text == record.parsed_text
     assert document.parsed_at is not None
     assert list_documents(session)[0][1] == 0
@@ -101,15 +103,15 @@ def test_reparse_keeps_chunks_and_status_follows_content() -> None:
 
     changed = save_parsed_document(session, replace(record, content_hash="def", parsed_text="# Mới"))
     session.commit()
-    assert changed.status == "parsed"
+    assert changed.status == "needs_review"
     assert changed.parsed_text == "# Mới"
     # Old chunks keep serving retrieval until the chunk step replaces them.
     assert session.get(Chunk, "doc-1-chunk-0") is not None
 
-    # Back to the indexed text is still "parsed": the chunks were not rebuilt in between.
+    # Back to the indexed text is still "needs_review": the chunks were not rebuilt in between.
     restored = save_parsed_document(session, record)
     session.commit()
-    assert restored.status == "parsed"
+    assert restored.status == "needs_review"
 
 
 def test_edited_markdown_and_serialized_flag() -> None:
@@ -142,3 +144,81 @@ def test_delete_document_removes_chunks() -> None:
     assert deleted is not None
     assert session.get(Document, "doc-1") is None
     assert session.scalars(select(Chunk)).all() == []
+
+
+def test_inactive_document_statuses_are_not_overwritten_on_reparse_or_rechunk() -> None:
+    session = _session()
+    for doc_id, inactive_status in (("doc-sup", "superseded"), ("doc-del", "deleted")):
+        record, chunks = _document(doc_id)
+        record = replace(record, source_path=f"data/{doc_id}.md")
+        doc = _index(session, record, chunks)
+        doc.status = inactive_status
+        session.commit()
+
+        reparsed = save_parsed_document(
+            session, replace(record, content_hash=f"changed-{doc_id}", parsed_text="# Sửa lại")
+        )
+        session.commit()
+        assert reparsed.status == inactive_status
+
+        replace_document_chunks(session, reparsed, chunks)
+        session.commit()
+        assert session.get(Document, doc_id).status == inactive_status
+
+
+def test_add_message_sources_shares_citation_no_for_same_section() -> None:
+    session = _session()
+    record, _ = _document("doc-cit")
+    chunks = [
+        ChunkRecord(id="c-d5-1", document_id="doc-cit", chunk_index=0, text="Điều 5 phần 1", vector_id="v1"),
+        ChunkRecord(id="c-d5-2", document_id="doc-cit", chunk_index=1, text="Điều 5 phần 2", vector_id="v2"),
+        ChunkRecord(id="c-d7", document_id="doc-cit", chunk_index=2, text="Điều 7 nội dung", vector_id="v3"),
+    ]
+    _index(session, record, chunks)
+    conv = Conversation(id="conv-cit", user_id=None, title="Test")
+    session.add(conv)
+    session.flush()
+    msg = add_message(session, conv.id, "assistant", "Xem [1] và [2].")
+    contexts = [
+        {
+            "chunk_id": "c-d5-1",
+            "source_name": "qc.md",
+            "heading": "Điều 5. Đăng ký",
+            "section_path": "Điều 5. Đăng ký",
+            "legal_article": "Điều 5. Đăng ký",
+            "legal_clauses": ["1"],
+            "text": "Điều 5 phần 1",
+            "score": 0.9,
+        },
+        {
+            "chunk_id": "c-d5-2",
+            "source_name": "qc.md",
+            "heading": "Điều 5. Đăng ký",
+            "section_path": "Điều 5. Đăng ký",
+            "legal_article": "Điều 5. Đăng ký",
+            "legal_clauses": ["1"],
+            "text": "Điều 5 phần 2",
+            "score": 0.85,
+        },
+        {
+            "chunk_id": "c-d7",
+            "source_name": "qc.md",
+            "heading": "Điều 7. Nghỉ học",
+            "section_path": "Điều 7. Nghỉ học",
+            "legal_article": "Điều 7. Nghỉ học",
+            "legal_clauses": [],
+            "text": "Điều 7 nội dung",
+            "score": 0.8,
+        },
+    ]
+    add_message_sources(session, msg.id, contexts)
+    session.commit()
+
+    rows = list(
+        session.scalars(
+            select(MessageSource)
+            .where(MessageSource.message_id == msg.id)
+            .order_by(MessageSource.score.desc())
+        )
+    )
+    assert [row.citation_no for row in rows] == [1, 1, 2]

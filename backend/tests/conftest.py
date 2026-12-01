@@ -29,17 +29,21 @@
 
 from __future__ import annotations
 
+import time
+from uuid import uuid4
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, delete
+from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import sessionmaker
 
-from app.core import auth, rate_limit
+from app.core import auth, rate_limit, user_auth
 from app.core import config_store, model_profiles
 from app.core.config import settings
+from app.core.student_identity import parse_student_code
 from app.db import get_session, get_session_factory
-from app.db.models import AppConfigOverride, Base, ModelProfile
+from app.db.models import AppConfigOverride, Base, ModelProfile, User
 from app.embeddings import HashEmbeddingModel, embedding_runtime
 from app.llm import reset_llm_provider_cache
 from app.main import app
@@ -48,6 +52,14 @@ ADMIN_TEST_EMAIL = "admin@ptit.edu.vn"
 ADMIN_TEST_PASSWORD = "unit-test-admin-password"
 ADMIN_TEST_SECRET = "unit-test-session-secret"
 USER_TEST_PASSWORD = "mat-khau-sinh-vien-1"
+# Băm một lần cho cả suite để seed sinh viên nhanh trong mọi test.
+_TEST_USER_PASSWORD_HASH = user_auth.hash_password(USER_TEST_PASSWORD)
+
+
+@pytest.fixture(autouse=True)
+def _no_related_questions(monkeypatch):
+    """Không sinh câu hỏi liên quan (CN04) trong test chat; test riêng tự bật lại."""
+    monkeypatch.setattr(settings, "related_questions_count", 0)
 
 
 @pytest.fixture(autouse=True)
@@ -218,3 +230,105 @@ def login_user(api_db):
         return response.json()
 
     return _login
+
+
+def seed_student_user(
+    session_factory,
+    *,
+    student_code: str = "B21DCCN000",
+    email: str | None = None,
+    full_name: str = "Sinh viên thử",
+    cohort: str | None = None,
+    major: str | None = None,
+    is_active: bool = True,
+) -> str:
+    """Tạo (hoặc lấy lại) 1 tài khoản sinh viên trong ``session_factory`` và trả về ``user.id``."""
+    with session_factory() as session:
+        existing = session.scalar(select(User).where(User.student_code == student_code))
+        if existing is not None:
+            return existing.id
+        user = User(
+            id=f"u-{uuid4().hex[:12]}",
+            email=email,
+            student_code=student_code,
+            full_name=full_name,
+            password_hash=_TEST_USER_PASSWORD_HASH,
+            auth_source="password",
+            role="student",
+            cohort=cohort,
+            major=major,
+            is_active=is_active,
+        )
+        session.add(user)
+        session.commit()
+        return user.id
+
+
+def issue_student_token(
+    session_factory,
+    *,
+    student_code: str = "B21DCCN000",
+    email: str | None = None,
+    full_name: str = "Sinh viên thử",
+    cohort: str | None = None,
+    major: str | None = None,
+    is_active: bool = True,
+) -> tuple[str, str]:
+    """Seed sinh viên và ký token cookie ``ptit_user`` -> ``(user_id, token)``."""
+    user_id = seed_student_user(
+        session_factory,
+        student_code=student_code,
+        email=email,
+        full_name=full_name,
+        cohort=cohort,
+        major=major,
+        is_active=is_active,
+    )
+    token = user_auth.sign_user_token(user_id, time.time() + 24 * 3600)
+    return user_id, token
+
+
+def student_client_for(
+    session_factory,
+    test_client: TestClient | None = None,
+    *,
+    student_code: str = "B21DCCN000",
+    email: str | None = None,
+    full_name: str = "Sinh viên thử",
+    cohort: str | None = None,
+    major: str | None = None,
+    **client_kwargs,
+) -> tuple[TestClient, str]:
+    """Gắn cookie phiên sinh viên hợp lệ vào ``test_client`` (hoặc client mới)."""
+    user_id, token = issue_student_token(
+        session_factory,
+        student_code=student_code,
+        email=email,
+        full_name=full_name,
+        cohort=cohort,
+        major=major,
+    )
+    client = test_client or TestClient(app, **client_kwargs)
+    client.cookies.set(user_auth.USER_COOKIE_NAME, token, path=user_auth.USER_COOKIE_PATH)
+    return client, user_id
+
+
+@pytest.fixture
+def student_client(api_db):
+    """TestClient đã đăng nhập 1 sinh viên thử trong ``api_db``."""
+    client, _user_id = student_client_for(api_db)
+    return client
+
+
+@pytest.fixture
+def make_student_client(api_db):
+    """Tạo TestClient mới đã đăng nhập sinh viên theo mã SV truyền vào."""
+    counter = {"seq": 1}
+
+    def _make(code: str | None = None, **client_kwargs) -> TestClient:
+        resolved = code or f"B21DCCN{counter['seq']:03d}"
+        counter["seq"] += 1
+        client, _user_id = student_client_for(api_db, student_code=resolved, **client_kwargs)
+        return client
+
+    return _make

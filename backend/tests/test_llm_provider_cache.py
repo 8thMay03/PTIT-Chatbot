@@ -110,10 +110,9 @@ def test_same_config_returns_same_provider(fake_openai) -> None:
     assert fake_openai.instances[0].kwargs["max_retries"] == 0
 
 
-def test_two_chat_turns_share_one_provider_and_client(chat_with_llm_steps) -> None:
-    client = TestClient(app)
+def test_two_chat_turns_share_one_provider_and_client(chat_with_llm_steps, student_client) -> None:
     for message in ("Học phí bao nhiêu?", "Còn học phí kỳ sau?"):
-        response = client.post("/api/chat", json={"message": message})
+        response = student_client.post("/api/chat", json={"message": message})
         assert response.status_code == 200
         assert response.json()["answer"].startswith("Học phí là 20 triệu")
 
@@ -122,9 +121,9 @@ def test_two_chat_turns_share_one_provider_and_client(chat_with_llm_steps) -> No
     assert chat_with_llm_steps.instances[0].calls == 6
 
 
-def test_put_config_model_change_creates_new_provider(chat_with_llm_steps, admin_client) -> None:
+def test_put_config_model_change_creates_new_provider(chat_with_llm_steps, admin_client, student_client) -> None:
     before = get_llm_provider()
-    assert admin_client.post("/api/chat", json={"message": "Học phí bao nhiêu?"}).status_code == 200
+    assert student_client.post("/api/chat", json={"message": "Học phí bao nhiêu?"}).status_code == 200
     assert get_llm_provider() is before
 
     response = admin_client.put("/api/config", json={"llm": {"openai_model": "gpt-cache-test-2"}})
@@ -133,7 +132,7 @@ def test_put_config_model_change_creates_new_provider(chat_with_llm_steps, admin
     after = get_llm_provider()
     assert after is not before
     assert after.model_name == "gpt-cache-test-2"
-    assert admin_client.post("/api/chat", json={"message": "Học phí bao nhiêu?"}).status_code == 200
+    assert student_client.post("/api/chat", json={"message": "Học phí bao nhiêu?"}).status_code == 200
     assert len(chat_with_llm_steps.instances) == 2
 
 

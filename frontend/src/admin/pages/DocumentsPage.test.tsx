@@ -1,0 +1,161 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../api/errors";
+
+const mockSession = vi.fn();
+const mockLogin = vi.fn();
+const mockLogout = vi.fn();
+const mockListDocs = vi.fn();
+const mockListFeedback = vi.fn();
+const mockListGroups = vi.fn();
+
+vi.mock("../../api/adminApi", () => ({
+  adminAuth: {
+    session: mockSession,
+    login: mockLogin,
+    logout: mockLogout,
+  },
+  documents: {
+    list: mockListDocs,
+  },
+  adminFeedback: {
+    list: mockListFeedback,
+  },
+  groups: {
+    list: mockListGroups,
+  },
+}));
+
+const { AdminLogin } = await import("../AdminRoot");
+const { AdminLayout } = await import("../shared");
+const { DocumentsPage } = await import("./DocumentsPage");
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function setInput(el: HTMLInputElement, value: string) {
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+describe("A1–A3 Admin login, sidebar & documents list", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockListGroups.mockResolvedValue([
+      { id: "g1", name: "Học vụ", department: "Phòng Giáo vụ", contact: null, is_default: false, is_enabled: true },
+    ]);
+    mockListDocs.mockResolvedValue({
+      documents: [
+        {
+          id: "d1",
+          dataset_id: "g1",
+          title: "Sổ tay sinh viên khóa D24",
+          file_name: "so-tay-d24.docx",
+          file_type: "docx",
+          status: "active",
+          parsed_at: "2026-12-01T00:00:00Z",
+          chunk_count: 10,
+          source: "Phòng Giáo vụ",
+          is_official: true,
+          is_scanned: false,
+          issued_date: "2026-11-01",
+          expiry_date: null,
+          version: 1,
+          supersedes_id: null,
+          audiences: [{ cohort: "D24", major: null }],
+          created_at: "2026-11-01T00:00:00Z",
+        },
+        {
+          id: "d2",
+          dataset_id: "g1",
+          title: "Quy định khóa D21",
+          file_name: "qd-d21.pdf",
+          file_type: "pdf",
+          status: "needs_review",
+          parsed_at: null,
+          chunk_count: 0,
+          source: null,
+          is_official: false,
+          is_scanned: true,
+          issued_date: "2026-11-04",
+          expiry_date: null,
+          version: 1,
+          supersedes_id: null,
+          audiences: [{ cohort: "D21", major: null }],
+          created_at: "2026-11-04T00:00:00Z",
+        },
+      ],
+    });
+    mockListFeedback.mockResolvedValue({ total: 2, items: [] });
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("A1 AdminLogin báo lỗi rõ ràng khi đăng nhập sai", async () => {
+    mockLogin.mockRejectedValue(new ApiError({ detail: "Email hoặc mật khẩu không đúng.", status: 401 }));
+
+    await act(async () => {
+      root.render(<AdminLogin onSignedIn={vi.fn()} />);
+    });
+
+    setInput(container.querySelector<HTMLInputElement>("#admin-email")!, "admin@ptit.edu.vn");
+    setInput(container.querySelector<HTMLInputElement>("#admin-password")!, "sai");
+
+    await act(async () => {
+      container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Email hoặc mật khẩu không đúng.");
+  });
+
+  it("A2 AdminLayout hiển thị số đếm tài liệu và badge phản hồi", async () => {
+    await act(async () => {
+      root.render(
+        <AdminLayout route={{ page: "documents" }} onLogout={vi.fn()}>
+          <div>Nội dung</div>
+        </AdminLayout>
+      );
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Tài liệu tri thức"));
+    expect(container.textContent).toContain("2");
+    expect(container.textContent).toContain("Phản hồi");
+    expect(container.textContent).toContain("4");
+  });
+
+  it("A3 DocumentsPage hiển thị bảng, tab số đếm, lọc trạng thái và banner chờ kiểm tra", async () => {
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Sổ tay sinh viên khóa D24"));
+    expect(container.textContent).toContain("so-tay-d24.docx · 10 đoạn");
+    expect(container.textContent).toContain("qd-d21.pdf · bản scan");
+    expect(container.textContent).toContain("1 tài liệu chờ kiểm tra.");
+
+    const reviewTab = Array.from(container.querySelectorAll('[role="tab"]')).find((t) =>
+      t.textContent?.includes("Chờ kiểm tra")
+    ) as HTMLButtonElement | undefined;
+    expect(reviewTab).toBeTruthy();
+
+    act(() => {
+      reviewTab!.click();
+    });
+
+    expect(container.textContent).toContain("Quy định khóa D21");
+    expect(container.textContent).not.toContain("Sổ tay sinh viên khóa D24");
+  });
+});

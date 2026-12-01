@@ -6,13 +6,13 @@ from app.generation.query_rewriter import VietnameseQueryRewriter
 from app.generation.rag_chain import NO_CONTEXT_ANSWER, RagChain
 
 
-def test_public_citations_hide_paths_and_internal_fields() -> None:
+def test_public_citations_hide_paths_but_keep_chunk_ids() -> None:
     contexts = [
             {
                 "source": "C:\\private\\project\\data\\handbook.md",
                 "source_name": "C:\\private\\project\\data\\handbook.md",
                 "document_id": "internal-document-id",
-                "chunk_id": "C:\\private\\project\\data\\handbook.md::chunk-4",
+                "chunk_id": "internal-document-id::chunk-4",
                 "heading": "Tuition",
                 "section_path": "Handbook > Tuition",
                 "chunk_index": 4,
@@ -30,9 +30,13 @@ def test_public_citations_hide_paths_and_internal_fields() -> None:
             },
         ]
 
+    # Mã đoạn/tài liệu được trả để xem đoạn gốc (CN03); đường dẫn tệp thì không.
     assert public_citations(contexts) == [
         {
             "citation_id": 1,
+            "chunk_id": "internal-document-id::chunk-4",
+            "document_id": "internal-document-id",
+            "excerpt": "Tuition content.",
             "source_name": "handbook.md",
             "heading": "Tuition",
             "section_path": "Handbook > Tuition",

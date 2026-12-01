@@ -32,7 +32,7 @@ function job(status) {
             title: "policy",
             file_name: "policy.pdf",
             source_path: "data/policy.pdf",
-            status: "parsed",
+            status: "needs_review",
             parsed_at: "2026-10-27T14:00:02Z",
             chunk_count: 0,
           }

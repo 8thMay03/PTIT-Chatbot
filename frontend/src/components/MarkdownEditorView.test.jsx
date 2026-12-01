@@ -15,7 +15,7 @@ function markdown(text, contentHash, extra = {}) {
     document_id: "doc-1",
     text,
     content_hash: contentHash,
-    status: "parsed",
+    status: "needs_review",
     parsed_at: null,
     markdown_edited: false,
     ...extra,

@@ -24,7 +24,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from app.core.config import ConfigValidationError, validate_llm_url
+from app.core.config import ConfigValidationError, settings, validate_llm_url
 from app.embeddings.errors import (
     EmbeddingAPIError,
     EmbeddingNotConfiguredError,
@@ -309,11 +309,11 @@ def embed_texts(
     check_config(config)
     is_query = input_type == "query"
     if timeout is None:
-        timeout = QUERY_TIMEOUT_SECONDS if is_query else DOCUMENT_TIMEOUT_SECONDS
+        timeout = QUERY_TIMEOUT_SECONDS if is_query else settings.embedding_document_timeout_seconds
     if max_attempts is None:
         max_attempts = 1 if is_query else DOCUMENT_MAX_ATTEMPTS
 
-    size = BATCH_SIZES[config.provider]
+    size = settings.embedding_batch_size or BATCH_SIZES[config.provider]
     vectors: list[list[float]] = []
     for start in range(0, len(texts), size):
         batch = texts[start : start + size]

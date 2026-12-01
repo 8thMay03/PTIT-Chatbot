@@ -75,45 +75,6 @@ def _set_sid(test_client: TestClient, sid: str) -> None:
 # ==========================================
 # Cấp cookie phiên ẩn danh
 # ==========================================
-def test_chat_issues_ptit_sid_cookie_for_new_session(client, rag_mocks) -> None:
-    response = _chat(client)
-
-    assert response.status_code == 200, response.text
-    cookie = response.headers["set-cookie"]
-    cookie_lower = cookie.lower()
-    assert "ptit_sid=" in cookie
-    assert "httponly" in cookie_lower
-    assert "samesite=lax" in cookie_lower
-    assert "path=/api" in cookie_lower
-
-    # Request thứ hai mang cookie cũ: không cấp sid mới nữa.
-    response = _chat(client, message="Câu thứ hai")
-    assert response.status_code == 200
-    assert "ptit_sid" not in response.headers.get("set-cookie", "")
-
-
-def test_chat_stream_sets_cookie_directly_on_stream_response(client, rag_mocks) -> None:
-    """StreamingResponse không đi qua response inject: Set-Cookie phải gắn thẳng."""
-    response = _stream(client)
-
-    assert response.status_code == 200, response.text
-    cookie = response.headers["set-cookie"]
-    assert "ptit_sid=" in cookie
-    assert "httponly" in cookie.lower()
-    assert "samesite=lax" in cookie.lower()
-    # Stream vẫn giữ hợp đồng NDJSON.
-    lines = [line for line in response.text.splitlines() if line.strip()]
-    assert lines
-    first_event = json.loads(lines[0])
-    assert first_event["type"] == "start"
-    assert any(json.loads(line)["type"] == "done" for line in lines)
-
-    # Cookie stream được dùng cho request chat thường tiếp theo.
-    listing = client.get("/api/conversations")
-    assert listing.status_code == 200
-    assert listing.json()["total"] == 1
-
-
 def test_malformed_sid_is_replaced_with_new_session(client, rag_mocks) -> None:
     _set_sid(client, "!" * 40)  # đúng độ dài nhưng ký tự ngoài bảng chữ của sid
     listing = client.get("/api/conversations")
@@ -123,12 +84,20 @@ def test_malformed_sid_is_replaced_with_new_session(client, rag_mocks) -> None:
     assert "ptit_sid=" in listing.headers["set-cookie"]
 
 
+def test_unauthenticated_chat_returns_401_without_creating_anon_session(api_db, rag_mocks) -> None:
+    guest = TestClient(app)
+    for response in (_chat(guest, "Học phí?"), _stream(guest, "Học phí?")):
+        assert response.status_code == 401
+    with api_db() as db:
+        assert db.query(Conversation).count() == 0
+
+
 # ==========================================
-# Isolation giữa hai phiên
+# Isolation giữa hai tài khoản sinh viên
 # ==========================================
-def test_conversations_are_scoped_to_session(api_db, rag_mocks) -> None:
-    alice = TestClient(app)
-    bob = TestClient(app)
+def test_conversations_are_scoped_to_session(api_db, rag_mocks, make_student_client) -> None:
+    alice = make_student_client("B21DCCN001")
+    bob = make_student_client("B21DCCN002")
 
     response = _chat(alice, "Học phí đại học?")
     assert response.status_code == 200
@@ -146,9 +115,9 @@ def test_conversations_are_scoped_to_session(api_db, rag_mocks) -> None:
     assert bob_list.json()["conversations"] == []
 
 
-def test_cross_session_read_update_delete_return_404(api_db, rag_mocks) -> None:
-    alice = TestClient(app)
-    bob = TestClient(app)
+def test_cross_session_read_update_delete_return_404(api_db, rag_mocks, make_student_client) -> None:
+    alice = make_student_client("B21DCCN001")
+    bob = make_student_client("B21DCCN002")
 
     conversation_id = _chat(alice, "Điều kiện tốt nghiệp?").json()["conversation_id"]
 
@@ -172,9 +141,9 @@ def test_cross_session_read_update_delete_return_404(api_db, rag_mocks) -> None:
     )
 
 
-def test_chat_cannot_append_to_foreign_conversation(api_db, rag_mocks) -> None:
-    alice = TestClient(app)
-    bob = TestClient(app)
+def test_chat_cannot_append_to_foreign_conversation(api_db, rag_mocks, make_student_client) -> None:
+    alice = make_student_client("B21DCCN001")
+    bob = make_student_client("B21DCCN002")
 
     conversation_id = _chat(alice, "Cảnh báo học tập?").json()["conversation_id"]
 
@@ -187,9 +156,9 @@ def test_chat_cannot_append_to_foreign_conversation(api_db, rag_mocks) -> None:
     assert detail.json()["message_count"] == 2
 
 
-def test_chat_stream_cannot_append_to_foreign_conversation(api_db, rag_mocks) -> None:
-    alice = TestClient(app)
-    bob = TestClient(app)
+def test_chat_stream_cannot_append_to_foreign_conversation(api_db, rag_mocks, make_student_client) -> None:
+    alice = make_student_client("B21DCCN001")
+    bob = make_student_client("B21DCCN002")
 
     conversation_id = _chat(alice, "Khen thưởng?").json()["conversation_id"]
 
@@ -201,20 +170,18 @@ def test_chat_stream_cannot_append_to_foreign_conversation(api_db, rag_mocks) ->
     assert detail.json()["message_count"] == 2
 
 
-def test_chat_stream_appends_to_own_conversation(api_db, rag_mocks) -> None:
-    alice = TestClient(app)
-
-    conversation_id = _chat(alice, "Câu đầu?").json()["conversation_id"]
-    response = _stream(alice, "Câu thứ hai?", conversation_id=conversation_id)
+def test_chat_stream_appends_to_own_conversation(api_db, rag_mocks, student_client) -> None:
+    conversation_id = _chat(student_client, "Câu đầu?").json()["conversation_id"]
+    response = _stream(student_client, "Câu thứ hai?", conversation_id=conversation_id)
 
     assert response.status_code == 200, response.text
-    detail = alice.get(f"/api/conversations/{conversation_id}")
+    detail = student_client.get(f"/api/conversations/{conversation_id}")
     assert detail.json()["message_count"] == 4
 
 
-def test_client_supplied_user_id_is_ignored(api_db, rag_mocks) -> None:
-    alice = TestClient(app)
-    bob = TestClient(app)
+def test_client_supplied_user_id_is_ignored(api_db, rag_mocks, make_student_client) -> None:
+    alice = make_student_client("B21DCCN001")
+    bob = make_student_client("B21DCCN002")
 
     # Alice khai user_id giả "victim" — bị bỏ qua hoàn toàn.
     response = _chat(alice, "user_id giả", user_id="victim-user-id")
@@ -225,16 +192,15 @@ def test_client_supplied_user_id_is_ignored(api_db, rag_mocks) -> None:
     assert bob.get("/api/conversations").json()["total"] == 0
     assert bob.get(f"/api/conversations/{conversation_id}").status_code == 404
 
-    # Owner thực là anon key của phiên Alice, không phải giá trị client gửi.
     listing = alice.get("/api/conversations")
     assert listing.json()["total"] == 1
 
 
 def test_student_listing_filters_by_session_even_with_admin_cookie(
-    api_db, rag_mocks, admin_client
+    api_db, rag_mocks, make_student_client, admin_client
 ) -> None:
     """Sidebar chat của admin chỉ hiện hội thoại của chính trình duyệt đó."""
-    alice = TestClient(app)
+    alice = make_student_client("B21DCCN001")
     conversation_id = _chat(alice, "Học phần?").json()["conversation_id"]
 
     admin_listing = admin_client.get("/api/conversations")
@@ -251,9 +217,9 @@ def test_student_listing_filters_by_session_even_with_admin_cookie(
 # ==========================================
 # Admin xem mọi hội thoại
 # ==========================================
-def test_admin_sees_all_conversations_with_owner(api_db, rag_mocks, admin_client) -> None:
-    alice = TestClient(app)
-    bob = TestClient(app)
+def test_admin_sees_all_conversations_with_owner(api_db, rag_mocks, make_student_client, admin_client) -> None:
+    alice = make_student_client("B21DCCN001")
+    bob = make_student_client("B21DCCN002")
     alice_id = _chat(alice, "Câu của Alice?").json()["conversation_id"]
     bob_id = _chat(bob, "Câu của Bob?").json()["conversation_id"]
 
@@ -263,13 +229,12 @@ def test_admin_sees_all_conversations_with_owner(api_db, rag_mocks, admin_client
     assert payload["total"] >= 2
     ids = {item["id"] for item in payload["conversations"]}
     assert {alice_id, bob_id} <= ids
-    # Mỗi item kèm owner key (không phải sid gốc).
     for item in payload["conversations"]:
-        assert item["owner"].startswith("anon:")
+        assert item["owner"] and not item["owner"].startswith("anon:")
 
     detail = admin_client.get(f"/api/admin/conversations/{alice_id}")
     assert detail.status_code == 200
-    assert detail.json()["owner"].startswith("anon:")
+    assert detail.json()["owner"] and not detail.json()["owner"].startswith("anon:")
     assert detail.json()["message_count"] == 2
 
     assert admin_client.get("/api/admin/conversations/conv-khong-ton-tai").status_code == 404
@@ -284,7 +249,7 @@ def test_admin_sees_all_conversations_with_owner(api_db, rag_mocks, admin_client
 
 
 def test_legacy_unowned_conversations_hidden_from_students_visible_to_admin(
-    api_db, rag_mocks, admin_client
+    api_db, rag_mocks, student_client, admin_client
 ) -> None:
     """Hội thoại cũ (user_id rỗng) không hiện với sinh viên; admin vẫn xem được."""
     with api_db() as db:
@@ -299,11 +264,10 @@ def test_legacy_unowned_conversations_hidden_from_students_visible_to_admin(
         )
         db.commit()
 
-    student = TestClient(app)
-    listing = student.get("/api/conversations")
+    listing = student_client.get("/api/conversations")
     assert listing.status_code == 200
     assert all(item["id"] != "legacy-conv" for item in listing.json()["conversations"])
-    assert student.get("/api/conversations/legacy-conv").status_code == 404
+    assert student_client.get("/api/conversations/legacy-conv").status_code == 404
 
     admin_listing = admin_client.get("/api/admin/conversations")
     assert any(

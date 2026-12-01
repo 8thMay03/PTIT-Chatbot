@@ -27,11 +27,12 @@ from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app.api import routes
-from app.core.auth import anon_owner_key
+from app.core import user_auth
 from app.db import get_session, get_session_factory
 from app.db.models import Base, Conversation, Message
 from app.llm import CONTENT_DELTA, LLMStreamError, StreamDelta
 from app.main import app
+from tests.conftest import issue_student_token, seed_student_user, student_client_for
 
 RETRIEVAL_RESULT = {
     "contexts": [
@@ -116,14 +117,9 @@ def fake_retrieval(monkeypatch):
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", fake_iter_retrieve)
 
 
-def _new_sid() -> str:
-    return secrets.token_urlsafe(32)
-
-
-def _client_with_sid(sid: str, **kwargs) -> TestClient:
-    test_client = TestClient(app, **kwargs)
-    test_client.cookies.set("ptit_sid", sid, path="/api")
-    return test_client
+def _student_client(factory, code: str = "B21DCCN000", **kwargs) -> TestClient:
+    client, _user_id = student_client_for(factory, student_code=code, **kwargs)
+    return client
 
 
 def _parse_ndjson(body: str) -> list[dict]:
@@ -140,13 +136,14 @@ def _messages(factory, conversation_id: str) -> list[Message]:
 
 
 async def _stream_then_disconnect(
-    payload: dict, sid: str, disconnect_when, block_send_s: float = 0.0
+    factory, payload: dict, disconnect_when, code: str = "B21DCCN000", block_send_s: float = 0.0
 ) -> list[dict]:
     """POST /api/chat/stream qua ASGI; gửi ``http.disconnect`` khi ``disconnect_when(events)``.
 
     ``block_send_s`` > 0: ``send`` chặn thêm sau khi báo ngắt (client chậm/backpressure)
     để lệnh hủy rơi vào ``await send`` thay vì bên trong body iterator.
     """
+    _user_id, token = issue_student_token(factory, student_code=code)
     body = json.dumps(payload).encode("utf-8")
     events: list[dict] = []
     buffer = b""
@@ -190,7 +187,7 @@ async def _stream_then_disconnect(
             (b"host", b"testserver"),
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),
-            (b"cookie", f"ptit_sid={sid}".encode()),
+            (b"cookie", f"{user_auth.USER_COOKIE_NAME}={token}".encode()),
         ],
         "client": ("testclient", 50000),
         "server": ("testserver", 80),
@@ -221,7 +218,7 @@ def test_chat_stream_holds_no_connection_while_llm_streams(chat_db, monkeypatch)
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", fake_iter_retrieve)
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", fake_stream)
 
-    response = _client_with_sid(_new_sid()).post("/api/chat/stream", json={"message": "Học phí?"})
+    response = _student_client(factory).post("/api/chat/stream", json={"message": "Học phí?"})
 
     assert response.status_code == 200
     events = _parse_ndjson(response.text)
@@ -252,7 +249,7 @@ def test_chat_sync_holds_no_connection_while_answering(chat_db, monkeypatch) -> 
 
     monkeypatch.setattr(routes.rag_chain, "answer", fake_answer)
 
-    response = TestClient(app).post("/api/chat", json={"message": "Học phí?"})
+    response = _student_client(factory).post("/api/chat", json={"message": "Học phí?"})
 
     assert response.status_code == 200
     assert observed == [0]
@@ -278,13 +275,17 @@ def test_concurrent_streams_do_not_exhaust_small_pool(small_pool_db, fake_retrie
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", slow_stream)
 
+    codes = [f"B21DCCN{index:03d}" for index in range(stream_count)]
+    for code in codes:
+        seed_student_user(factory, student_code=code)
+
     results: list[tuple[int, list[dict]]] = []
     errors: list[BaseException] = []
     lock = threading.Lock()
 
     def run_stream(index: int) -> None:
         try:
-            response = _client_with_sid(_new_sid()).post(
+            response = _student_client(factory, code=codes[index]).post(
                 "/api/chat/stream", json={"message": f"Câu hỏi {index}?"}
             )
             with lock:
@@ -338,11 +339,10 @@ async def test_interrupted_stream_saves_partial_answer(chat_db, fake_retrieval, 
             llm_closed.set()
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", slow_stream)
-    sid = _new_sid()
 
     events = await _stream_then_disconnect(
+        factory,
         {"message": "Học phí?"},
-        sid,
         disconnect_when=lambda evs: sum(e["type"] == "delta" for e in evs) >= 2,
     )
 
@@ -353,7 +353,7 @@ async def test_interrupted_stream_saves_partial_answer(chat_db, fake_retrieval, 
     assert len(produced) < len(parts)
     assert counter.checked_out == 0
 
-    detail = _client_with_sid(sid).get(f"/api/conversations/{conversation_id}")
+    detail = _student_client(factory).get(f"/api/conversations/{conversation_id}")
     assert detail.status_code == 200
     messages = detail.json()["messages"]
     assert [m["role"] for m in messages] == ["user", "assistant"]
@@ -383,14 +383,13 @@ async def test_disconnect_during_send_saves_without_gc(chat_db, fake_retrieval, 
             llm_closed.set()
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", slow_stream)
-    sid = _new_sid()
 
     gc_was_enabled = gc.isenabled()
     gc.disable()
     try:
         events = await _stream_then_disconnect(
+            factory,
             {"message": "Học phí?"},
-            sid,
             disconnect_when=lambda evs: sum(e["type"] == "delta" for e in evs) >= 2,
             block_send_s=0.5,
         )
@@ -418,8 +417,8 @@ async def test_llm_stream_error_is_saved_before_error_event(chat_db, fake_retrie
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", failing_stream)
 
     events = await _stream_then_disconnect(
+        factory,
         {"message": "Học phí?"},
-        _new_sid(),
         disconnect_when=lambda evs: any(e["type"] == "error" for e in evs),
         block_send_s=0.5,
     )
@@ -450,10 +449,9 @@ async def test_interrupted_answer_is_excluded_from_next_turn_history(chat_db, fa
             time.sleep(0.2)
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", slow_stream)
-    sid = _new_sid()
     events = await _stream_then_disconnect(
+        factory,
         {"message": "Câu hỏi đầu?"},
-        sid,
         disconnect_when=lambda evs: any(e["type"] == "delta" for e in evs),
     )
     conversation_id = events[0]["conversation_id"]
@@ -467,7 +465,7 @@ async def test_interrupted_answer_is_excluded_from_next_turn_history(chat_db, fa
     monkeypatch.setattr(routes.rag_chain, "answer", fake_answer)
 
     def post_followup() -> int:
-        return _client_with_sid(sid).post(
+        return _student_client(factory).post(
             "/api/chat", json={"message": "Câu hỏi sau?", "conversation_id": conversation_id}
         ).status_code
 
@@ -498,11 +496,10 @@ async def test_disconnect_before_delta_keeps_question(chat_db, monkeypatch) -> N
 
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", slow_retrieve)
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", fake_stream)
-    sid = _new_sid()
 
     events = await _stream_then_disconnect(
+        factory,
         {"message": "Học phí?"},
-        sid,
         disconnect_when=lambda evs: any(e["type"] == "step" for e in evs),
     )
 
@@ -515,7 +512,7 @@ async def test_disconnect_before_delta_keeps_question(chat_db, monkeypatch) -> N
     assert user.message_metadata == {}
     assert (assistant.role, assistant.content) == ("assistant", "")
     assert assistant.message_metadata["interrupted"] is True
-    restored = _client_with_sid(sid).get(f"/api/conversations/{events[0]['conversation_id']}").json()
+    restored = _student_client(factory).get(f"/api/conversations/{events[0]['conversation_id']}").json()
     assert [(m["content"], m["interrupted"]) for m in restored["messages"]] == [("Học phí?", False), ("", True)]
 
 
@@ -527,9 +524,8 @@ def test_retrieval_error_keeps_question_and_records_error(chat_db, monkeypatch) 
         raise RuntimeError("vector store down")
 
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", failing_retrieve)
-    sid = _new_sid()
 
-    response = _client_with_sid(sid).post("/api/chat/stream", json={"message": "Học phí?"})
+    response = _student_client(factory).post("/api/chat/stream", json={"message": "Học phí?"})
 
     events = _parse_ndjson(response.text)
     assert [e["type"] for e in events] == ["start", "step", "error"]
@@ -547,7 +543,7 @@ def test_retrieval_error_keeps_question_and_records_error(chat_db, monkeypatch) 
     }
     assert "interrupted" not in assistant.message_metadata
     # FE-15: mở lại hội thoại thấy lỗi + mã tham chiếu, không lộ tên lớp exception.
-    detail = _client_with_sid(sid).get(f"/api/conversations/{events[0]['conversation_id']}")
+    detail = _student_client(factory).get(f"/api/conversations/{events[0]['conversation_id']}")
     restored = detail.json()["messages"][1]
     assert restored["error"] == {"type": "retrieval", "request_id": request_id}
     assert restored["interrupted"] is False
@@ -569,9 +565,9 @@ def test_empty_error_answer_is_excluded_from_next_turn_history(chat_db, monkeypa
         yield  # pragma: no cover - biến hàm thành generator
 
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", failing_retrieve)
-    sid = _new_sid()
+    client = _student_client(factory)
     events = _parse_ndjson(
-        _client_with_sid(sid).post("/api/chat/stream", json={"message": "Câu hỏi lỗi?"}).text
+        client.post("/api/chat/stream", json={"message": "Câu hỏi lỗi?"}).text
     )
     assert events[-1]["type"] == "error"
     conversation_id = events[0]["conversation_id"]
@@ -583,7 +579,7 @@ def test_empty_error_answer_is_excluded_from_next_turn_history(chat_db, monkeypa
         return {"answer": "Trả lời", "sources": [], "contexts": [], "retrieval_debug": {}}
 
     monkeypatch.setattr(routes.rag_chain, "answer", fake_answer)
-    response = _client_with_sid(sid).post(
+    response = client.post(
         "/api/chat", json={"message": "Câu hỏi sau?", "conversation_id": conversation_id}
     )
 
@@ -602,7 +598,7 @@ def test_chat_sync_answer_error_keeps_question_and_status(chat_db, monkeypatch) 
 
     monkeypatch.setattr(routes.rag_chain, "answer", failing_answer)
 
-    response = TestClient(app, raise_server_exceptions=False).post("/api/chat", json={"message": "Học phí?"})
+    response = _student_client(factory, raise_server_exceptions=False).post("/api/chat", json={"message": "Học phí?"})
 
     # BE-12 (Q-03): 503 với thông điệp chung + mã tham chiếu thay vì 500.
     assert response.status_code == 503
@@ -627,10 +623,10 @@ def test_chat_rejects_other_session_conversation_without_writing(chat_db, monkey
         "answer",
         lambda message, top_k, history, budget=None, reasoning_effort=None: {"answer": "Trả lời", "sources": [], "contexts": [], "retrieval_debug": {}},
     )
-    owner = _client_with_sid(_new_sid())
+    owner = _student_client(factory, code="B21DCCN001")
     conversation_id = owner.post("/api/chat", json={"message": "Câu hỏi?"}).json()["conversation_id"]
 
-    intruder = _client_with_sid(_new_sid())
+    intruder = _student_client(factory, code="B21DCCN002")
     for path in ("/api/chat", "/api/chat/stream"):
         response = intruder.post(path, json={"message": "Xen vào", "conversation_id": conversation_id})
         assert response.status_code == 404
@@ -649,15 +645,15 @@ def test_stream_logs_answer_save_failure(chat_db, fake_retrieval, monkeypatch, c
     )
     original_add_message = routes.add_message
 
-    def flaky_add_message(session, conversation_id, role, content, metadata=None):
+    def flaky_add_message(session, conversation_id, role, content, metadata=None, **columns):
         if role == "assistant":
             raise RuntimeError("db write failed")
-        return original_add_message(session, conversation_id, role, content, metadata=metadata)
+        return original_add_message(session, conversation_id, role, content, metadata=metadata, **columns)
 
     monkeypatch.setattr(routes, "add_message", flaky_add_message)
 
     with caplog.at_level("ERROR", logger="app.api.routes"):
-        response = _client_with_sid(_new_sid()).post("/api/chat/stream", json={"message": "Học phí?"})
+        response = _student_client(factory).post("/api/chat/stream", json={"message": "Học phí?"})
 
     events = _parse_ndjson(response.text)
     assert events[-1]["type"] == "done"
@@ -674,7 +670,7 @@ def test_stream_logs_answer_save_failure(chat_db, fake_retrieval, monkeypatch, c
 def test_conversation_detail_reads_status_metadata_defensively(chat_db, admin_client) -> None:
     """Metadata thiếu hoặc sai kiểu -> mặc định; route admin trả cùng trường."""
     factory, _ = chat_db
-    sid = _new_sid()
+    user_id = seed_student_user(factory, student_code="B21DCCN000")
     cases = [
         (None, False, None),
         ({}, False, None),
@@ -690,7 +686,7 @@ def test_conversation_detail_reads_status_metadata_defensively(chat_db, admin_cl
         ({"error": "boom"}, False, None),
     ]
     with factory() as session:
-        conversation = routes.ensure_conversation(session, None, user_id=anon_owner_key(sid))
+        conversation = routes.ensure_conversation(session, None, user_id=user_auth.user_owner_key(user_id))
         conversation_id = conversation.id
         for metadata, _, _ in cases:
             routes.add_message(session, conversation_id, "assistant", "", metadata=metadata)
@@ -698,7 +694,7 @@ def test_conversation_detail_reads_status_metadata_defensively(chat_db, admin_cl
 
     expected = [(interrupted, error) for _, interrupted, error in cases]
     for response in (
-        _client_with_sid(sid).get(f"/api/conversations/{conversation_id}"),
+        _student_client(factory, code="B21DCCN000").get(f"/api/conversations/{conversation_id}"),
         admin_client.get(f"/api/admin/conversations/{conversation_id}"),
     ):
         assert response.status_code == 200, response.text

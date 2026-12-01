@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
+from app.api.routes_quyen import router as quyen_router
 from app.core.config import settings
 from app.core.config_store import load_persisted_config
 from app.core.model_profiles import load_selected_embedding_at_startup
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(router, prefix="/api")
+    app.include_router(quyen_router, prefix="/api")
     return app
 
 

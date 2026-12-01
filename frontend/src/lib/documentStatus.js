@@ -17,7 +17,7 @@ export function documentStatus(doc) {
   if (doc?.status === "active") {
     return { key: "active", label: "Đã nạp", hint: "Đã parse và chia đoạn; đang được dùng khi hỏi đáp." };
   }
-  if (doc?.status === "parsed") {
+  if (doc?.status === "needs_review") {
     return (doc.chunk_count ?? 0) > 0
       ? {
           key: "stale",
@@ -39,7 +39,7 @@ export function needsEmbedding(doc) {
 }
 
 export function needsChunking(doc) {
-  return doc?.status === "parsed";
+  return doc?.status === "needs_review";
 }
 
 /** Chỉ tài liệu đã lưu Markdown (parse sau khi tách hai bước) mới sửa được Markdown. */

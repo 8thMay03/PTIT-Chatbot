@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>S4b · Hỏi nối tiếp trong cùng hội thoại (CN02, CN11)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}*{box-sizing:border-box}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:#8F1D1A}
+.ph,.web{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:#F6F5F2;color:#1C1B1A;position:relative;overflow:hidden}
+.ph{width:390px;height:844px;display:flex;flex-direction:column}
+.web{width:1440px;height:900px;display:flex}
+.nat{font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif}
+.sb{height:44px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font-size:15px;font-weight:600;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;background:#fff}
+.hdr{display:flex;align-items:center;gap:8px;padding:14px 14px 8px;flex:none}
+.hdr .t{flex:1;text-align:center}
+.t1{font-weight:700;font-size:16px}
+.sub{font-size:12px;color:#5F5B55}
+.ib{width:44px;height:44px;border-radius:22px;border:0;background:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.ib.g{background:transparent}
+.main{flex:1;padding:8px 18px 0;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.ub{align-self:flex-end;max-width:80%;background:#1C1B1A;color:#F6F5F2;border-radius:24px 24px 8px 24px;padding:12px 16px;font-size:15px;line-height:1.5}
+.card{background:#fff;border-radius:28px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.ans{margin:0;font-size:15px;line-height:1.7}
+.cite{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;border-radius:11px;background:#F6E7E6;font-size:12px;font-weight:700;text-decoration:none;vertical-align:1px;color:#8F1D1A}
+.note{font-size:12px;line-height:1.5;color:#5F5B55;background:#F6F5F2;border-radius:14px;padding:8px 12px}
+.pill{min-height:40px;border:1px solid #E4E1DA;background:transparent;border-radius:20px;padding:0 16px;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px}
+.pill.on{background:#8F1D1A;border-color:#8F1D1A;color:#fff}
+.btn{min-height:44px;padding:0 20px;border-radius:22px;border:0;background:#8F1D1A;color:#fff;font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.w{background:#fff;color:#1C1B1A;border:1px solid #E4E1DA}
+.btn.k{background:#1C1B1A}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ft{padding:10px 14px 26px;flex:none}
+.inp{display:flex;align-items:center;gap:8px;background:#fff;border-radius:28px;padding:5px 5px 5px 20px;border:1px solid #E4E1DA}
+.inp input{flex:1;border:0;outline:none;background:transparent;font:inherit;font-size:15px;min-height:40px;color:#1C1B1A;min-width:0}
+.send{width:44px;height:44px;border-radius:22px;border:0;background:#8F1D1A;display:flex;align-items:center;justify-content:center;flex:none}
+.sr{position:absolute;left:-9999px}
+.scrim{position:absolute;inset:0;background:rgba(28,27,26,.36)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:28px 28px 0 0;padding:8px 18px 28px;display:flex;flex-direction:column;gap:12px;animation:up 380ms cubic-bezier(.2,.8,.2,1) both}
+.grab{width:36px;height:4px;border-radius:2px;background:#DAD6CE;align-self:center}
+.src{display:flex;gap:12px;padding:14px;border-radius:20px;background:#F6F5F2;text-decoration:none;color:#1C1B1A}
+.num{width:26px;height:26px;border-radius:13px;background:#fff;color:#8F1D1A;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.tag{display:inline-flex;align-items:center;gap:6px;border-radius:12px;padding:3px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.t-ok{background:#DDE8DC;color:#2F5A35}.t-warn{background:#F3EBC9;color:#6B5000}.t-red{background:#F6E7E6;color:#8F1D1A}.t-gray{background:#ECEAE5;color:#5F5B55}.t-lil{background:#E6E1F2;color:#4B3C80}
+.rose{background:#F6E7E6}.butter{background:#F3EBC9}.sage{background:#DDE8DC}.lilac{background:#E6E1F2}
+.tile{border:0;text-align:left;border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:8px;animation:rise 460ms cubic-bezier(.2,.8,.2,1) both}
+.tile:active{transform:scale(.97)}
+.ic{width:40px;height:40px;border-radius:20px;background:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.skel{background:linear-gradient(90deg,#EFEDE8 0%,#F8F7F4 50%,#EFEDE8 100%);background-size:200% 100%;animation:sh 1.4s linear infinite;border-radius:10px}
+.spin{width:16px;height:16px;border-radius:8px;border:2px solid #E4E1DA;border-top-color:#8F1D1A;animation:spin .8s linear infinite;flex:none}
+.done{width:18px;height:18px;border-radius:9px;background:#DDE8DC;display:flex;align-items:center;justify-content:center;flex:none}
+.caret{display:inline-block;width:2px;height:17px;background:#8F1D1A;margin-left:3px;vertical-align:-3px;animation:caret 1s steps(1) infinite}
+.rise{animation:rise 420ms cubic-bezier(.2,.8,.2,1) both}
+mark{background:#F3EBC9;color:inherit;border-radius:4px;padding:1px 2px}
+@keyframes sh{from{background-position:200% 0}to{background-position:-200% 0}}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes caret{0%,100%{opacity:1}50%{opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.side{width:272px;flex:none;background:#fff;border-right:1px solid #ECEAE5;display:flex;flex-direction:column;padding:20px 14px;gap:4px}
+.nav{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:14px;font-size:14px;font-weight:500;color:#1C1B1A;text-decoration:none}
+.nav.on{background:#F6E7E6;color:#8F1D1A;font-weight:600}
+.grp{font-size:12px;font-weight:600;color:#5F5B55;padding:14px 12px 4px}
+.wm{flex:1;display:flex;flex-direction:column;padding:28px 36px;gap:20px;overflow:hidden;min-width:0}
+.h1{font-size:26px;font-weight:700;margin:0}
+.panel{background:#fff;border-radius:24px;padding:20px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-size:12px;color:#5F5B55;font-weight:600;padding:10px 12px;border-bottom:1px solid #ECEAE5}
+.tbl td{padding:13px 12px;border-bottom:1px solid #F1EFEA;vertical-align:middle}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.fld input,.fld select,.fld textarea,.box{font:inherit;font-weight:400;font-size:14px;min-height:44px;border:1px solid #E4E1DA;border-radius:14px;padding:0 14px;background:#fff;color:#1C1B1A;display:flex;align-items:center}
+.fld textarea{padding:12px 14px;min-height:96px;resize:none}
+.err input{border-color:#B42318}.emsg{font-size:12px;font-weight:500;color:#B42318}
+.tog{width:44px;height:26px;border-radius:13px;background:#DAD6CE;position:relative;flex:none}
+.tog::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:10px;background:#fff;transition:transform 200ms}
+.tog.on{background:#8F1D1A}.tog.on::after{transform:translateX(18px)}
+.seg{display:inline-flex;background:#F1EFEA;border-radius:14px;padding:4px;gap:2px}
+.seg span{white-space:nowrap;min-height:36px;padding:0 14px;border-radius:10px;font-size:13px;font-weight:500;display:flex;align-items:center}
+.seg .on{background:#fff;font-weight:600;box-shadow:0 1px 2px rgba(28,27,26,.1)}
+.logo{width:36px;height:36px;border-radius:12px;background:#8F1D1A;color:#fff;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;flex:none}
+.badge{margin-left:auto;background:#8F1D1A;color:#fff;font-size:11px;font-weight:700;border-radius:10px;padding:2px 8px}
+.muted{color:#5F5B55}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="ph" style=""><header class="hdr"><button class="ib" aria-label="Mở lịch sử hội thoại"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1B1A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button><div class="t"><div class="t1">Trợ lý PTIT</div><div class="sub">D24 · CNTT</div></div><button class="ib" aria-label="Hội thoại mới"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1B1A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></header><main class="main"><div class="card" style="opacity:.55;padding:14px 18px"><p class="ans" style="font-size:14px">…sinh viên khóa D24 đóng <strong>[SỐ TIỀN] đồng/tín chỉ</strong> <a class="cite" href="#src">1</a>.</p></div><div class="ub">còn học lại thì sao?</div><article class="card rise"><p class="ans">Học phần học lại tính cùng mức học phí với lần học đầu: <strong>[SỐ TIỀN] đồng/tín chỉ</strong> <a class="cite" href="#src">1</a>. Sinh viên đăng ký học lại trong đợt đăng ký học phần của học kỳ <a class="cite" href="#src">2</a>.</p><div class="note"><b style="color:#1C1B1A">Áp dụng:</b> khóa D24, hệ chính quy, năm học 2026–2027. Hãy đối chiếu văn bản gốc trước khi thực hiện.</div><div style="display:flex;align-items:center;gap:4px"><button class="ib g" aria-label="Hữu ích"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5F5B55" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9h3zm0 0l4-8c1.5 0 2.5 1 2.5 2.5V9h5a2 2 0 012 2.3l-1.2 7A2 2 0 0117.3 20H7"/></svg></button><button class="ib g" aria-label="Không hữu ích" style=""><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5F5B55" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:rotate(180deg)"><path d="M7 11v9H4v-9h3zm0 0l4-8c1.5 0 2.5 1 2.5 2.5V9h5a2 2 0 012 2.3l-1.2 7A2 2 0 0117.3 20H7"/></svg></button></div></article><section id="src" aria-label="Nguồn trích dẫn" style="display:flex;flex-direction:column;gap:8px"><div class="sub" style="font-weight:600">Nguồn</div><a href="#src" style="text-decoration:none;color:#1C1B1A;background:#fff;border-radius:18px;padding:10px 12px;display:flex;align-items:center;gap:10px;min-height:52px"><span class="num" style="background:#F6E7E6">1</span><span style="flex:1;min-width:0"><span style="display:block;font-size:13px;font-weight:600">Quyết định học phí năm học 2026–2027</span><span class="sub" style="font-size:11px">Ban hành [NGÀY] · Điều 3, Khoản 1</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F5B55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a><a href="#src" style="text-decoration:none;color:#1C1B1A;background:#fff;border-radius:18px;padding:10px 12px;display:flex;align-items:center;gap:10px;min-height:52px"><span class="num" style="background:#F6E7E6">2</span><span style="flex:1;min-width:0"><span style="display:block;font-size:13px;font-weight:600">Sổ tay sinh viên khóa D24</span><span class="sub" style="font-size:11px">Ban hành [NGÀY] · Điều 12, Khoản 3</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F5B55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a></section></main><footer class="ft"><label for="q" class="sr">Câu hỏi</label><div class="inp"><input id="q" placeholder="Hỏi tiếp…"><button class="send" aria-label="Gửi"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></footer></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

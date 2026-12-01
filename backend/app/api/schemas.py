@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -8,8 +8,21 @@ from app.core import user_auth
 from app.core.config import settings
 
 
+class SourceAudience(BaseModel):
+    cohort: str | None = None
+    major: str | None = None
+
+
 class Source(BaseModel):
     citation_id: int
+    chunk_id: str | None = None
+    document_id: str | None = None
+    # Tên văn bản, ngày ban hành lấy từ documents (Bảng 3); đoạn trích để xem đoạn gốc (CN03).
+    document_title: str | None = None
+    issued_date: str | None = None
+    is_official: bool | None = None
+    audiences: list[SourceAudience] = Field(default_factory=list)
+    excerpt: str | None = None
     source_name: str
     heading: str | None = None
     section_path: str | None = None
@@ -99,6 +112,15 @@ class DocumentItem(BaseModel):
     # Đoạn chưa có vector của mô hình nhúng đang chạy: chỉ tìm được bằng BM25 tới khi nhúng lại.
     stale_chunk_count: int = 0
     size_bytes: int | None = None
+    # Metadata nghiệp vụ mục 2.6 (bảng documents, audiences) cho danh sách tài liệu UC07.
+    source: str | None = None
+    is_official: bool = False
+    is_scanned: bool = False
+    issued_date: date | None = None
+    expiry_date: date | None = None
+    version: int = 1
+    supersedes_id: str | None = None
+    audiences: list[dict] = Field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -172,12 +194,19 @@ class ChunkItem(BaseModel):
     text: str
     token_count: int | None = None
     chunk_metadata: dict | None = None
+    # Cột chunks mục 2.6 cho màn các đoạn đã chia (UC07 b7).
+    chunk_strategy: str | None = None
+    section_path: str | None = None
+    academic_year: str | None = None
+    expiry_date: date | None = None
     created_at: datetime | None = None
 
 
 class DocumentChunksResponse(BaseModel):
     total: int
     chunks: list[ChunkItem]
+    # Số đoạn theo cách chia (legal / fixed), UC07 b4.
+    strategy_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class DocumentListResponse(BaseModel):
@@ -366,12 +395,33 @@ class ConfigPersistenceInfo(BaseModel):
     secret_encryption_enabled: bool = False
 
 
+class ExperimentConfigPayload(BaseModel):
+    """Cờ cấu hình thực nghiệm, Bảng 2.25."""
+
+    normalization_enabled: bool = True
+    follow_up_rewrite_enabled: bool = True
+    retrieval_mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
+    reranker_enabled: bool = True
+    cache_enabled: bool = True
+    chunk_strategy: Literal["fixed", "legal"] = "legal"
+
+
+class UpdateExperimentConfig(BaseModel):
+    normalization_enabled: bool | None = None
+    follow_up_rewrite_enabled: bool | None = None
+    retrieval_mode: Literal["vector", "bm25", "hybrid"] | None = None
+    reranker_enabled: bool | None = None
+    cache_enabled: bool | None = None
+    chunk_strategy: Literal["fixed", "legal"] | None = None
+
+
 class FullConfigResponse(BaseModel):
     llm: LLMConfigPayload
     retrieval: RetrievalConfigPayload
     reranker: RerankerConfigPayload
     guardrails: GuardrailsConfigPayload
     embedding: EmbeddingConfigPayload = Field(default_factory=EmbeddingConfigPayload)
+    experiment: ExperimentConfigPayload = Field(default_factory=ExperimentConfigPayload)
     available_providers: AvailableProviders
     persistence: ConfigPersistenceInfo = Field(default_factory=ConfigPersistenceInfo)
     # Lần lưu/khôi phục mặc định gần nhất (None: chưa từng lưu). Múi giờ do backend ghi.
@@ -438,6 +488,7 @@ class UpdateConfigRequest(BaseModel):
     retrieval: UpdateRetrievalConfig | None = None
     reranker: UpdateRerankerConfig | None = None
     guardrails: UpdateGuardrailsConfig | None = None
+    experiment: UpdateExperimentConfig | None = None
 
 
 class TestLLMRequest(BaseModel):
@@ -682,8 +733,13 @@ class LoginRequest(BaseModel):
 
 class AuthUser(BaseModel):
     id: str
-    email: str
+    # Tài khoản qua ứng dụng vỏ không có email (CN01).
+    email: str | None = None
     full_name: str
+    student_code: str | None = None
+    cohort: str | None = None
+    major: str | None = None
+    role: str = "student"
     created_at: datetime | None = None
 
 
@@ -736,6 +792,11 @@ class ConversationMessage(BaseModel):
     # Câu trả lời bị dừng khi client ngắt stream (``metadata.interrupted``).
     interrupted: bool = False
     error: ConversationMessageError | None = None
+    # Cột messages theo mục 2.6 và đánh giá của sinh viên (CN06), để vẽ lại hội thoại cũ.
+    answer_status: str | None = None
+    from_cache: bool = False
+    related_questions: list[str] = Field(default_factory=list)
+    rating: str | None = None
     created_at: datetime | None = None
 
 

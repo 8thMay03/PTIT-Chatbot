@@ -1,3 +1,4 @@
+> 🔴 **TÀI LIỆU CŨ — KHÔNG DÙNG.** Nguồn yêu cầu duy nhất là `documents/Mô tả bài toán và phạm vi đồ án nhóm 5.docx.md`; quyết định viết quyển ở `documents/quyen/quyet-dinh-viet-quyen.md`.
 # PRD — PTIT AI Chatbot hỗ trợ sinh viên
 
 ## 1. Thông tin tài liệu

@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 const FRONTEND_ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -40,8 +41,35 @@ function bundleReport() {
   };
 }
 
+/** Dev server: /admin/* trả admin.html (app quản trị), còn lại index.html (app sinh viên). */
+function adminEntryFallback() {
+  return {
+    name: "ptit-admin-entry",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const pathname = (req.url ?? "").split("?")[0];
+        if (pathname === "/admin" || pathname.startsWith("/admin/")) req.url = "/admin.html";
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), bundleReport()],
+  plugins: [tailwindcss(), react(), bundleReport(), adminEntryFallback()],
+  resolve: {
+    alias: {
+      "@": path.join(FRONTEND_ROOT, "src"),
+    },
+  },
+  build: {
+    rollupOptions: {
+      input: {
+        chat: path.join(FRONTEND_ROOT, "index.html"),
+        admin: path.join(FRONTEND_ROOT, "admin.html"),
+      },
+    },
+  },
   test: {
     environment: "jsdom",
   },

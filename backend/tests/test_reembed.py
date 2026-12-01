@@ -81,7 +81,7 @@ def _setup(monkeypatch, model: EmbeddingModel):
                     title=doc_id,
                     file_type="md",
                     content_hash=f"hash-{doc_id}",
-                    status="parsed",
+                    status="needs_review",
                     parsed_text=TEXT,
                     parsed_at=now,
                 )
@@ -483,7 +483,7 @@ def test_embed_endpoint_errors(admin_client, api_db, monkeypatch) -> None:
     # Tài liệu chưa có đoạn → 409.
     with api_db() as session:
         session.add(
-            Document(id="d3", dataset_id="ds1", source_path="data/datasets/ds1/d3.md", content_hash="d3", status="parsed")
+            Document(id="d3", dataset_id="ds1", source_path="data/datasets/ds1/d3.md", content_hash="d3", status="needs_review")
         )
         session.commit()
     assert admin_client.post("/api/documents/d3/embed").status_code == 409

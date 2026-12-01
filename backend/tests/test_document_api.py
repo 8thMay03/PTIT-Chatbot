@@ -452,7 +452,7 @@ def _stored_document(**overrides):
         title="policy",
         source_path="data/policy.pdf",
         file_type="pdf",
-        status="parsed",
+        status="needs_review",
         content_hash="hash-1",
         parsed_text="# Chính sách\n\nNội dung đã parse.",
         parsed_at=None,
@@ -500,7 +500,7 @@ def test_get_document_prefers_stored_markdown(monkeypatch) -> None:
     assert data["full_text"] == document.parsed_text
     assert data["preview"].startswith("# Stored") and data["preview"].endswith("…")
     assert len(data["preview"]) <= routes.PREVIEW_CHAR_LIMIT + 1
-    assert data["status"] == "parsed"
+    assert data["status"] == "needs_review"
     assert data["markdown_edited"] is True
 
 
@@ -561,7 +561,7 @@ def test_get_document_markdown(monkeypatch) -> None:
         "document_id": "doc-md",
         "text": "# Chính sách\n\nNội dung đã parse.",
         "content_hash": "hash-1",
-        "status": "parsed",
+        "status": "needs_review",
         "parsed_at": None,
         "markdown_edited": True,
     }
@@ -582,7 +582,7 @@ def test_update_document_markdown(monkeypatch) -> None:
             "document_id": document_id,
             "text": text,
             "content_hash": "hash-2",
-            "status": "parsed",
+            "status": "needs_review",
             "parsed_at": None,
             "markdown_edited": True,
         }
@@ -591,7 +591,7 @@ def test_update_document_markdown(monkeypatch) -> None:
 
     response = client.put("/api/documents/doc-md/markdown", json={"text": "# Sửa tay", "base_hash": "hash-1"})
     assert response.status_code == 200
-    assert response.json()["status"] == "parsed"
+    assert response.json()["status"] == "needs_review"
     assert response.json()["markdown_edited"] is True
     # The new hash lets the editor detect a conflicting change on its next save.
     assert response.json()["content_hash"] == "hash-2"

@@ -6,25 +6,45 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "typecheck": "tsc --noEmit",
     "check:bundle": "node scripts/check-bundle.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.3.0",
     "@fontsource/playfair-display": "^5.3.0",
+    "@fontsource/plus-jakarta-sans": "^5.3.0",
     "@fontsource/readex-pro": "^5.3.0",
+    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.105.0",
     "@vitejs/plugin-react": "^4.3.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "cn": "^0.4.0",
+    "date-fns": "^4.4.0",
     "docx-preview": "^0.3.7",
     "dompurify": "^3.4.17",
     "lucide-react": "^0.468.0",
     "markdown-it": "^15.0.3",
+    "motion": "^14.14.0",
+    "next-themes": "^0.4.6",
+    "radix-ui": "^1.8.1",
     "react": "^18.3.1",
+    "react-day-picker": "^10.0.2",
     "react-dom": "^18.3.1",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.1",
+    "tailwindcss": "^4.3.5",
+    "vaul": "^1.1.2",
     "vite": "^5.3.1"
   },
   "devDependencies": {
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
     "jsdom": "^27.4.0",
+    "typescript": "5.6",
     "vitest": "^3.2.7"
   }
 }

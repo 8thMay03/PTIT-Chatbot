@@ -6,7 +6,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
-from app.db.models import Base
 
 
 def get_engine_options(database_url: str | None = None) -> dict[str, Any]:
@@ -55,11 +54,10 @@ def check_db_health() -> dict[str, Any]:
 
 
 def init_db() -> None:
-    try:
-        Base.metadata.create_all(bind=engine)
-    except Exception as exc:
-        import logging
-        logging.getLogger("app.db").warning("Could not auto-create tables during init_db: %s", exc)
+    """Giữ cho nơi gọi cũ; lược đồ CSDL chỉ do Alembic tạo (`alembic upgrade head`).
+
+    create_all chạy trước migration sẽ tạo bảng theo tên mới và làm hỏng bước đổi tên của 0010.
+    """
 
 
 def get_session() -> Generator[Session, None, None]:

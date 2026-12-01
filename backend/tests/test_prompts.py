@@ -1,4 +1,4 @@
-from app.generation.llm import _extractive_answer, _normalize_answer_citations
+from app.generation.llm import _extractive_answer, _normalize_answer_citations, is_extractive_fallback
 from app.guardrails import OUT_OF_SCOPE_ANSWER
 from app.generation.prompts import SYSTEM_PROMPT, build_context_prompt
 from app.generation.refusal import NO_CONTEXT_ANSWER
@@ -37,6 +37,24 @@ def test_extractive_answer_includes_citations() -> None:
     answer = _extractive_answer(_contexts())
 
     assert answer.count("[1]") == 2
+    assert is_extractive_fallback(answer) is True
+    assert is_extractive_fallback("Học phí là 20 triệu [1].") is False
+
+
+def test_extractive_answer_strips_markdown_prefixes_per_line() -> None:
+    contexts = [
+        {
+            "source_name": "handbook.md",
+            "heading": "Điều 6",
+            "section_path": "Điều 6",
+            "text": "##### Điều 6. Học phí\n> Áp dụng toàn trường\n- Theo tín chỉ\n1. Đóng đúng hạn",
+        }
+    ]
+
+    answer = _extractive_answer(contexts)
+
+    assert "#" not in answer
+    assert "- Điều 6. Học phí Áp dụng toàn trường Theo tín chỉ Đóng đúng hạn [1]" in answer
 
 
 def test_answer_citations_are_limited_to_provided_sources() -> None:

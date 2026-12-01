@@ -1,4 +1,5 @@
 # Đọc trước — tài liệu thiết kế và phân công (cập nhật 2026-11-18)
+> 🟡 **Ghi chú 2026-11-23:** phần hiện trạng code (`[x]`, ✅/🆕) trong file này theo `dev @ 92aa804` — đã cũ, baseline mới là `dev @ 84a0cb5`. Phần thiết kế, phân công cập nhật 2026-11-18 vẫn đúng. Quyết định viết quyển: `documents/quyen/quyet-dinh-viet-quyen.md`.
 
 > Dành cho cả nhóm, nhất là Khánh khi mới pull về. Đọc file này trước, rồi đi theo thứ tự ở mục 2.
 

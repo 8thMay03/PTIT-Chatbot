@@ -1,0 +1,649 @@
+/* Lớp giao diện Calm + bento cho app sinh viên và trang quản trị, chuyển từ CSS chung của
+   29 màn ở documents/chuong-2/ui/. Chỉ dùng token semantic của styles/tokens.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+a {
+  color: var(--brand);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.sr {
+  position: absolute;
+  left: -9999px;
+}
+
+.sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.t1 {
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.h1 {
+  font-size: 26px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* ---- Nút ---- */
+.ib {
+  width: var(--tap-size);
+  height: var(--tap-size);
+  border-radius: 22px;
+  border: 0;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.ib.g {
+  background: transparent;
+}
+
+.ib.on {
+  background: var(--brand-subtle);
+  color: var(--brand);
+}
+
+.btn {
+  min-height: var(--tap-size);
+  padding: 0 20px;
+  border-radius: 22px;
+  border: 0;
+  background: var(--brand);
+  color: var(--on-solid);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+}
+
+.btn:disabled {
+  background: var(--disabled-bg);
+}
+
+.btn.w {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn.block {
+  width: 100%;
+  min-height: 50px;
+  border-radius: 25px;
+  font-size: 15px;
+}
+
+.pill {
+  min-height: 40px;
+  border: 1px solid var(--border);
+  background: transparent;
+  border-radius: 20px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pill.on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-solid);
+}
+
+/* ---- Nhãn và pastel ---- */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 12px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag.plain {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.t-ok {
+  background: var(--tile-sage);
+  color: var(--tile-sage-text);
+}
+
+.t-warn {
+  background: var(--tile-butter);
+  color: var(--tile-butter-text);
+}
+
+.t-red {
+  background: var(--tile-rose);
+  color: var(--tile-rose-text);
+}
+
+.t-gray {
+  background: var(--tile-neutral);
+  color: var(--tile-neutral-text);
+}
+
+.t-lil {
+  background: var(--tile-lilac);
+  color: var(--tile-lilac-text);
+}
+
+.rose {
+  background: var(--tile-rose);
+}
+
+.butter {
+  background: var(--tile-butter);
+}
+
+.sage {
+  background: var(--tile-sage);
+}
+
+.lilac {
+  background: var(--tile-lilac);
+}
+
+.neutral {
+  background: var(--tile-neutral);
+}
+
+.ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.ic.rose {
+  background: var(--tile-rose);
+  color: var(--tile-rose-text);
+}
+
+.ic.butter {
+  background: var(--tile-butter);
+  color: var(--tile-butter-text);
+}
+
+.logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--brand);
+  color: var(--on-solid);
+  font-weight: 700;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  border-radius: 14px;
+  padding: 8px 12px;
+}
+
+.note b {
+  color: var(--text);
+}
+
+mark {
+  background: var(--highlight);
+  color: inherit;
+  border-radius: 4px;
+  padding: 1px 2px;
+}
+
+/* ---- Thẻ ---- */
+.card {
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel {
+  background: var(--surface);
+  border-radius: var(--radius-tile);
+  padding: 20px;
+}
+
+.tile {
+  border: 0;
+  text-align: left;
+  border-radius: var(--radius-tile);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text);
+  animation: rise 460ms var(--ease-out) both;
+}
+
+.tile:active {
+  transform: scale(0.97);
+}
+
+/* ---- Biểu mẫu ---- */
+.fld {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fld input,
+.fld select,
+.fld textarea,
+.box {
+  font: inherit;
+  font-weight: 400;
+  font-size: 14px;
+  min-height: var(--tap-size);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0 14px;
+  background: var(--surface);
+  color: var(--text);
+  width: 100%;
+}
+
+.fld textarea {
+  padding: 12px 14px;
+  min-height: 96px;
+  resize: none;
+}
+
+.fld.err input {
+  border-color: var(--danger);
+}
+
+.emsg {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.tog {
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  border: 0;
+  padding: 0;
+  background: var(--toggle-off);
+  position: relative;
+  flex: none;
+}
+
+.tog::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--surface);
+  transition: transform 200ms;
+}
+
+.tog.on {
+  background: var(--brand);
+}
+
+.tog.on::after {
+  transform: translateX(18px);
+}
+
+.seg {
+  display: inline-flex;
+  background: var(--surface-sunken);
+  border-radius: 14px;
+  padding: 4px;
+  gap: 2px;
+}
+
+.seg button {
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+}
+
+.seg .on {
+  background: var(--surface);
+  font-weight: 600;
+  box-shadow: var(--shadow-seg);
+}
+
+/* ---- Trạng thái tải ---- */
+.skel {
+  background: linear-gradient(90deg, var(--skeleton-from) 0%, var(--skeleton-to) 50%, var(--skeleton-from) 100%);
+  background-size: 200% 100%;
+  animation: sh 1.4s linear infinite;
+  border-radius: 10px;
+}
+
+.spin {
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  border-top-color: var(--brand);
+  animation: spin 0.8s linear infinite;
+  flex: none;
+}
+
+.done {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--tile-sage);
+  color: var(--tile-sage-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 17px;
+  background: var(--brand);
+  margin-left: 3px;
+  vertical-align: -3px;
+  animation: caret 1s steps(1) infinite;
+}
+
+.rise {
+  animation: rise 420ms var(--ease-out) both;
+}
+
+/* ---- Lớp phủ ---- */
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  z-index: 20;
+  border: 0;
+  padding: 0;
+}
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 21;
+  max-height: 85vh;
+  overflow: auto;
+  background: var(--surface);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  padding: 8px 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: up 380ms var(--ease-out) both;
+}
+
+.grab {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--handle);
+  align-self: center;
+  flex: none;
+}
+
+.dialog {
+  /* Căn giữa bằng inset + margin để hiệu ứng rise (transform) không làm lệch hộp thoại. */
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  z-index: 21;
+  width: min(520px, calc(100vw - 32px));
+  max-height: 90vh;
+  overflow: auto;
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.menu {
+  position: absolute;
+  right: 8px;
+  top: 40px;
+  z-index: 5;
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow: var(--shadow-popover);
+  padding: 6px;
+  width: 150px;
+}
+
+.menu button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap-size);
+  padding: 0 12px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.nav.on {
+  background: var(--brand-subtle);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.nav.danger {
+  color: var(--danger);
+}
+
+.grp {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 14px 12px 4px;
+}
+
+/* Tiêu đề Markdown trong câu trả lời của LLM: giữ cỡ chữ thân bài. */
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 8px 0 4px;
+}
+
+/* ---- Khung chung: web 1440 (W1, W2, A2–A8) ---- */
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: 18px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--tile-butter-text);
+}
+
+.banner span {
+  color: var(--text);
+}
+
+.me {
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+  padding: 12px 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.web {
+  height: 100dvh;
+  display: flex;
+  background: var(--bg);
+}
+
+.side {
+  width: 272px;
+  flex: none;
+  background: var(--surface);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 14px;
+  gap: 4px;
+}
+
+@keyframes sh {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

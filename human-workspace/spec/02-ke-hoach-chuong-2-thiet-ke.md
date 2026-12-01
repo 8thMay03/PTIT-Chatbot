@@ -1,4 +1,5 @@
 # Kế hoạch chi tiết — Chương 2: Phân tích và thiết kế hệ thống
+> 🟡 **Ghi chú 2026-11-23:** phần hiện trạng code (`[x]`, ✅/🆕) trong file này theo `dev @ 92aa804` — đã cũ, baseline mới là `dev @ 84a0cb5`. Phần thiết kế, phân công cập nhật 2026-11-18 vẫn đúng. Quyết định viết quyển: `documents/quyen/quyet-dinh-viet-quyen.md`.
 
 **Nguyên tắc:**
 1. **Bài toán là chuẩn:** mọi nội dung bám theo `documents/Mô tả bài toán và phạm vi đồ án nhóm 5.docx.md` (gọi tắt là **ĐA**): tác nhân Bảng 2, miền tri thức Bảng 3, quy tắc QT1–QT7 Bảng 4, chức năng CN01–CN14 Bảng 5, cải tiến Bảng 6, chỉ số Bảng 7, Hình 1.

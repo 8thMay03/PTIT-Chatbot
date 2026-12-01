@@ -1,0 +1,273 @@
+// Kiểu dữ liệu theo hợp đồng API (backend/app/api/schemas.py, routes_quyen.py).
+
+export type AnswerStatus = "answered" | "out_of_scope" | "injection" | "no_context" | "error";
+export type Rating = "helpful" | "not_helpful";
+export type DocumentStatus = "processing" | "needs_review" | "active" | "superseded" | "deleted";
+
+export interface StudentProfile {
+  id: string;
+  student_code: string | null;
+  full_name: string;
+  email?: string | null;
+  role: string;
+  auth_source?: string;
+  cohort: string | null;
+  major: string | null;
+}
+
+export interface MeResponse {
+  authenticated: boolean;
+  user: StudentProfile | null;
+  admin?: boolean;
+}
+
+export interface StudentSessionResponse {
+  authenticated: boolean;
+  user: StudentProfile | null;
+}
+
+export interface ShellIdentity {
+  student_code: string;
+  full_name: string;
+  timestamp: number;
+  signature: string;
+}
+
+export interface Source {
+  citation_id: number;
+  chunk_id: string | null;
+  document_id: string | null;
+  document_title: string | null;
+  issued_date: string | null;
+  is_official?: boolean | null;
+  audiences?: Array<Pick<AudienceItem, "cohort" | "major">>;
+  excerpt: string | null;
+  source_name: string;
+  section_path: string | null;
+  article: string | null;
+  clauses: string[];
+  points: string[];
+  locator: string | null;
+}
+
+export interface SourceDetail {
+  chunk_id: string;
+  document_id: string;
+  document_title: string | null;
+  issued_date: string | null;
+  expiry_date: string | null;
+  source: string | null;
+  is_official: boolean;
+  status: DocumentStatus;
+  section_path: string | null;
+  content: string;
+}
+
+export interface SuggestedQuestion {
+  id: string;
+  question: string;
+  group_id: string | null;
+  group_name: string | null;
+  source: string;
+  ask_count: number;
+  is_active: boolean;
+}
+
+export interface ConversationItem {
+  id: string;
+  title: string | null;
+  message_count: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ConversationMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources: Source[];
+  steps?: Array<Record<string, unknown>>;
+  error: { type: string; request_id: string | null } | null;
+  answer_status: AnswerStatus | null;
+  from_cache: boolean;
+  related_questions: string[];
+  rating: Rating | null;
+  created_at: string | null;
+}
+
+export interface ConversationDetail extends ConversationItem {
+  messages: ConversationMessage[];
+}
+
+export interface FeedbackResponse {
+  id: string;
+  message_id: string;
+  rating: Rating;
+  comment: string | null;
+}
+
+// Event NDJSON của POST /chat/stream.
+export type StreamEvent =
+  | { type: "start"; conversation_id: string }
+  | { type: "step"; [key: string]: unknown }
+  | { type: "delta"; content: string }
+  | { type: "reasoning"; [key: string]: unknown }
+  | { type: "replace"; content: string; answer_status: AnswerStatus }
+  | { type: "related"; questions: string[] }
+  | {
+      type: "done";
+      answer: string;
+      sources: Source[];
+      conversation_id: string;
+      answer_status: AnswerStatus | null;
+      related_questions: string[] | null;
+      from_cache: boolean;
+      message_id: string | null;
+    }
+  | { type: "error"; message: string; request_id?: string };
+
+// ---- Quản trị ----
+export interface AdminSession {
+  authenticated: boolean;
+  expires_at: string | null;
+  configured: boolean;
+}
+
+export interface AudienceItem {
+  cohort: string | null;
+  major: string | null;
+  chunk_id?: string | null;
+}
+
+export interface DocumentItem {
+  id: string;
+  dataset_id: string | null;
+  title: string;
+  file_name: string;
+  file_type: string | null;
+  status: DocumentStatus;
+  parsed_at: string | null;
+  chunk_count: number;
+  source: string | null;
+  is_official: boolean;
+  is_scanned: boolean;
+  issued_date: string | null;
+  expiry_date: string | null;
+  version: number;
+  supersedes_id: string | null;
+  audiences: AudienceItem[];
+  created_at: string | null;
+}
+
+export interface DocumentMetadata {
+  id: string;
+  group_id: string;
+  title: string | null;
+  file_name: string | null;
+  source: string | null;
+  is_official: boolean;
+  is_scanned: boolean;
+  issued_date: string | null;
+  expiry_date: string | null;
+  version: number;
+  supersedes_id: string | null;
+  superseded_by_id: string | null;
+  status: DocumentStatus;
+  audiences: AudienceItem[];
+}
+
+export interface DocumentMetadataUpdate {
+  title?: string;
+  source?: string;
+  is_official?: boolean;
+  is_scanned?: boolean;
+  issued_date?: string;
+  expiry_date?: string;
+  clear_expiry?: boolean;
+  audiences?: AudienceItem[];
+}
+
+export interface ParseJob {
+  id: string;
+  kind: string;
+  status: "queued" | "running" | "succeeded" | "failed" | string;
+  document_id: string | null;
+  dataset_id: string | null;
+  file_name: string | null;
+  error: string | null;
+  result: DocumentItem | null;
+  progress: number;
+  progress_message: string | null;
+}
+
+export interface ChunkItem {
+  id: string;
+  chunk_index: number;
+  text: string;
+  chunk_strategy: "legal" | "fixed" | null;
+  section_path: string | null;
+  academic_year: string | null;
+  expiry_date: string | null;
+  chunk_metadata: Record<string, unknown> | null;
+}
+
+export interface DocumentChunks {
+  total: number;
+  chunks: ChunkItem[];
+  strategy_counts: Record<string, number>;
+}
+
+export interface DocumentMarkdown {
+  document_id: string;
+  text: string;
+  content_hash: string;
+  status: DocumentStatus;
+}
+
+export interface KnowledgeGroup {
+  id: string;
+  name: string;
+  department: string;
+  contact: string | null;
+  is_default: boolean;
+  is_enabled: boolean;
+}
+
+export interface FeedbackListItem {
+  message_id: string;
+  conversation_id: string;
+  question: string | null;
+  answer: string;
+  answer_status: AnswerStatus | null;
+  from_cache: boolean;
+  rating: Rating | null;
+  comment: string | null;
+  student_code: string | null;
+  cohort: string | null;
+  major: string | null;
+  sources: Array<Partial<Source>>;
+  created_at: string;
+}
+
+export interface ExperimentConfig {
+  normalization_enabled: boolean;
+  follow_up_rewrite_enabled: boolean;
+  retrieval_mode: "vector" | "bm25" | "hybrid";
+  reranker_enabled: boolean;
+  cache_enabled: boolean;
+  chunk_strategy: "fixed" | "legal";
+}
+
+export interface ModelProfile {
+  id: string;
+  kind: "llm" | "embedding" | "reranker";
+  name: string;
+  provider: string;
+  model: string | null;
+}
+
+export interface ModelRegistry {
+  profiles: ModelProfile[];
+  active: { llm: string | null; embedding: string | null; reranker: string | null };
+  secret_encryption_enabled: boolean;
+}

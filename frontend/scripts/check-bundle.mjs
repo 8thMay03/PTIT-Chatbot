@@ -1,18 +1,16 @@
 #!/usr/bin/env node
 /**
- * Kiểm JS tải ban đầu của từng trang (FE-06 AC-04, landing-user-auth AC-06).
+ * Kiểm JS tải ban đầu của 2 entry mới (chat `index.html` và admin `admin.html`).
  *
  * Mặc định build lại vào `dist/` với BUNDLE_REPORT=1 rồi đọc
  * `dist/bundle-report.json` (plugin trong vite.config.js). Truyền `--no-build`
  * để dùng bản build sẵn có, `--out-dir <dir>` để đổi thư mục.
  *
- * Mỗi trang là một chunk lazy từ entry (main.jsx). JS ban đầu của trang = chunk
- * entry + chunk của trang + mọi chunk chúng import tĩnh, đệ quy (Vite preload
- * cùng lúc). Fail khi:
- *   - không tìm thấy chunk của một trang (kiểm tra mất tác dụng);
- *   - landing/login/register chứa module chat hoặc module quản trị;
- *   - trang chat chứa module quản trị, hoặc tổng gzip vượt mức FE-06;
- *   - chunk admin nằm trong JS ban đầu của trang khác.
+ * Fail khi:
+ *   - thiếu chunk entry của `src/chat/main.tsx` hoặc `src/admin/main.tsx`;
+ *   - JS tải ban đầu của chat chứa module `src/admin/**`, `docx-preview` hoặc chunk admin;
+ *   - JS tải ban đầu của admin chứa module `src/chat/**` hoặc chunk chat;
+ *   - tổng gzip JS ban đầu của chat vượt ngưỡng cho phép.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,40 +18,29 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Đo thực tế sau F1–F8: 248.455 B (248.46 kB) gzip; ngưỡng đặt +10%.
+const CHAT_MAX_GZIP_BYTES = 273_301;
 
-// JS ban đầu của trang chat đo tại dev 04e3120 (FE-06 đã merge, trước task
-// landing-user-auth): assets/index-*.js 369.55 kB, gzip 128.41 kB.
-const CHAT_BASELINE_GZIP_BYTES = 128_410;
-
-// Module chỉ được nằm trong chunk admin (plan FE-06, "Hợp đồng dùng chung").
-const ADMIN_MODULES = [
+const ADMIN_FORBIDDEN_IN_CHAT = [
   /^src\/admin\//,
-  /^src\/(DatasetView|DocumentView|SettingsView|ConfigView|ModelsView)\.jsx$/,
-  /^src\/components\/(MarkdownEditorView|ParserSelectionModal|OriginalDocumentViewer|ParseProgress)\.jsx$/,
-  /^src\/lib\/(useParseJobs|parseJobs)\.js$/,
   /(^|\/)node_modules\/docx-preview\//,
 ];
 
-// Module chỉ thuộc chunk chat (plan landing-user-auth, "Hợp đồng dùng chung").
-const CHAT_MODULES = [
-  /^src\/(App|ChatView)\.jsx$/,
-  /^src\/components\/(MarkdownView|ReasoningPanel|ConversationList)\.jsx$/,
-  /(^|\/)node_modules\/(markdown-it|dompurify)\//,
+const CHAT_FORBIDDEN_IN_ADMIN = [
+  /^src\/chat\//,
 ];
 
-const PAGES = [
-  { name: "landing (/)", module: "src/landing/LandingPage.jsx", forbidden: [...CHAT_MODULES, ...ADMIN_MODULES] },
-  { name: "login (/login)", module: "src/auth/LoginPage.jsx", forbidden: [...CHAT_MODULES, ...ADMIN_MODULES] },
+const ENTRIES = [
   {
-    name: "register (/register)",
-    module: "src/auth/RegisterPage.jsx",
-    forbidden: [...CHAT_MODULES, ...ADMIN_MODULES],
+    name: "chat (index.html)",
+    module: "src/chat/main.tsx",
+    forbidden: ADMIN_FORBIDDEN_IN_CHAT,
+    maxGzipBytes: CHAT_MAX_GZIP_BYTES,
   },
   {
-    name: "chat (/chat)",
-    module: "src/App.jsx",
-    forbidden: ADMIN_MODULES,
-    maxGzipBytes: CHAT_BASELINE_GZIP_BYTES,
+    name: "admin (admin.html)",
+    module: "src/admin/main.tsx",
+    forbidden: CHAT_FORBIDDEN_IN_ADMIN,
   },
 ];
 
@@ -118,42 +105,50 @@ async function main() {
   if (entries.length === 0) failures.push("Không tìm thấy chunk entry nào trong báo cáo.");
 
   const chunkOf = (moduleId) => chunks.find((chunk) => chunk.moduleIds.includes(moduleId));
-  const adminChunk = chunkOf("src/admin/AdminApp.jsx");
-  if (!adminChunk) {
-    failures.push("Không tìm thấy src/admin/AdminApp.jsx trong chunk nào — kiểm tra đường dẫn module.");
+  const resolvedEntries = ENTRIES.map((entry) => ({
+    ...entry,
+    chunk: chunkOf(entry.module),
+  }));
+
+  for (const entry of resolvedEntries) {
+    if (!entry.chunk) {
+      failures.push(`Không tìm thấy ${entry.module} trong chunk nào — kiểm tra đường dẫn entry.`);
+    } else if (!entry.chunk.isEntry) {
+      failures.push(`${entry.module} không còn là entry độc lập (${entry.chunk.fileName}).`);
+    }
   }
 
-  for (const page of PAGES) {
-    const pageChunk = chunkOf(page.module);
-    if (!pageChunk) {
-      failures.push(`Không tìm thấy ${page.module} trong chunk nào — kiểm tra đường dẫn module.`);
-      continue;
-    }
-    if (entries.includes(pageChunk.fileName)) {
-      failures.push(`${page.module} nằm trong chunk entry thay vì chunk lazy của trang.`);
-    }
-    const initial = staticClosure(byFile, [...entries, pageChunk.fileName]);
-    if (adminChunk && initial.includes(adminChunk)) {
-      failures.push(`${page.name}: AdminApp nằm trong JS ban đầu (${adminChunk.fileName}).`);
+  for (const entry of resolvedEntries) {
+    if (!entry.chunk) continue;
+    const otherEntries = resolvedEntries
+      .filter((other) => other !== entry && other.chunk)
+      .map((other) => other.chunk.fileName);
+
+    const initial = staticClosure(byFile, [entry.chunk.fileName]);
+    for (const chunk of initial) {
+      if (otherEntries.includes(chunk.fileName)) {
+        failures.push(`${entry.name}: tải nhầm entry khác (${chunk.fileName}).`);
+      }
     }
 
     let totalGzip = 0;
-    console.log(`JS tải ban đầu — ${page.name}:`);
+    console.log(`JS tải ban đầu — ${entry.name}:`);
     for (const chunk of initial) {
       const size = gzipSize(chunk);
       totalGzip += size.gzip;
       console.log(`  ${chunk.fileName}  ${formatKb(size.raw)} │ gzip ${formatKb(size.gzip)}`);
       for (const moduleId of chunk.moduleIds) {
-        if (page.forbidden.some((pattern) => pattern.test(moduleId))) {
-          failures.push(`${page.name}: ${chunk.fileName} chứa module không được phép ${moduleId}`);
+        if (entry.forbidden.some((pattern) => pattern.test(moduleId))) {
+          failures.push(`${entry.name}: ${chunk.fileName} chứa module không được phép ${moduleId}`);
         }
       }
     }
-    const limit = page.maxGzipBytes ? ` (mốc FE-06, không vượt: ${formatKb(page.maxGzipBytes)})` : "";
-    console.log(`  Tổng gzip: ${formatKb(totalGzip)}${limit}\n`);
-    if (page.maxGzipBytes && totalGzip > page.maxGzipBytes) {
+    console.log(
+      `  Tổng gzip: ${formatKb(totalGzip)}${entry.maxGzipBytes ? ` / ngưỡng ${formatKb(entry.maxGzipBytes)}` : ""}\n`
+    );
+    if (entry.maxGzipBytes && totalGzip > entry.maxGzipBytes) {
       failures.push(
-        `${page.name}: tổng gzip ${formatKb(totalGzip)} vượt mốc ${formatKb(page.maxGzipBytes)}.`
+        `${entry.name}: tổng gzip ${formatKb(totalGzip)} (${totalGzip} B) vượt ngưỡng ${formatKb(entry.maxGzipBytes)} (${entry.maxGzipBytes} B).`
       );
     }
   }

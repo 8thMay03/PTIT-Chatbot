@@ -1,0 +1,99 @@
+"""Kiểm soát câu trả lời sau khi sinh (CN14): QT1 trích dẫn, QT2 phòng ban, câu hỏi liên quan (CN04)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+
+from app.core.config import settings
+from app.generation.citations import public_citations
+from app.generation.rag_chain import ANSWERED, NO_CONTEXT
+from app.generation.refusal import CITATION_RE, NO_CONTEXT_ANSWER, is_refusal
+from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_llm_provider
+
+logger = logging.getLogger(__name__)
+
+RELATED_PROMPT = (
+    "Bạn gợi ý câu hỏi tiếp theo cho sinh viên PTIT. Dựa trên câu hỏi và câu trả lời dưới đây, "
+    "viết {count} câu hỏi ngắn bằng tiếng Việt mà sinh viên có thể hỏi tiếp, cùng chủ đề, "
+    "trả lời được từ quy chế/thông báo của trường. Chỉ trả về một mảng JSON các chuỗi."
+)
+
+
+def no_context_answer(department: str | None = None, contact: str | None = None) -> str:
+    """Câu không đủ căn cứ (QT2): nêu phòng ban phụ trách nếu nhóm tri thức đã có thông tin."""
+    department = (department or "").strip()
+    if not department:
+        return NO_CONTEXT_ANSWER
+    contact = (contact or "").strip()
+    where = f"{department} ({contact})" if contact else department
+    return f"{NO_CONTEXT_ANSWER} Bạn vui lòng liên hệ {where} để được hỗ trợ."
+
+
+def valid_citation_ids(contexts: list[dict]) -> set[int]:
+    return {citation["citation_id"] for citation in public_citations(contexts)}
+
+
+def classify_answer(answer: str, contexts: list[dict]) -> tuple[str, bool]:
+    """Trả (answer_status, cần thay câu trả lời đã hiển thị).
+
+    QT1: câu trả lời phải trỏ tới ít nhất một trong k đoạn đã đưa cho LLM; không có mã hợp lệ
+    nào thì thay bằng câu không đủ căn cứ. Câu từ chối của LLM giữ nguyên, chỉ đổi trạng thái.
+    """
+    valid_ids = valid_citation_ids(contexts)
+    if is_refusal(answer, valid_ids):
+        return NO_CONTEXT, False
+    cited = {int(match.group(1)) for match in CITATION_RE.finditer(answer)}
+    if not cited & valid_ids:
+        return NO_CONTEXT, True
+    return ANSWERED, False
+
+
+def generate_related_questions(
+    question: str,
+    answer: str,
+    provider: BaseLLMProvider | None = None,
+    budget: LLMBudget | None = None,
+    count: int | None = None,
+) -> list[str]:
+    """Sinh câu hỏi liên quan; lỗi hoặc hết thời gian thì trả rỗng, không ảnh hưởng câu trả lời."""
+    count = settings.related_questions_count if count is None else count
+    if count <= 0:
+        return []
+    try:
+        llm = provider or get_llm_provider()
+        if not llm.is_configured():
+            return []
+        step_budget = budget.optional_step(llm.timeout) if budget is not None else None
+        if budget is not None and step_budget is None:
+            return []
+        messages = [
+            {"role": "system", "content": RELATED_PROMPT.format(count=count)},
+            {"role": "user", "content": f"Câu hỏi: {question}\n\nCâu trả lời: {answer}"},
+        ]
+        raw = llm.generate(messages, temperature=0.3, budget=step_budget)
+    except Exception as exc:
+        logger.info("Không sinh được câu hỏi liên quan: %s", describe_error(exc))
+        return []
+    return parse_related_questions(raw, count)
+
+
+def parse_related_questions(raw: str, count: int) -> list[str]:
+    text = (raw or "").strip()
+    match = re.search(r"\[.*\]", text, re.DOTALL)
+    items: list = []
+    if match:
+        try:
+            items = json.loads(match.group(0))
+        except ValueError:
+            items = []
+    if not isinstance(items, list) or not items:
+        # Model không trả JSON: lấy từng dòng có dấu hỏi.
+        items = [line for line in text.splitlines() if "?" in line]
+    questions: list[str] = []
+    for item in items:
+        value = re.sub(r"^[\s\-*\d.)]+", "", str(item)).strip().strip('"')
+        if value and value not in questions:
+            questions.append(value[:300])
+    return questions[:count]

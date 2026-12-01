@@ -60,7 +60,7 @@ def test_chat_persists_retrieval_debug_on_user_message(monkeypatch) -> None:
         },
     )
 
-    def fake_add_message(session, conversation_id, role, content, metadata=None):
+    def fake_add_message(session, conversation_id, role, content, metadata=None, **columns):
         stored_messages.append({"id": f"{role}-message", "role": role, "content": content, "metadata": metadata})
         return SimpleNamespace(id=f"{role}-message")
 

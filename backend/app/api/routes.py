@@ -16,6 +16,7 @@ import anyio
 from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.types import Receive, Scope, Send
 from sqlalchemy.orm import Session
@@ -90,7 +91,7 @@ from app.core.config_store import (
     reset_config as reset_stored_config,
 )
 from app.db import check_db_health, get_session, get_session_factory
-from app.db.models import Message
+from app.db.models import Feedback, Message, User
 from app.db.repositories import (
     DatasetConflict,
     DatasetNotFound,
@@ -107,6 +108,9 @@ from app.db.repositories import (
     ensure_conversation,
     get_conversation,
     get_conversation_messages,
+    get_document_citation_info,
+    get_cache_epochs,
+    get_group_contact,
     get_dataset_with_stats,
     get_document_chunks,
     get_document_full_text,
@@ -139,12 +143,16 @@ from app.embeddings.api_clients import (
     EmbeddingAPIConfig,
     embed_texts,
 )
+from app.api.routes_quyen import PUBLIC_ROUTES as QUYEN_PUBLIC_ROUTES
+from app.cache import answer_cache
+from app.generation.answer_control import classify_answer, generate_related_questions, no_context_answer
 from app.generation.citations import public_citations
 from app.generation.llm import (
     _normalize_answer_citations,
+    is_extractive_fallback,
     stream_answer_deltas_with_llm,
 )
-from app.generation.rag_chain import rag_chain
+from app.generation.rag_chain import ANSWERED, ERROR, NO_CONTEXT, OUT_OF_SCOPE, UserContext, rag_chain
 from app.generation.refusal import NO_CONTEXT_ANSWER, is_refusal
 from app.guardrails import OUT_OF_SCOPE_ANSWER, filter_safe_history
 from app.ingestion import ingestion_pipeline
@@ -199,7 +207,7 @@ PUBLIC_API_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/auth/logout"),
         ("GET", "/api/auth/me"),
     }
-)
+) | QUYEN_PUBLIC_ROUTES
 
 
 @router.get("/health")
@@ -306,6 +314,10 @@ def _auth_session_payload(user=None) -> AuthSessionResponse:
                 id=user.id,
                 email=user.email,
                 full_name=user.full_name,
+                student_code=user.student_code,
+                cohort=user.cohort,
+                major=user.major,
+                role=user.role,
                 created_at=user.created_at,
             )
             if user is not None
@@ -446,6 +458,15 @@ def update_config(
             status_code=503,
             detail="Không lưu được cấu hình vào cơ sở dữ liệu; cấu hình chưa thay đổi.",
         ) from exc
+    # Mục 2.7.1: mỗi lần đổi cấu hình, xóa toàn bộ bộ nhớ đệm để số đo không lẫn cấu hình trước.
+    from app.cache import answer_cache
+
+    try:
+        answer_cache.clear_all(session)
+        session.commit()
+    except SQLAlchemyError:
+        session.rollback()
+        logger.exception("Không xóa được bộ nhớ đệm sau khi đổi cấu hình")
     return _config_response(updated, read_saved_at(session))
 
 
@@ -891,11 +912,27 @@ def get_documents(
     stale = count_stale_chunks_by_document(
         session, embedding_runtime.signature(), document_ids=[document.id for document, _count in rows]
     )
+    audiences = _document_audiences(session, [document.id for document, _count in rows])
     documents = [
-        DocumentItem(**_document_payload(document, chunk_count, stale.get(document.id, 0)))
+        DocumentItem(
+            **_document_payload(document, chunk_count, stale.get(document.id, 0)),
+            audiences=audiences.get(document.id, []),
+        )
         for document, chunk_count in rows
     ]
     return DocumentListResponse(documents=documents)
+
+
+def _document_audiences(session: Session, document_ids: list[str]) -> dict[str, list[dict]]:
+    from app.db.models import Audience
+
+    result: dict[str, list[dict]] = {}
+    if not document_ids:
+        return result
+    query = select(Audience).where(Audience.document_id.in_(document_ids), Audience.chunk_id.is_(None))
+    for item in session.scalars(query):
+        result.setdefault(item.document_id, []).append({"cohort": item.cohort, "major": item.major})
+    return result
 
 
 @router.get("/documents/{document_id}", response_model=DocumentDetail, dependencies=[Depends(require_admin)])
@@ -974,11 +1011,24 @@ def get_document_chunks_api(
             text=c.text,
             token_count=c.token_count,
             chunk_metadata=c.chunk_metadata,
+            chunk_strategy=getattr(c, "chunk_strategy", None),
+            section_path=getattr(c, "section_path", None),
+            academic_year=getattr(c, "academic_year", None),
+            expiry_date=getattr(c, "expiry_date", None),
             created_at=c.created_at,
         )
         for c in chunk_models
     ]
-    return DocumentChunksResponse(total=chunk_count, chunks=items)
+    from sqlalchemy import func
+
+    from app.db.models import Chunk
+
+    counts = dict(
+        session.execute(
+            select(Chunk.chunk_strategy, func.count(Chunk.id)).where(Chunk.document_id == document_id).group_by(Chunk.chunk_strategy)
+        ).all()
+    )
+    return DocumentChunksResponse(total=chunk_count, chunks=items, strategy_counts=counts)
 
 
 @router.get("/documents/{document_id}/file", dependencies=[Depends(require_admin)])
@@ -1163,7 +1213,7 @@ def download_document_markdown(document_id: str, session: Session = Depends(get_
 
 @router.put("/documents/{document_id}/markdown", response_model=DocumentMarkdown, dependencies=[Depends(require_admin)])
 def update_document_markdown(document_id: str, request: UpdateMarkdownRequest) -> DocumentMarkdown:
-    """Save a manual Markdown fix; the document then waits in "parsed" to be chunked."""
+    """Save a manual Markdown fix; the document then waits in "needs_review" to be chunked."""
     try:
         result = ingestion_pipeline.save_markdown(document_id, request.text, base_hash=request.base_hash)
     except DocumentStateError as exc:
@@ -1430,6 +1480,7 @@ def _document_payload(document, chunk_count: int, stale_chunk_count: int = 0) ->
 # không bao giờ được gửi.
 # Admin đã đăng nhập không bị hạn mức phút/ngày nhưng vẫn chỉ một lượt mỗi lần.
 CHAT_RATE_LIMIT_DETAIL = "Bạn đã gửi quá nhiều câu hỏi. Vui lòng thử lại sau {seconds} giây."
+CHAT_LOGIN_REQUIRED_DETAIL = "Vui lòng đăng nhập bằng mã sinh viên để đặt câu hỏi."
 CHAT_BUSY_DETAIL = "Câu trả lời trước vẫn đang được tạo. Vui lòng đợi hoặc bấm Dừng rồi gửi lại."
 CHAT_BUSY_RETRY_AFTER_SECONDS = 1
 
@@ -1497,6 +1548,28 @@ class _ChatTurn:
     slot: rate_limit.ChatSlot | None = None
     # Mã tham chiếu của lượt: có trong thông điệp lỗi, header X-Request-ID và log.
     request_id: str = field(default_factory=lambda: secrets.token_hex(6))
+    # Mốc bắt đầu lượt để đo latency_ms, ttft_ms (Bảng 7: p50/p95, TTFT).
+    started: float = field(default_factory=time.perf_counter)
+    # Khóa, ngành của sinh viên đã đăng nhập (QT4, khóa bộ nhớ đệm CN13).
+    user_context: UserContext | None = None
+    # Id câu trả lời đã lưu (list vì dataclass frozen); event `done` gửi kèm để đánh giá (CN06).
+    saved_message_ids: list[str] = field(default_factory=list)
+
+    @property
+    def assistant_message_id(self) -> str | None:
+        return self.saved_message_ids[-1] if self.saved_message_ids else None
+
+    @property
+    def cacheable(self) -> bool:
+        return (
+            settings.cache_enabled
+            and not self.history
+            and self.user_context is not None
+            and self.user_context.complete
+        )
+
+    def elapsed_ms(self) -> int:
+        return round((time.perf_counter() - self.started) * 1000)
 
     def release_slot(self) -> None:
         if self.slot is not None:
@@ -1566,6 +1639,10 @@ def _open_chat_turn(
         with session_factory() as session:
             # Phiên (tài khoản hoặc ẩn danh) quyết định owner; user_id client gửi bị bỏ qua.
             client = auth.get_client_session(http_request, session)
+            # CN01: chỉ sinh viên đã đăng nhập được hỏi; cookie admin không còn miễn phiên SV.
+            if http_request is not None and client.user_id is None:
+                raise HTTPException(status_code=401, detail=CHAT_LOGIN_REQUIRED_DETAIL)
+            user_context = _user_context(session, client.user_id)
             slot = _acquire_chat_slot(http_request, client)
             conversation = ensure_conversation(
                 session,
@@ -1596,12 +1673,22 @@ def _open_chat_turn(
             history=filter_safe_history(history),
             client=client,
             slot=slot,
+            user_context=user_context,
         )
     except BaseException:
         # Pha (a) thất bại (404, lỗi DB...): lượt chat không chạy, nhả khóa ngay.
         if slot is not None:
             slot.release()
         raise
+
+
+def _user_context(session: Session, user_id: str | None) -> UserContext | None:
+    if not user_id:
+        return None
+    user = session.get(User, user_id)
+    if user is None or not (user.cohort or user.major):
+        return None
+    return UserContext(cohort=user.cohort, major=user.major)
 
 
 def _save_chat_answer(
@@ -1612,19 +1699,34 @@ def _save_chat_answer(
     assistant_metadata: dict[str, Any],
     contexts: list[dict],
     retrieval_debug: dict[str, Any] | None = None,
+    answer_status: str | None = None,
+    rewritten_question: str | None = None,
+    related_questions: list[str] | None = None,
+    ttft_ms: int | None = None,
+    from_cache: bool = False,
 ) -> None:
     with session_factory() as session:
         if retrieval_debug is not None:
             update_message_metadata(session, turn.user_message_id, {"retrieval_debug": retrieval_debug})
+        if rewritten_question:
+            user_message = session.get(Message, turn.user_message_id)
+            if user_message is not None:
+                user_message.rewritten_question = rewritten_question
         assistant_message = add_message(
             session,
             turn.conversation_id,
             "assistant",
             answer,
             metadata=assistant_metadata,
+            answer_status=answer_status,
+            related_questions=json.dumps(related_questions, ensure_ascii=False) if related_questions else None,
+            latency_ms=turn.elapsed_ms(),
+            ttft_ms=ttft_ms,
+            from_cache=from_cache,
         )
         add_message_sources(session, assistant_message.id, contexts)
         session.commit()
+        turn.saved_message_ids.append(assistant_message.id)
 
 
 def _save_chat_answer_logged(session_factory: Callable[[], Session], turn: _ChatTurn, **kwargs: Any) -> bool:
@@ -1692,12 +1794,22 @@ def chat(
                 answer="",
                 assistant_metadata={"error": _chat_error_metadata("answer", turn, exc)},
                 contexts=[],
+                answer_status=ERROR,
             )
             raise HTTPException(
                 status_code=503,
                 detail=CHAT_INTERNAL_ERROR_DETAIL.format(request_id=turn.request_id),
                 headers={CHAT_REQUEST_ID_HEADER: turn.request_id},
             ) from exc
+        answer_status = result.get("answer_status")
+        if answer_status == ANSWERED and result["contexts"]:
+            answer_status, replace = classify_answer(result["answer"], result["contexts"])
+            if replace:
+                no_context = _no_context_answer_for(session_factory, result["retrieval_debug"])
+                result = {**result, "answer": no_context, "sources": []}
+        elif answer_status == NO_CONTEXT and result["answer"] == NO_CONTEXT_ANSWER:
+            result = {**result, "answer": _no_context_answer_for(session_factory, result["retrieval_debug"])}
+        result = {**result, "sources": _sources_with_document_info(session_factory, result["sources"])}
         _save_chat_answer(
             session_factory,
             turn,
@@ -1705,6 +1817,8 @@ def chat(
             assistant_metadata={"sources": _serialize_sources(result["sources"])},
             contexts=result["contexts"],
             retrieval_debug=result["retrieval_debug"],
+            answer_status=answer_status,
+            rewritten_question=result.get("rewritten_query"),
         )
     finally:
         turn.release_slot()
@@ -1744,10 +1858,34 @@ def _iter_chat_stream_events(
     yield _ndjson({"type": "start", "conversation_id": turn.conversation_id})
 
     # Retrieval chạy trong generator để mỗi bước phát event ngay khi xong.
+    cache_epochs: dict[str, int] | None = None
     try:
-        for event in rag_chain.iter_retrieve_context(
-            request.message, top_k=request.effective_top_k, history=turn.history, budget=budget
-        ):
+        if turn.cacheable:
+            # CN13: chuẩn hóa/viết lại → tra đệm → (trượt) đọc epoch → truy xuất.
+            prepared = None
+            for event in rag_chain.iter_prepare_query(
+                request.message, history=turn.history, budget=budget, user_context=turn.user_context
+            ):
+                if "prepared" in event:
+                    prepared = event["prepared"]
+                    continue
+                entry = {"status": "done", **event}
+                state.steps_log.append(entry)
+                yield _ndjson({"type": "step", **entry})
+            assert prepared is not None
+            if prepared.allowed:
+                cached = _lookup_cached_answer(session_factory, prepared)
+                if cached is not None:
+                    yield from _stream_cached_answer(request, turn, state, session_factory, prepared, cached)
+                    return
+                cache_epochs = _read_cache_epochs(session_factory)
+            events = rag_chain.iter_answer_context(prepared, top_k=request.effective_top_k, budget=budget)
+        else:
+            options = {"user_context": turn.user_context} if turn.user_context is not None else {}
+            events = rag_chain.iter_retrieve_context(
+                request.message, top_k=request.effective_top_k, history=turn.history, budget=budget, **options
+            )
+        for event in events:
             if "result" in event:
                 retrieval = event["result"]
                 continue
@@ -1769,16 +1907,21 @@ def _iter_chat_stream_events(
                 "error": _chat_error_metadata("retrieval", turn, exc),
             },
             contexts=[],
+            answer_status=ERROR,
         )
         yield _ndjson(_chat_error_event(CHAT_INTERNAL_ERROR_DETAIL, turn))
         return
 
     assert retrieval is not None  # iter_retrieve_context luôn kết thúc bằng result
     contexts = retrieval["contexts"] if retrieval["strong_context"] else []
-    sources = public_citations(contexts)
+    sources = _sources_with_document_info(session_factory, public_citations(contexts))
     state.contexts, state.sources = contexts, sources
     state.retrieval_debug = retrieval["retrieval_debug"]
+    answer_status: str | None = retrieval.get("answer_status")
+    if answer_status is None and not retrieval["strong_context"]:
+        answer_status = OUT_OF_SCOPE if not retrieval["guardrail_allowed"] else NO_CONTEXT
     stream_error: LLMStreamError | None = None
+    ttft_ms: int | None = None
 
     generate_started = time.perf_counter()
     generate_step: dict[str, Any] = {"step": "generate", "status": "start", "detail": {}, "elapsed_ms": 0}
@@ -1786,7 +1929,10 @@ def _iter_chat_stream_events(
 
     if not retrieval["guardrail_allowed"]:
         stream: Iterator[StreamDelta] = iter([StreamDelta(kind=CONTENT_DELTA, text=OUT_OF_SCOPE_ANSWER)])
-    elif retrieval["strong_context"]:
+    elif not retrieval["strong_context"]:
+        no_context = _no_context_answer_for(session_factory, retrieval["retrieval_debug"])
+        stream = iter([StreamDelta(kind=CONTENT_DELTA, text=no_context)])
+    else:
         stream = stream_answer_deltas_with_llm(
             request.message,
             contexts,
@@ -1794,8 +1940,6 @@ def _iter_chat_stream_events(
             budget=budget,
             reasoning_effort=request.reasoning_effort,
         )
-    else:
-        stream = iter([StreamDelta(kind=CONTENT_DELTA, text=NO_CONTEXT_ANSWER)])
 
     try:
         for delta in stream:
@@ -1804,6 +1948,8 @@ def _iter_chat_stream_events(
                     state.reasoning_parts.append(delta.text)
                     yield _ndjson({"type": "reasoning", "content": delta.text})
             else:
+                if ttft_ms is None:
+                    ttft_ms = turn.elapsed_ms()
                 state.deltas.append(delta.text)
                 yield _ndjson({"type": "delta", "content": delta.text})
     except LLMStreamError as exc:
@@ -1832,15 +1978,30 @@ def _iter_chat_stream_events(
     state.steps_log.append(generate_step)
 
     raw_answer = "".join(state.deltas)
+    related_questions: list[str] = []
     if stream_error is not None:
         # Phần text nửa vời không phải câu trả lời hoàn chỉnh: bỏ qua chuẩn hóa trích dẫn.
         answer = raw_answer.strip()
+        answer_status = ERROR
+        if not answer:
+            sources = []
+            state.sources = sources
     else:
         answer = _normalize_answer_citations(raw_answer, contexts) if contexts else raw_answer
+        if contexts:
+            answer_status, replace = classify_answer(answer, contexts)
+            if replace:
+                # QT1: không còn trích dẫn hợp lệ → thay câu đã hiển thị bằng câu không đủ căn cứ.
+                answer = _no_context_answer_for(session_factory, state.retrieval_debug)
+                yield _ndjson({"type": "replace", "content": answer, "answer_status": answer_status})
         if is_refusal(answer):
             # Câu từ chối không kèm nguồn (RAG-22); contexts vẫn lưu để debug.
             sources = []
             state.sources = sources
+        if answer_status == ANSWERED:
+            related_questions = generate_related_questions(request.message, answer, budget=budget)
+            if related_questions:
+                yield _ndjson({"type": "related", "questions": related_questions})
 
     reasoning_text = "".join(state.reasoning_parts)
     assistant_metadata: dict[str, Any] = {
@@ -1860,7 +2021,16 @@ def _iter_chat_stream_events(
         assistant_metadata=assistant_metadata,
         contexts=contexts,
         retrieval_debug=state.retrieval_debug,
+        answer_status=answer_status,
+        rewritten_question=retrieval.get("rewritten_query"),
+        related_questions=related_questions,
+        ttft_ms=ttft_ms,
     )
+    if cache_epochs is not None and answer_status == ANSWERED and sources and not is_extractive_fallback(answer):
+        _store_cached_answer(
+            session_factory, turn, request.message, retrieval.get("rewritten_query") or "", answer, sources,
+            related_questions, cache_epochs,
+        )
     if stream_error is not None:
         # Event `error` là event kết thúc; client giữ phần text đã stream và
         # hiển thị nút thử lại, không ghi đè bằng `done`.
@@ -1873,7 +2043,141 @@ def _iter_chat_stream_events(
         "conversation_id": turn.conversation_id,
         "reasoning": reasoning_text or None,
         "steps": state.steps_log,
+        "answer_status": answer_status,
+        "related_questions": related_questions,
+        "from_cache": False,
+        "message_id": turn.assistant_message_id,
     })
+
+
+def _read_cache_epochs(session_factory: Callable[[], Session]) -> dict[str, int]:
+    with session_factory() as session:
+        return get_cache_epochs(session)
+
+
+def _lookup_cached_answer(session_factory: Callable[[], Session], prepared) -> answer_cache.CachedAnswer | None:
+    context = prepared.user_context
+    try:
+        with session_factory() as session:
+            cached = answer_cache.lookup(session, prepared.rewritten_query, context.cohort, context.major)
+            session.commit()
+    except Exception:
+        # Đệm lỗi thì trả lời như bình thường; không chặn lượt hỏi.
+        logger.exception("Không tra được bộ nhớ đệm")
+        return None
+    if cached is not None and not cached.sources:
+        return None
+    return cached
+
+
+def _store_cached_answer(
+    session_factory: Callable[[], Session],
+    turn: _ChatTurn,
+    question: str,
+    rewritten_question: str,
+    answer: str,
+    sources: list[dict],
+    related_questions: list[str],
+    epochs_before: dict[str, int],
+) -> None:
+    context = turn.user_context
+    try:
+        with session_factory() as session:
+            answer_cache.store(
+                session,
+                question_text=question,
+                rewritten_question=rewritten_question,
+                cohort=context.cohort,
+                major=context.major,
+                answer=answer,
+                sources=sources,
+                related_questions=related_questions,
+                epochs_before=epochs_before,
+            )
+            session.commit()
+    except Exception:
+        logger.exception("Không ghi được bộ nhớ đệm cho hội thoại %s", turn.conversation_id)
+
+
+def _stream_cached_answer(
+    request: ChatRequest,
+    turn: _ChatTurn,
+    state: _ChatStreamState,
+    session_factory: Callable[[], Session],
+    prepared,
+    cached: answer_cache.CachedAnswer,
+) -> Iterator[str]:
+    """Trúng đệm: bỏ qua truy xuất và LLM, phát nguyên câu trả lời đã lưu kèm nguồn dựng lại."""
+    cache_step = {"step": "cache", "status": "done", "detail": {"hit": True}, "elapsed_ms": 0}
+    state.steps_log.append(cache_step)
+    yield _ndjson({"type": "step", **cache_step})
+    sources = _sources_with_document_info(session_factory, cached.sources)
+    state.sources = sources
+    ttft_ms = turn.elapsed_ms()
+    state.deltas.append(cached.answer)
+    yield _ndjson({"type": "delta", "content": cached.answer})
+    if cached.related_questions:
+        yield _ndjson({"type": "related", "questions": cached.related_questions})
+    contexts = [
+        {
+            "chunk_id": source.get("chunk_id"),
+            "text": source.get("excerpt"),
+            "citation_id": source.get("citation_id"),
+        }
+        for source in sources
+    ]
+    state.saved = True
+    _save_chat_answer_logged(
+        session_factory,
+        turn,
+        answer=cached.answer,
+        assistant_metadata={"sources": _serialize_sources(sources), "steps": state.steps_log},
+        contexts=contexts,
+        answer_status=ANSWERED,
+        rewritten_question=prepared.rewritten_query,
+        related_questions=cached.related_questions,
+        ttft_ms=ttft_ms,
+        from_cache=True,
+    )
+    yield _ndjson({
+        "type": "done",
+        "answer": cached.answer,
+        "sources": sources,
+        "conversation_id": turn.conversation_id,
+        "reasoning": None,
+        "steps": state.steps_log,
+        "answer_status": ANSWERED,
+        "related_questions": cached.related_questions,
+        "from_cache": True,
+        "message_id": turn.assistant_message_id,
+    })
+
+
+def _sources_with_document_info(session_factory: Callable[[], Session], sources: list[dict]) -> list[dict]:
+    """Gắn tên văn bản, ngày ban hành vào nguồn trích dẫn (Bảng 3)."""
+    if not sources:
+        return sources
+    try:
+        with session_factory() as session:
+            info = get_document_citation_info(session, [source.get("document_id") for source in sources])
+    except Exception as exc:
+        # Thiếu tên văn bản không được làm hỏng câu trả lời; nguồn vẫn có tên tệp và Điều/Khoản.
+        logger.warning("Không đọc được thông tin văn bản cho nguồn trích dẫn: %s", type(exc).__name__)
+        return sources
+    return [{**source, **info.get(source.get("document_id") or "", {})} for source in sources]
+
+
+def _no_context_answer_for(session_factory: Callable[[], Session], retrieval_debug: dict | None) -> str:
+    """Câu không đủ căn cứ kèm phòng ban của nhóm có đoạn điểm cao nhất (QT2)."""
+    chunks = (retrieval_debug or {}).get("retrieved_chunks") or []
+    document_id = chunks[0].get("document_id") if chunks else None
+    try:
+        with session_factory() as session:
+            department, contact = get_group_contact(session, document_id)
+    except Exception as exc:
+        logger.warning("Không đọc được phòng ban phụ trách cho câu không đủ căn cứ: %s", type(exc).__name__)
+        return NO_CONTEXT_ANSWER
+    return no_context_answer(department, contact)
 
 
 def _finish_chat_stream(
@@ -1910,6 +2214,8 @@ def _finish_chat_stream(
         assistant_metadata=assistant_metadata,
         contexts=state.contexts,
         retrieval_debug=state.retrieval_debug,
+        # Client tự ngắt: câu dở dang chưa qua bước kiểm nên không gán trạng thái.
+        answer_status=ERROR if failure is not None else None,
     )
 
 
@@ -2030,11 +2336,33 @@ def list_conversation_history(
     )
 
 
-def _conversation_message(message: Message) -> ConversationMessage:
+def _enrich_message_sources(session: Session, messages: list[Message]) -> dict[str, dict]:
+    doc_ids = [
+        source.get("document_id")
+        for message in messages
+        for source in ((message.message_metadata or {}).get("sources", []) or [])
+        if isinstance(source, dict) and source.get("document_id")
+    ]
+    return get_document_citation_info(session, doc_ids)
+
+
+def _conversation_message(
+    message: Message,
+    rating: str | None = None,
+    doc_info: dict[str, dict] | None = None,
+) -> ConversationMessage:
     """Một tin đã lưu -> ``ConversationMessage``; metadata thiếu/sai kiểu dùng mặc định."""
     # Citation/reasoning/steps được lưu trong metadata lúc sinh câu trả lời; hội
     # thoại cũ (trước khi có các trường này) trả về rỗng.
     metadata = message.message_metadata or {}
+    raw_sources = metadata.get("sources", []) or []
+    if doc_info:
+        sources = [
+            {**source, **doc_info.get(source.get("document_id") or "", {})} if isinstance(source, dict) else source
+            for source in raw_sources
+        ]
+    else:
+        sources = raw_sources
     raw_error = metadata.get("error")
     error = None
     if isinstance(raw_error, dict) and isinstance(raw_error.get("type"), str):
@@ -2048,13 +2376,25 @@ def _conversation_message(message: Message) -> ConversationMessage:
         id=message.id,
         role=message.role,
         content=message.content,
-        sources=metadata.get("sources", []) or [],
+        sources=sources,
         reasoning=metadata.get("reasoning"),
         steps=metadata.get("steps", []) or [],
         interrupted=metadata.get("interrupted") is True,
         error=error,
+        answer_status=message.answer_status,
+        from_cache=bool(message.from_cache),
+        related_questions=_related_list(message.related_questions),
+        rating=rating,
         created_at=message.created_at,
     )
+
+
+def _related_list(raw: str | None) -> list[str]:
+    try:
+        value = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
@@ -2071,13 +2411,20 @@ def get_conversation_detail(
         raise HTTPException(status_code=404, detail="Không tìm thấy hội thoại.")
 
     messages = get_conversation_messages(session, conversation_id)
+    doc_info = _enrich_message_sources(session, messages)
+    # Đánh giá đã gửi (CN06) để mở lại hội thoại vẫn thấy trạng thái "đã đánh giá".
+    ratings = dict(
+        session.execute(
+            select(Feedback.message_id, Feedback.rating).where(Feedback.message_id.in_([m.id for m in messages]))
+        ).all()
+    ) if messages else {}
     return ConversationDetail(
         id=conversation.id,
         title=conversation.title,
         message_count=len(messages),
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
-        messages=[_conversation_message(message) for message in messages],
+        messages=[_conversation_message(message, ratings.get(message.id), doc_info) for message in messages],
     )
 
 
@@ -2174,6 +2521,7 @@ def admin_get_conversation(
         raise HTTPException(status_code=404, detail="Không tìm thấy hội thoại.")
 
     messages = get_conversation_messages(session, conversation_id)
+    doc_info = _enrich_message_sources(session, messages)
     return ConversationDetail(
         id=conversation.id,
         title=conversation.title,
@@ -2181,5 +2529,5 @@ def admin_get_conversation(
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
         owner=conversation.user_id,
-        messages=[_conversation_message(message) for message in messages],
+        messages=[_conversation_message(message, doc_info=doc_info) for message in messages],
     )
