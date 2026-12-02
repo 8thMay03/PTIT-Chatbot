@@ -43,7 +43,11 @@ export function ConfigPage({ tab = "experiment" }: { tab?: ConfigTab }) {
         })}
       </nav>
 
-      {tab === "models" ? <ModelsTab /> : <ExperimentTab />}
+      {/* Tab Thực nghiệm luôn mounted (chỉ ẩn) để cờ chưa lưu không mất khi sang tab Mô hình. */}
+      <div hidden={tab !== "experiment"}>
+        <ExperimentTab active={tab === "experiment"} />
+      </div>
+      {tab === "models" ? <ModelsTab /> : null}
     </motion.div>
   );
 }

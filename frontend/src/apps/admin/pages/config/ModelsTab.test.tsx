@@ -151,6 +151,53 @@ describe("ModelsTab", () => {
     );
   });
 
+  it("số chiều so với hồ sơ đang nạp, không so với cỡ kho vector (R-04)", async () => {
+    // Đang chạy hồ sơ 768 chiều trong kho 1024 chiều: backend đệm 0, không phải lệch.
+    const registry = makeRegistry({
+      active: { llm: "llm-qwen", embedding: "emb-gemini", reranker: null },
+      embedding_runtime: { ...makeRegistry().embedding_runtime!, provider: "gemini", model: "gemini-embedding-001", profile_id: "emb-gemini" },
+    });
+    registry.profiles.push({ id: "emb-big", kind: "embedding", name: "OpenAI Large", provider: "openai", model: "text-embedding-3-large", dimension: 3072, has_api_key: true });
+    await renderTab(registry);
+
+    expect(rowOf(container, "Gemini Embedding").textContent).not.toContain("Khác số chiều đang chạy");
+    expect(rowOf(container, "Qwen3 Embedding").textContent).toContain("Khác số chiều đang chạy");
+    expect(rowOf(container, "OpenAI Large").textContent).toContain("Vượt cỡ kho 1024 chiều");
+    expect(rowOf(container, "OpenAI Large").textContent).not.toContain("Khác số chiều đang chạy");
+    const runtimeCard = container.querySelector('[aria-labelledby="embedding-runtime-title"]')!;
+    expect(runtimeCard.textContent).toContain("Số chiều mô hình768 chiều");
+    expect(runtimeCard.textContent).toContain("Cỡ kho vector1024 chiều");
+
+    // Vượt cỡ kho: không hỏi "nhúng lại", để backend từ chối và hiện lỗi.
+    mockModels.activate.mockRejectedValue(new ApiError({ status: 422, detail: "'OpenAI Large' có 3072 chiều, nhiều hơn VECTOR_DIM=1024." }));
+    await act(async () => {
+      buttonByText(rowOf(container, "OpenAI Large"), "Dùng hồ sơ này")!.click();
+    });
+    await vi.waitFor(() => expect(mockModels.activate).toHaveBeenCalledWith("embedding", "emb-big"));
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+    await vi.waitFor(() => expect(mockNotify.error).toHaveBeenCalledWith("Không đổi được mô hình", expect.stringContaining("VECTOR_DIM=1024")));
+  });
+
+  it("embedder nạp từ .env: không bịa số chiều, kích hoạt không qua hộp thoại", async () => {
+    await renderTab(
+      makeRegistry({
+        active: { llm: "llm-qwen", embedding: null, reranker: null },
+        embedding_runtime: { ...makeRegistry().embedding_runtime!, provider: "sentence-transformers", model: "BAAI/bge-m3", profile_id: null },
+      })
+    );
+    mockModels.activate.mockResolvedValue(makeRegistry());
+
+    expect(container.textContent).not.toContain("Khác số chiều đang chạy");
+    const runtimeCard = container.querySelector('[aria-labelledby="embedding-runtime-title"]')!;
+    expect(runtimeCard.textContent).toContain("Không rõ");
+    expect(runtimeCard.textContent).toContain("Nạp từ .env");
+    await act(async () => {
+      buttonByText(rowOf(container, "Gemini Embedding"), "Dùng hồ sơ này")!.click();
+    });
+    await vi.waitFor(() => expect(mockModels.activate).toHaveBeenCalledWith("embedding", "emb-gemini"));
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
   it("kích hoạt LLM gọi activate ngay, không có dòng mặc định .env", async () => {
     await renderTab(makeRegistry());
     mockModels.activate.mockResolvedValue(makeRegistry({ active: { llm: "llm-gpt", embedding: "emb-qwen", reranker: null } }));
@@ -195,7 +242,8 @@ describe("ModelsTab", () => {
     });
     const editor = await dialog();
     expect(inputByLabel(editor, "API key").placeholder).toBe("•••• đã lưu trên máy chủ");
-    expect(editor.textContent).toContain("kích hoạt hồ sơ này cần nhúng lại toàn kho");
+    expect(editor.textContent).toContain("Mô hình đang chạy tạo 1024 chiều: kích hoạt hồ sơ này cần nhúng lại toàn kho.");
+    expect(editor.textContent).toContain("Ô khoá trống nên dùng khoá đã lưu.");
 
     await act(async () => {
       buttonByText(editor, "Kiểm tra kết nối")!.click();
@@ -221,6 +269,29 @@ describe("ModelsTab", () => {
         dimension: 768,
       })
     );
+  });
+
+  it("gợi ý khoá đã lưu chỉ hiện khi thật sự gửi profile_id; nhà cung cấp cục bộ không có nút kiểm tra", async () => {
+    await renderTab(makeRegistry());
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Sửa Gemini Embedding"]')!.click();
+    });
+    const editor = await dialog();
+    expect(editor.textContent).toContain("Ô khoá trống nên dùng khoá đã lưu.");
+    const clearKey = [...editor.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')][0];
+    await act(async () => {
+      clearKey.click();
+    });
+    expect(editor.textContent).not.toContain("Ô khoá trống nên dùng khoá đã lưu.");
+
+    const providerSelect = editor.querySelector("select")!;
+    await act(async () => {
+      providerSelect.value = "sentence-transformers";
+      providerSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(buttonByText(editor, "Kiểm tra kết nối")).toBeUndefined();
+    expect(editor.textContent).toContain("không kiểm tra kết nối qua API được");
   });
 
   it("lỗi lưu (422) hiện trong hộp thoại và giữ dữ liệu đã nhập", async () => {
@@ -311,5 +382,30 @@ describe("ConfigPage — tab", () => {
       modelsLink.click();
     });
     expect(window.location.pathname).toBe("/admin/config/models");
+  });
+
+  it("sang tab Mô hình rồi quay lại vẫn giữ cờ chưa lưu (R-05)", async () => {
+    await act(async () => {
+      root.render(<ConfigPage tab="experiment" />);
+    });
+    const flag = await vi.waitFor(() => container.querySelector<HTMLButtonElement>('[aria-label="Xử lý câu không dấu, viết tắt"]')!);
+    await vi.waitFor(() => expect(flag.getAttribute("aria-checked")).toBe("true"));
+    await act(async () => {
+      flag.click();
+    });
+    expect(container.textContent).toContain("1 thay đổi chưa lưu");
+
+    await act(async () => {
+      root.render(<ConfigPage tab="models" />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Embedding đang chạy"));
+    expect(container.querySelector('[aria-label="Thay đổi chưa lưu"]')?.closest("[hidden]")).not.toBeNull();
+
+    await act(async () => {
+      root.render(<ConfigPage tab="experiment" />);
+    });
+    expect(container.textContent).toContain("1 thay đổi chưa lưu");
+    expect(mockExperiment.get).toHaveBeenCalledTimes(1);
+    expect(mockModels.registry).toHaveBeenCalledTimes(3);
   });
 });

@@ -92,12 +92,13 @@ export function DeleteProfileDialog({
 
 export function DimensionWarningDialog({
   profile,
-  runtimeDim,
+  runningDim,
   onOpenChange,
   onConfirm,
 }: {
   profile: ModelProfile;
-  runtimeDim: number;
+  /** Số chiều mô hình đang nạp (hồ sơ `embedding_runtime.profile_id`), không phải cỡ cột kho. */
+  runningDim: number;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => Promise<void>;
 }) {
@@ -113,7 +114,7 @@ export function DimensionWarningDialog({
             <DialogTitle>Dùng “{profile.name}”?</DialogTitle>
           </div>
           <DialogDescription>
-            Hồ sơ này tạo vector {profile.dimension} chiều, khác {runtimeDim} chiều của mô hình đang chạy.
+            Hồ sơ này tạo vector {profile.dimension} chiều, khác {runningDim} chiều của mô hình đang chạy.
           </DialogDescription>
         </DialogHeader>
         <Consequences

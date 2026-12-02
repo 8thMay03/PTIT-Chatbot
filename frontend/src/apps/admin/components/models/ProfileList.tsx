@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { ModelKind, ModelProfile, ModelRegistry } from "@/api/types";
-import { KIND_LABELS, keyStatus, providerLabel } from "@/apps/admin/lib/modelCatalog";
+import { KIND_LABELS, embeddingDimIssue, keyStatus, providerLabel } from "@/apps/admin/lib/modelCatalog";
 import { ProviderLogo } from "@/apps/admin/components/models/ProviderLogo";
 
 type Tone = "neutral" | "success" | "warning";
@@ -93,8 +93,7 @@ export function KindCard({
             const isActive = profile.id === activeId;
             const isRunning = runtime ? runtime.profile_id === profile.id : false;
             const pendingRestart = isActive && Boolean(runtime?.restart_required) && !isRunning;
-            const dimMismatch =
-              kind === "embedding" && runtime && profile.dimension != null && profile.dimension !== runtime.vector_dim;
+            const dimIssue = kind === "embedding" ? embeddingDimIssue(registry, profile.dimension) : null;
             const key = keyStatus(profile);
             return (
               <Row
@@ -137,9 +136,9 @@ export function KindCard({
                       </Tag>
                     ) : null}
                     {isRunning && !isActive ? <Tag icon={<Cpu className="size-3" aria-hidden="true" />}>Đang chạy</Tag> : null}
-                    {dimMismatch ? (
+                    {dimIssue ? (
                       <Tag tone="warning" icon={<AlertTriangle className="size-3" aria-hidden="true" />}>
-                        Khác số chiều đang chạy
+                        {dimIssue.type === "over_store" ? `Vượt cỡ kho ${dimIssue.storeDim} chiều` : "Khác số chiều đang chạy"}
                       </Tag>
                     ) : null}
                     <Tag tone={key.tone} icon={key.label === "Có khoá" ? <KeyRound className="size-3" aria-hidden="true" /> : undefined}>

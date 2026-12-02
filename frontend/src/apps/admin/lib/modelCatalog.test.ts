@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ModelProfile } from "@/api/types";
+import type { ModelProfile, ModelRegistry } from "@/api/types";
 import {
   PROVIDERS,
   buildProfilePayload,
   buildTestPayload,
+  canTestConnection,
+  embeddingDimIssue,
   initialForm,
   keyStatus,
   providerFields,
@@ -92,5 +94,39 @@ describe("modelCatalog", () => {
     expect(keyStatus({ ...geminiEmbedding, provider: "sentence-transformers", has_api_key: false }).label).toBe("Chạy cục bộ");
     expect(keyStatus({ id: "l", kind: "llm", name: "GPT", provider: "openai", model: "gpt-4o-mini", has_api_key: false }).label).toBe("Dùng khoá .env");
     expect(keyStatus({ id: "o", kind: "llm", name: "Ollama", provider: "openai_compatible", model: "qwen3:8b" }).label).toBe("Không dùng khoá");
+  });
+});
+
+describe("số chiều embedding", () => {
+  const registry = (profileId: string | null): ModelRegistry => ({
+    profiles: [geminiEmbedding],
+    active: { llm: null, embedding: profileId, reranker: null },
+    embedding_runtime: {
+      provider: "gemini",
+      model: "gemini-embedding-001",
+      profile_id: profileId,
+      vector_dim: 1024,
+      restart_required: false,
+      status: "ready",
+      load_error: null,
+    },
+    secret_encryption_enabled: true,
+  });
+
+  it("so với hồ sơ đang nạp; vector_dim chỉ là trần của kho", () => {
+    expect(embeddingDimIssue(registry("emb-gemini"), 768)).toBeNull();
+    expect(embeddingDimIssue(registry("emb-gemini"), 1024)).toEqual({ type: "differs", runningDim: 768 });
+    expect(embeddingDimIssue(registry("emb-gemini"), 3072)).toEqual({ type: "over_store", storeDim: 1024 });
+  });
+
+  it("nạp từ .env thì không biết số chiều đang chạy, chỉ còn kiểm tra trần kho", () => {
+    expect(embeddingDimIssue(registry(null), 512)).toBeNull();
+    expect(embeddingDimIssue(registry(null), 1536)).toEqual({ type: "over_store", storeDim: 1024 });
+  });
+
+  it("nhà cung cấp chạy cục bộ không kiểm tra kết nối qua API", () => {
+    expect(canTestConnection("embedding", "sentence-transformers")).toBe(false);
+    expect(canTestConnection("reranker", "cross-encoder")).toBe(false);
+    expect(canTestConnection("reranker", "tei")).toBe(true);
   });
 });

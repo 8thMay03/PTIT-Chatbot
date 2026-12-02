@@ -10,8 +10,11 @@ import { ModelsCard } from "@/apps/admin/components/ModelsCard";
 import { UnsavedChangesBar } from "@/apps/admin/components/UnsavedChangesBar";
 import { CONFIG_ROWS } from "@/apps/admin/lib/configRows";
 
-/** Tab "Thực nghiệm": cờ Bảng 2.25 (mục 2.7.1). Mô hình chỉ hiển thị; đổi ở tab Mô hình. */
-export function ExperimentTab() {
+/**
+ * Tab "Thực nghiệm": cờ Bảng 2.25 (mục 2.7.1). Mô hình chỉ hiển thị; đổi ở tab Mô hình.
+ * Vẫn mounted khi ẩn; mỗi lần hiện lại thì tải lại registry vì tab Mô hình có thể đã đổi hồ sơ.
+ */
+export function ExperimentTab({ active = true }: { active?: boolean }) {
   const [config, setConfig] = useState<ExperimentConfig | null>(null);
   const [baselineConfig, setBaselineConfig] = useState<ExperimentConfig | null>(null);
   const [registry, setRegistry] = useState<ModelRegistry | null>(null);
@@ -27,12 +30,18 @@ export function ExperimentTab() {
         setBaselineConfig(data.experiment);
       })
       .catch((err) => !controller.signal.aborted && setError(errorMessage(err)));
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
     modelsApi
       .registry(controller.signal)
       .then(setRegistry)
       .catch(() => undefined);
     return () => controller.abort();
-  }, []);
+  }, [active]);
 
   const dirtyCount =
     config && baselineConfig ? CONFIG_ROWS.filter((row) => config[row.key] !== baselineConfig[row.key]).length : 0;

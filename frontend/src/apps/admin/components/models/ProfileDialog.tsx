@@ -24,10 +24,13 @@ import {
   PROVIDERS,
   buildProfilePayload,
   buildTestPayload,
+  canTestConnection,
+  embeddingDimIssue,
   initialForm,
   providerFields,
   providerSpec,
   switchProvider,
+  type EmbeddingDimIssue,
   type ProfileField,
   type ProfileForm,
 } from "@/apps/admin/lib/modelCatalog";
@@ -81,9 +84,11 @@ export function ProfileDialog({
   const newKey = form.apiKey.trim();
   // Backend từ chối lưu khoá khi chưa đặt CONFIG_ENCRYPTION_KEY (422).
   const keyBlocked = Boolean(newKey) && !registry.secret_encryption_enabled;
-  const runtimeDim = registry.embedding_runtime?.vector_dim;
-  const dimension = Number(form.dimension);
-  const dimMismatch = kind === "embedding" && Boolean(runtimeDim) && form.dimension.trim() !== "" && dimension !== runtimeDim;
+  const storeDim = registry.embedding_runtime?.vector_dim;
+  const dimIssue = kind === "embedding" && form.dimension.trim() !== "" ? embeddingDimIssue(registry, Number(form.dimension)) : null;
+  const testable = canTestConnection(kind, form.provider);
+  // Kiểm tra/lấy danh sách chỉ dùng khoá đã lưu khi thực sự gửi `profile_id` (xem buildTestPayload).
+  const usesStoredKey = Boolean(keyProfileId) && !newKey && !form.clearKey;
 
   const update = (patch: Partial<ProfileForm>) => {
     setForm((prev) => ({ ...prev, ...patch }));
@@ -223,11 +228,7 @@ export function ProfileDialog({
             const canList = isModel && spec?.listModels !== undefined;
             const hint =
               field === "dimension"
-                ? runtimeDim
-                  ? `Phải đúng số chiều mô hình trả về. Backend đang chạy ${runtimeDim} chiều${
-                      dimMismatch ? ": kích hoạt hồ sơ này cần nhúng lại toàn kho." : "."
-                    }`
-                  : "Phải đúng số chiều mô hình trả về."
+                ? dimensionHint(dimIssue, storeDim)
                 : isModel && canList
                   ? "Chọn từ danh sách nhà cung cấp trả về, hoặc gõ tên mô hình."
                   : "";
@@ -263,7 +264,7 @@ export function ProfileDialog({
                   ) : null}
                 </div>
                 {hint ? (
-                  <p id={hintId} className={cn("text-xs", dimMismatch && field === "dimension" ? "text-amber-800" : "text-muted-foreground")}>
+                  <p id={hintId} className={cn("text-xs", dimIssue && field === "dimension" ? "text-amber-800" : "text-muted-foreground")}>
                     {hint}
                   </p>
                 ) : null}
@@ -322,13 +323,17 @@ export function ProfileDialog({
                   Kiểm tra kết nối
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Gửi một yêu cầu thử với giá trị đang nhập, không lưu gì.{editing ? " Ô khoá trống thì dùng khoá đã lưu." : ""}
+                  {testable
+                    ? `Gửi một yêu cầu thử với giá trị đang nhập, không lưu gì.${usesStoredKey ? " Ô khoá trống nên dùng khoá đã lưu." : ""}`
+                    : "Mô hình chạy ngay trong backend nên không kiểm tra kết nối qua API được."}
                 </p>
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={runTest} disabled={testing}>
-                {testing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plug aria-hidden="true" />}
-                Kiểm tra kết nối
-              </Button>
+              {testable ? (
+                <Button type="button" variant="outline" size="sm" onClick={runTest} disabled={testing}>
+                  {testing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plug aria-hidden="true" />}
+                  Kiểm tra kết nối
+                </Button>
+              ) : null}
             </div>
             {testResult ? <TestResult result={testResult} /> : null}
           </section>
@@ -356,6 +361,15 @@ function RequiredMark() {
       *
     </span>
   );
+}
+
+function dimensionHint(issue: EmbeddingDimIssue, storeDim: number | undefined): string {
+  if (issue?.type === "over_store")
+    return `Kho vector chỉ có ${issue.storeDim} chiều (VECTOR_DIM): backend sẽ từ chối kích hoạt hồ sơ này. Chọn số chiều nhỏ hơn nếu mô hình hỗ trợ.`;
+  if (issue?.type === "differs")
+    return `Mô hình đang chạy tạo ${issue.runningDim} chiều: kích hoạt hồ sơ này cần nhúng lại toàn kho.`;
+  if (storeDim) return `Phải đúng số chiều mô hình trả về, tối đa ${storeDim} (cỡ kho vector); nhỏ hơn thì được đệm 0.`;
+  return "Phải đúng số chiều mô hình trả về.";
 }
 
 function keyHint(kind: ModelKind, provider: string, mode: "optional" | "required"): string {

@@ -1,7 +1,7 @@
 import { AlertCircle, Check, Cpu } from "lucide-react";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { EmbeddingRuntime, ModelRegistry } from "@/api/types";
-import { providerLabel } from "@/apps/admin/lib/modelCatalog";
+import { providerLabel, runningEmbeddingDim } from "@/apps/admin/lib/modelCatalog";
 import { Tag } from "@/apps/admin/components/models/ProfileList";
 import { ProviderLogo } from "@/apps/admin/components/models/ProviderLogo";
 
@@ -17,10 +17,17 @@ export function EmbeddingRuntimeCard({ runtime, registry }: { runtime: Embedding
   const source = runtime.profile_id
     ? `Hồ sơ “${registry.profiles.find((item) => item.id === runtime.profile_id)?.name ?? runtime.profile_id}”`
     : "Tệp .env";
-  const items: Array<{ label: string; value: string; mono?: boolean; logo?: boolean }> = [
+  // Nạp từ .env thì registry không có số chiều mô hình; không suy ra từ cỡ cột kho.
+  const runningDim = runningEmbeddingDim(registry);
+  const items: Array<{ label: string; value: string; mono?: boolean; logo?: boolean; hint?: string }> = [
     { label: "Nhà cung cấp", value: providerLabel("embedding", runtime.provider), logo: true },
     { label: "Mô hình", value: runtime.model, mono: true },
-    { label: "Số chiều vector", value: String(runtime.vector_dim) },
+    {
+      label: "Số chiều mô hình",
+      value: runningDim != null ? `${runningDim} chiều` : "Không rõ",
+      hint: runtime.profile_id ? undefined : "Nạp từ .env nên không có số chiều",
+    },
+    { label: "Cỡ kho vector", value: `${runtime.vector_dim} chiều`, hint: "VECTOR_DIM; vector ngắn hơn được đệm 0" },
     { label: "Nguồn", value: source },
   ];
   return (
@@ -53,6 +60,7 @@ export function EmbeddingRuntimeCard({ runtime, registry }: { runtime: Embedding
                 {item.logo ? <ProviderLogo provider={runtime.provider} size={22} className="mt-px" /> : null}
                 <span>{item.value || "—"}</span>
               </dd>
+              {item.hint ? <dd className="text-xs text-muted-foreground">{item.hint}</dd> : null}
             </div>
           ))}
         </dl>

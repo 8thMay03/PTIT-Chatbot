@@ -11,11 +11,12 @@ import { EmbeddingRuntimeCard } from "@/apps/admin/components/models/EmbeddingRu
 import { DeleteProfileDialog, DimensionWarningDialog } from "@/apps/admin/components/models/ProfileConfirmDialogs";
 import { ProfileDialog } from "@/apps/admin/components/models/ProfileDialog";
 import { KindCard } from "@/apps/admin/components/models/ProfileList";
-import { KIND_LABELS } from "@/apps/admin/lib/modelCatalog";
+import { KIND_LABELS, embeddingDimIssue, runningEmbeddingDim } from "@/apps/admin/lib/modelCatalog";
 
 const KINDS: ModelKind[] = ["llm", "embedding", "reranker"];
 
 type EditorState = { kind: ModelKind; profile: ModelProfile | null; key: number };
+type DimWarning = { profile: ModelProfile; runningDim: number };
 
 /** Tab "Mô hình": quản lý hồ sơ model_profiles và chọn hồ sơ đang dùng (nơi kích hoạt duy nhất). */
 export function ModelsTab() {
@@ -23,7 +24,7 @@ export function ModelsTab() {
   const [loadError, setLoadError] = useState("");
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [deleting, setDeleting] = useState<ModelProfile | null>(null);
-  const [dimWarning, setDimWarning] = useState<ModelProfile | null>(null);
+  const [dimWarning, setDimWarning] = useState<DimWarning | null>(null);
   const [activating, setActivating] = useState<string | null>(null);
 
   const load = useCallback((signal?: AbortSignal) => {
@@ -64,6 +65,7 @@ export function ModelsTab() {
   }
 
   const runtime = registry.embedding_runtime;
+  const runningDim = runningEmbeddingDim(registry);
 
   const activate = async (kind: ModelKind, profile: ModelProfile) => {
     setActivating(`${kind}:${profile.id}`);
@@ -83,8 +85,10 @@ export function ModelsTab() {
   };
 
   const requestActivate = (kind: ModelKind, profile: ModelProfile) => {
-    if (kind === "embedding" && profile.dimension != null && runtime && profile.dimension !== runtime.vector_dim) {
-      setDimWarning(profile);
+    // Vượt cỡ kho thì để backend từ chối và báo lỗi; chỉ hỏi lại khi phải nhúng lại toàn kho.
+    const issue = kind === "embedding" ? embeddingDimIssue(registry, profile.dimension) : null;
+    if (issue?.type === "differs") {
+      setDimWarning({ profile, runningDim: issue.runningDim });
       return;
     }
     void activate(kind, profile);
@@ -104,8 +108,8 @@ export function ModelsTab() {
         <div role="status" className="flex items-start gap-2.5 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" />
           <span>
-            <strong className="font-semibold">Cần khởi động lại backend.</strong> Hồ sơ embedding đã chọn khác mô hình đang chạy ({runtime.model},{" "}
-            {runtime.vector_dim} chiều). Khởi động lại backend để áp dụng, rồi nhúng lại toàn kho.
+            <strong className="font-semibold">Cần khởi động lại backend.</strong> Hồ sơ embedding đã chọn khác mô hình đang chạy ({runtime.model}
+            {runningDim != null ? `, ${runningDim} chiều` : ""}). Khởi động lại backend để áp dụng, rồi nhúng lại toàn kho.
           </span>
         </div>
       ) : null}
@@ -144,13 +148,13 @@ export function ModelsTab() {
         <DeleteProfileDialog profile={deleting} onOpenChange={(open) => !open && setDeleting(null)} onConfirm={confirmDelete} />
       ) : null}
 
-      {dimWarning && runtime ? (
+      {dimWarning ? (
         <DimensionWarningDialog
-          profile={dimWarning}
-          runtimeDim={runtime.vector_dim}
+          profile={dimWarning.profile}
+          runningDim={dimWarning.runningDim}
           onOpenChange={(open) => !open && setDimWarning(null)}
           onConfirm={async () => {
-            const profile = dimWarning;
+            const { profile } = dimWarning;
             setDimWarning(null);
             await activate("embedding", profile);
           }}

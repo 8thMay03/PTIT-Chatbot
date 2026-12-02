@@ -193,6 +193,36 @@ export function buildTestPayload(kind: ModelKind, form: ProfileForm, profileId: 
   return payload;
 }
 
+/** Mô hình chạy trong backend (key "none") không kiểm tra kết nối qua API được: backend trả 422. */
+export function canTestConnection(kind: ModelKind, provider: string): boolean {
+  return providerSpec(kind, provider)?.key !== "none";
+}
+
+/**
+ * Số chiều mô hình embedding đang nạp, lấy từ hồ sơ `embedding_runtime.profile_id`.
+ * Nạp từ `.env` thì registry không có số này. `vector_dim` là cỡ cột kho, không phải số chiều mô hình.
+ */
+export function runningEmbeddingDim(registry: ModelRegistry): number | null {
+  const id = registry.embedding_runtime?.profile_id;
+  if (!id) return null;
+  return registry.profiles.find((item) => item.id === id)?.dimension ?? null;
+}
+
+export type EmbeddingDimIssue = { type: "over_store"; storeDim: number } | { type: "differs"; runningDim: number } | null;
+
+/**
+ * over_store: lớn hơn cỡ cột kho, backend từ chối kích hoạt (nhỏ hơn thì được đệm 0).
+ * differs: khác số chiều mô hình đang nạp, kích hoạt xong phải nhúng lại toàn kho.
+ */
+export function embeddingDimIssue(registry: ModelRegistry, dimension: number | null | undefined): EmbeddingDimIssue {
+  const runtime = registry.embedding_runtime;
+  if (!runtime || dimension == null || !Number.isFinite(dimension)) return null;
+  if (dimension > runtime.vector_dim) return { type: "over_store", storeDim: runtime.vector_dim };
+  const runningDim = runningEmbeddingDim(registry);
+  if (runningDim != null && dimension !== runningDim) return { type: "differs", runningDim };
+  return null;
+}
+
 /** Tên hồ sơ đang dùng cho một loại, hoặc mặc định `.env`. */
 export function activeLabel(registry: ModelRegistry, kind: ModelKind): string {
   const activeId = registry.active[kind];
