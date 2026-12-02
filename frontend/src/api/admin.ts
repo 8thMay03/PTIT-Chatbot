@@ -2,6 +2,8 @@
 import { api } from "@/api/http";
 import type {
   AdminSession,
+  ConnectionTestPayload,
+  ConnectionTestResult,
   DocumentChunks,
   DocumentItem,
   DocumentMarkdown,
@@ -10,9 +12,12 @@ import type {
   ExperimentConfig,
   FeedbackListItem,
   KnowledgeGroup,
+  ModelKind,
+  ModelProfilePayload,
   ModelRegistry,
   ParseJob,
   ParserOption,
+  ProviderModelList,
   Rating,
 } from "./types";
 
@@ -68,8 +73,27 @@ export const experiment = {
   save: (payload: Partial<ExperimentConfig>) => api<{ experiment: ExperimentConfig }>("config", { method: "PUT", body: { experiment: payload } }),
 };
 
+// Kiểm tra kết nối gọi thật tới nhà cung cấp, có thể lâu hơn API thường.
+const MODEL_TEST_TIMEOUT_MS = 60_000;
+
 export const models = {
   registry: (signal?: AbortSignal) => api<ModelRegistry>("model-profiles", { signal }),
-  activate: (kind: "llm" | "embedding" | "reranker", profileId: string | null) =>
+  activate: (kind: ModelKind, profileId: string | null) =>
     api<ModelRegistry>("model-profiles/activate", { method: "POST", body: { kind, profile_id: profileId } }),
+  create: (kind: ModelKind, payload: ModelProfilePayload) =>
+    api<ModelRegistry>("model-profiles", { method: "POST", body: { kind, ...payload } }),
+  update: (profileId: string, payload: ModelProfilePayload) =>
+    api<ModelRegistry>(`model-profiles/${id(profileId)}`, { method: "PUT", body: payload }),
+  remove: (profileId: string) => api<ModelRegistry>(`model-profiles/${id(profileId)}`, { method: "DELETE" }),
+  listProviderModels: (
+    payload: { kind: ModelKind; provider: string; base_url?: string | null; api_key?: string; profile_id?: string },
+    signal?: AbortSignal
+  ) => api<ProviderModelList>("model-profiles/list-models", { method: "POST", body: payload, signal, timeout: MODEL_TEST_TIMEOUT_MS }),
+  test: (kind: ModelKind, payload: ConnectionTestPayload, signal?: AbortSignal) =>
+    api<ConnectionTestResult>(`model-profiles/test-${kind}`, {
+      method: "POST",
+      body: payload,
+      signal,
+      timeout: MODEL_TEST_TIMEOUT_MS,
+    }),
 };

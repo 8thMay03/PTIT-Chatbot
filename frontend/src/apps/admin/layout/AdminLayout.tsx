@@ -9,7 +9,7 @@ import { navigate, paths, type Route } from "@/apps/admin/lib/nav";
 const NAV = [
   { page: "documents", path: paths.documents, label: "Tài liệu tri thức", icon: FileText },
   { page: "feedback", path: paths.feedback, label: "Phản hồi", icon: MessageSquareWarning },
-  { page: "config", path: paths.config, label: "Cấu hình thực nghiệm", icon: SlidersHorizontal },
+  { page: "config", path: paths.config, label: "Cấu hình", icon: SlidersHorizontal },
 ] as const;
 
 function activeSection(route: Route): string {

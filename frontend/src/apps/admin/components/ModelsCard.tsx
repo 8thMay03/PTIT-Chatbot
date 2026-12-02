@@ -1,54 +1,41 @@
-import type { Dispatch, SetStateAction } from "react";
+import { ArrowRight } from "lucide-react";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ModelRegistry } from "@/api/types";
-import { DEFAULT_MODEL, MODEL_KINDS } from "@/apps/admin/lib/configRows";
+import { MODEL_KINDS } from "@/apps/admin/lib/configRows";
+import { activeLabel } from "@/apps/admin/lib/modelCatalog";
+import { navigate, paths } from "@/apps/admin/lib/nav";
 
-interface Props {
-  registry: ModelRegistry | null;
-  active: Record<string, string>;
-  onChange: Dispatch<SetStateAction<Record<string, string>>>;
-}
-
-/** Thẻ "Mô hình": chọn cấu hình LLM / nhúng / xếp hạng lại đang kích hoạt (A8). */
-export function ModelsCard({ registry, active, onChange }: Props) {
+/** Thẻ "Mô hình" ở tab Thực nghiệm: chỉ hiển thị mô hình đang dùng; đổi ở tab Mô hình. */
+export function ModelsCard({ registry }: { registry: ModelRegistry | null }) {
+  const modelsPath = paths.configTab("models");
   return (
     <Card className="py-5">
       <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-medium">Mô hình</CardTitle>
-        <CardDescription className="text-xs">Chọn cấu hình mô hình đang kích hoạt</CardDescription>
+        <CardTitle className="text-sm font-medium">Mô hình đang dùng</CardTitle>
+        <CardDescription className="text-xs">Áp dụng cho mọi lần đo trên máy chủ này</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {MODEL_KINDS.map(({ kind, label }) => {
-          const currentVal = active[kind] ? active[kind] : DEFAULT_MODEL;
-          return (
-            <div key={kind} className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">{label}</Label>
-              <Select
-                value={currentVal}
-                onValueChange={(val) => onChange((prev) => ({ ...prev, [kind]: val === DEFAULT_MODEL ? "" : val }))}
-              >
-                <SelectTrigger aria-label={label} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={DEFAULT_MODEL}>{kind === "reranker" ? "Heuristic" : "Theo cấu hình .env"}</SelectItem>
-                  {(registry?.profiles ?? [])
-                    .filter((profile) => profile.kind === kind)
-                    .map((profile) => (
-                      <SelectItem key={profile.id} value={profile.id}>
-                        {profile.name}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
+      <CardContent>
+        <dl className="space-y-3">
+          {MODEL_KINDS.map(({ kind, label }) => (
+            <div key={kind} className="space-y-0.5">
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="truncate text-sm font-medium">{registry ? activeLabel(registry, kind) : "—"}</dd>
             </div>
-          );
-        })}
+          ))}
+        </dl>
       </CardContent>
-      <CardFooter className="border-t pt-4 text-xs text-muted-foreground">
-        Khóa API được mã hóa khi lưu trong CSDL.
+      <CardFooter className="border-t pt-4">
+        <a
+          href={modelsPath}
+          onClick={(event) => {
+            event.preventDefault();
+            navigate(modelsPath);
+          }}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--primary)] hover:underline"
+        >
+          Đổi mô hình ở tab Mô hình
+          <ArrowRight className="size-3.5" aria-hidden="true" />
+        </a>
       </CardFooter>
     </Card>
   );

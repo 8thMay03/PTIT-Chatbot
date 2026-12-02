@@ -44,7 +44,7 @@ export function AdminRoot() {
         {route.page === "document" ? <DocumentPage key={route.id} id={route.id} /> : null}
         {route.page === "review" ? <ReviewPage key={route.id} id={route.id} replaces={route.replaces} /> : null}
         {route.page === "feedback" ? <FeedbackPage /> : null}
-        {route.page === "config" ? <ConfigPage /> : null}
+        {route.page === "config" ? <ConfigPage tab={route.tab} /> : null}
       </AdminLayout>
     );
   })();
