@@ -15,6 +15,7 @@ from typing import Any
 
 from app.core.config import settings
 from app.generation.rag_chain import RagChain, rag_chain
+from scripts.eval_dataset import UNKNOWN, parse_payload
 
 
 DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "data.json"
