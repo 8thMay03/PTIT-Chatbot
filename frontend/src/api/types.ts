@@ -266,16 +266,83 @@ export interface ExperimentConfig {
   chunk_strategy: "fixed" | "legal";
 }
 
-interface ModelProfile {
+export type ModelKind = "llm" | "embedding" | "reranker";
+
+/** Hồ sơ mô hình (model_profiles). Backend không bao giờ trả khoá, chỉ `has_api_key`. */
+export interface ModelProfile {
   id: string;
-  kind: "llm" | "embedding" | "reranker";
+  kind: ModelKind;
   name: string;
   provider: string;
   model: string | null;
+  base_url?: string | null;
+  endpoint?: string | null;
+  deployment_name?: string | null;
+  api_version?: string | null;
+  dimension?: number | null;
+  has_api_key?: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface EmbeddingRuntime {
+  provider: string;
+  model: string;
+  /** Hồ sơ embedder đang chạy được tạo từ đó; null = `.env`. */
+  profile_id: string | null;
+  vector_dim: number;
+  /** Lựa chọn hiện tại khác embedder đang chạy: cần khởi động lại backend. */
+  restart_required: boolean;
+  status: "ready" | "not_configured" | "error";
+  load_error: string | null;
 }
 
 export interface ModelRegistry {
   profiles: ModelProfile[];
-  active: { llm: string | null; embedding: string | null; reranker: string | null };
+  active: Record<ModelKind, string | null>;
+  embedding_runtime?: EmbeddingRuntime;
+  env_defaults?: Record<ModelKind, { provider: string; model: string | null }>;
   secret_encryption_enabled: boolean;
+}
+
+/** Thân POST/PUT /model-profiles. Trường không thuộc nhà cung cấp đang chọn thì không gửi. */
+export interface ModelProfilePayload {
+  name: string;
+  provider: string;
+  model?: string | null;
+  base_url?: string | null;
+  endpoint?: string | null;
+  deployment_name?: string | null;
+  api_version?: string | null;
+  dimension?: number | null;
+  /** Không gửi = giữ khoá cũ khi sửa. */
+  api_key?: string;
+  /** Chỉ khi sửa. */
+  clear_api_key?: boolean;
+}
+
+/** Thân các POST /model-profiles/test-*; `profile_id` để backend dùng khoá đã lưu. */
+export interface ConnectionTestPayload {
+  provider: string;
+  model?: string | null;
+  base_url?: string | null;
+  endpoint?: string | null;
+  deployment_name?: string | null;
+  api_version?: string | null;
+  dimension?: number | null;
+  api_key?: string;
+  profile_id?: string;
+}
+
+export interface ConnectionTestResult {
+  success: boolean;
+  message: string;
+  latency_ms?: number | null;
+  sample_output?: string | null;
+}
+
+export interface ProviderModelList {
+  success: boolean;
+  message?: string | null;
+  models: string[];
 }

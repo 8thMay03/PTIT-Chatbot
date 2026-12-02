@@ -7,9 +7,17 @@ export type Route =
   | { page: "document"; id: string }
   | { page: "review"; id: string; replaces: string | null }
   | { page: "feedback" }
-  | { page: "config" };
+  | { page: "config"; tab: ConfigTab };
 
-function parseRoute(pathname: string, search = ""): Route {
+/** Tab của màn Cấu hình; mỗi tab một đường dẫn `/admin/config/<tab>` (trừ tab mặc định). */
+export const CONFIG_TABS = [
+  { tab: "experiment", segment: "", label: "Thực nghiệm" },
+  { tab: "models", segment: "models", label: "Mô hình" },
+] as const;
+
+export type ConfigTab = (typeof CONFIG_TABS)[number]["tab"];
+
+export function parseRoute(pathname: string, search = ""): Route {
   const parts = pathname.replace(/^\/admin\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "documents" && parts[1] === "new") return { page: "upload" };
   if (parts[0] === "documents" && parts[1] && parts[2] === "review") {
@@ -17,7 +25,10 @@ function parseRoute(pathname: string, search = ""): Route {
   }
   if (parts[0] === "documents" && parts[1]) return { page: "document", id: parts[1] };
   if (parts[0] === "feedback") return { page: "feedback" };
-  if (parts[0] === "config") return { page: "config" };
+  if (parts[0] === "config") {
+    const match = CONFIG_TABS.find(({ segment }) => segment === (parts[1] ?? ""));
+    return { page: "config", tab: match?.tab ?? "experiment" };
+  }
   return { page: "documents" };
 }
 
@@ -44,4 +55,8 @@ export const paths = {
     `/admin/documents/${encodeURIComponent(id)}/review${replaces ? `?replaces=${encodeURIComponent(replaces)}` : ""}`,
   feedback: "/admin/feedback",
   config: "/admin/config",
+  configTab: (tab: ConfigTab) => {
+    const segment = CONFIG_TABS.find((item) => item.tab === tab)?.segment;
+    return segment ? `/admin/config/${segment}` : "/admin/config";
+  },
 };

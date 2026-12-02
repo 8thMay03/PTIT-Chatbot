@@ -1,9 +1,6 @@
 type FlagKey = "normalization_enabled" | "follow_up_rewrite_enabled" | "reranker_enabled" | "cache_enabled";
 type ChoiceKey = "retrieval_mode" | "chunk_strategy";
 
-/** Giá trị Select của mục "dùng cấu hình mặc định" (Radix Select không nhận chuỗi rỗng). */
-export const DEFAULT_MODEL = "__default__";
-
 export type ConfigRow =
   | { kind: "flag"; key: FlagKey; label: string; name: string; component: string; note?: string }
   | {
