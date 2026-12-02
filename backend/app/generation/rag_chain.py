@@ -1,5 +1,6 @@
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from app.core.config import settings
 from app.generation.confidence import assess_context, thresholds_from_settings
@@ -12,6 +13,7 @@ from app.guardrails import (
 from app.generation.llm import answer_with_llm
 from app.generation.citations import public_citations
 from app.generation.multi_query import VietnameseMultiQueryGenerator
+from app.generation.query_corrector import QueryCorrectionResult
 from app.generation.query_rewriter import VietnameseQueryRewriter
 from app.generation.refusal import NO_CONTEXT_ANSWER, is_refusal
 from app.retrieval import Retriever, retriever
@@ -57,6 +59,65 @@ def _debug_chunk(context: dict, rank: int) -> dict:
 
 from app.llm import BaseLLMProvider, LLMBudget
 
+# Trạng thái câu trả lời lưu ở messages.answer_status (mục 2.6, CHECK ck_messages_answer_status).
+ANSWERED = "answered"
+OUT_OF_SCOPE = "out_of_scope"
+INJECTION = "injection"
+NO_CONTEXT = "no_context"
+ERROR = "error"
+
+
+def blocked_answer_status(reason: str) -> str:
+    """Lý do guardrail chặn → answer_status; chèn lệnh tách riêng để admin lọc được (CN09)."""
+    return INJECTION if reason == "prompt_injection" else OUT_OF_SCOPE
+
+
+@dataclass(frozen=True)
+class UserContext:
+    """Khóa, ngành của sinh viên (CN01), dùng cho QT4 và khóa bộ nhớ đệm (CN13)."""
+
+    cohort: str | None = None
+    major: str | None = None
+
+    @property
+    def complete(self) -> bool:
+        return bool(self.cohort and self.major)
+
+    def as_dict(self) -> dict:
+        return {"cohort": self.cohort, "major": self.major}
+
+
+@dataclass(frozen=True)
+class PreparedQuery:
+    """Kết quả prepare_query: câu đã chuẩn hóa và viết lại, hoặc trạng thái chặn của guardrail."""
+
+    question: str
+    rewritten_query: str
+    correction_fields: dict
+    guardrail: dict
+    # None: câu được phép truy xuất; ngược lại là out_of_scope / injection.
+    answer_status: str | None
+    user_context: UserContext | None = None
+
+    @property
+    def allowed(self) -> bool:
+        return self.answer_status is None
+
+    def result(self, *, contexts: list[dict], retrieval_debug: dict, strong_context: bool) -> dict:
+        if not self.allowed:
+            status = self.answer_status
+        else:
+            # None: còn chờ LLM và bước kiểm câu trả lời quyết định (answered / no_context / error).
+            status = None if strong_context else NO_CONTEXT
+        return {
+            "contexts": contexts,
+            "retrieval_debug": retrieval_debug,
+            "strong_context": strong_context,
+            "guardrail_allowed": self.allowed,
+            "rewritten_query": self.rewritten_query,
+            "answer_status": status,
+        }
+
 
 class RagChain:
     def __init__(
@@ -82,6 +143,7 @@ class RagChain:
         dataset_ids: list[str] | None = None,
         budget: LLMBudget | None = None,
         reasoning_effort: str | None = None,
+        user_context: UserContext | None = None,
     ) -> dict:
         """``budget``: deadline chung cho mọi lời gọi LLM của lượt (None = không giới hạn).
 
@@ -89,22 +151,27 @@ class RagChain:
         """
         safe_history = filter_safe_history(history)
         result = self.retrieve_context(
-            question, top_k=top_k, history=safe_history, dataset_ids=dataset_ids, budget=budget
+            question,
+            top_k=top_k,
+            history=safe_history,
+            dataset_ids=dataset_ids,
+            budget=budget,
+            user_context=user_context,
         )
+        base = {
+            "retrieval_debug": result["retrieval_debug"],
+            "rewritten_query": result["rewritten_query"],
+        }
         if not result["guardrail_allowed"]:
             return {
                 "answer": OUT_OF_SCOPE_ANSWER,
                 "sources": [],
                 "contexts": [],
-                "retrieval_debug": result["retrieval_debug"],
+                "answer_status": result["answer_status"],
+                **base,
             }
         if not result["strong_context"]:
-            return {
-                "answer": NO_CONTEXT_ANSWER,
-                "sources": [],
-                "contexts": [],
-                "retrieval_debug": result["retrieval_debug"],
-            }
+            return {"answer": NO_CONTEXT_ANSWER, "sources": [], "contexts": [], "answer_status": NO_CONTEXT, **base}
 
         provider = llm_provider or self.llm_provider
         answer = answer_with_llm(
@@ -116,11 +183,13 @@ class RagChain:
             reasoning_effort=reasoning_effort,
         )
         # Câu từ chối không kèm nguồn: khối "nguồn" dưới câu từ chối là trích dẫn giả.
+        refused = is_refusal(answer)
         return {
             "answer": answer,
-            "sources": [] if is_refusal(answer) else public_citations(result["contexts"]),
+            "sources": [] if refused else public_citations(result["contexts"]),
             "contexts": result["contexts"],
-            "retrieval_debug": result["retrieval_debug"],
+            "answer_status": NO_CONTEXT if refused else ANSWERED,
+            **base,
         }
 
     def retrieve_context(
@@ -130,10 +199,16 @@ class RagChain:
         history: list[dict[str, str]] | None = None,
         dataset_ids: list[str] | None = None,
         budget: LLMBudget | None = None,
+        user_context: UserContext | None = None,
     ) -> dict:
         """Run retrieval independently so callers can stream generation."""
         for event in self.iter_retrieve_context(
-            question, top_k=top_k, history=history, dataset_ids=dataset_ids, budget=budget
+            question,
+            top_k=top_k,
+            history=history,
+            dataset_ids=dataset_ids,
+            budget=budget,
+            user_context=user_context,
         ):
             if "result" in event:
                 return event["result"]
@@ -147,42 +222,61 @@ class RagChain:
         history: list[dict[str, str]] | None = None,
         dataset_ids: list[str] | None = None,
         budget: LLMBudget | None = None,
+        user_context: UserContext | None = None,
     ) -> Iterator[dict]:
         """Yield progress events for each retrieval stage, then the result.
 
         Mỗi event bước có dạng ``{"step": str, "detail": dict, "elapsed_ms": int}``
         (elapsed_ms là thời gian của chính bước đó). Event cuối cùng mang key
         ``"result"`` với đúng shape của :meth:`retrieve_context` để caller lấy
-        kết quả mà không phải chạy lại retrieval.
+        kết quả mà không phải chạy lại retrieval. Gộp :meth:`iter_prepare_query`
+        và :meth:`iter_answer_context` cho caller không dùng bộ nhớ đệm.
         """
-        step_started = time.perf_counter()
+        prepared: PreparedQuery | None = None
+        for event in self.iter_prepare_query(question, history=history, budget=budget, user_context=user_context):
+            if "prepared" in event:
+                prepared = event["prepared"]
+            else:
+                yield event
+        assert prepared is not None  # iter_prepare_query luôn kết thúc bằng event prepared
+        yield from self.iter_answer_context(prepared, top_k=top_k, dataset_ids=dataset_ids, budget=budget)
 
-        def step_event(step: str, detail: dict | None = None) -> dict:
-            nonlocal step_started
-            elapsed_ms = round((time.perf_counter() - step_started) * 1000)
-            step_started = time.perf_counter()
-            return {"step": step, "detail": detail or {}, "elapsed_ms": elapsed_ms}
+    def prepare_query(
+        self,
+        question: str,
+        history: list[dict[str, str]] | None = None,
+        budget: LLMBudget | None = None,
+        user_context: UserContext | None = None,
+    ) -> PreparedQuery:
+        """Chuẩn hóa → kiểm tra phạm vi/chèn lệnh → viết lại; chạy trước khi tra bộ nhớ đệm (CN13)."""
+        for event in self.iter_prepare_query(question, history=history, budget=budget, user_context=user_context):
+            if "prepared" in event:
+                return event["prepared"]
+        raise RuntimeError("iter_prepare_query ended without a prepared event.")
 
-        def blocked_result(guardrail: dict, correction_fields: dict | None = None) -> dict:
-            retrieval_debug = {
-                "original_query": question,
-                "rewritten_query": "",
-                **(correction_fields or {}),
-                "retrieval_queries": [],
-                "requested_top_k": top_k,
-                "candidate_count": 0,
-                "retrieved_chunks": [],
-                "selected_chunks": [],
-                "strong_context": False,
-                "guardrail": guardrail,
-            }
+    def iter_prepare_query(
+        self,
+        question: str,
+        history: list[dict[str, str]] | None = None,
+        budget: LLMBudget | None = None,
+        user_context: UserContext | None = None,
+    ) -> Iterator[dict]:
+        """Phát event ``guardrail`` và ``query_rewrite``, kết thúc bằng ``{"prepared": PreparedQuery}``."""
+        timer = _StepTimer()
+
+        def blocked(reason: str, correction_fields: dict | None = None, stage: str | None = None) -> dict:
+            guardrail = {"allowed": False, "reason": reason}
+            if stage:
+                guardrail["stage"] = stage
             return {
-                "result": {
-                    "contexts": [],
-                    "retrieval_debug": retrieval_debug,
-                    "strong_context": False,
-                    "guardrail_allowed": False,
-                }
+                "prepared": PreparedQuery(
+                    question=question,
+                    rewritten_query="",
+                    correction_fields=correction_fields or {},
+                    guardrail=guardrail,
+                    answer_status=blocked_answer_status(reason),
+                    user_context=user_context,
+                )
             }
 
         scope_allowed = True
@@ -191,12 +285,17 @@ class RagChain:
             scope = check_scope(question)
             scope_allowed = scope.allowed
             scope_reason = scope.reason
-        yield step_event("guardrail", {"allowed": scope_allowed, "reason": scope_reason})
+        yield timer.event("guardrail", {"allowed": scope_allowed, "reason": scope_reason})
         if not scope_allowed:
-            yield blocked_result({"allowed": False, "reason": scope_reason})
+            yield blocked(scope_reason)
             return
 
-        correction = self.query_rewriter.correct(question, budget=budget)
+        normalize = settings.normalization_enabled
+        correction = (
+            self.query_rewriter.correct(question, budget=budget)
+            if normalize
+            else QueryCorrectionResult(text=question, corrected=False, reason="disabled")
+        )
         correction_fields = {
             "query_corrected": correction.corrected,
             "corrected_query": correction.text if correction.corrected else "",
@@ -207,19 +306,60 @@ class RagChain:
         if settings.guardrail_scope_enabled and correction.corrected:
             corrected_scope = check_scope(correction.text)
             if not corrected_scope.allowed:
-                yield step_event("query_rewrite", {"rewritten_query": "", **correction_fields})
-                yield blocked_result(
-                    {"allowed": False, "reason": corrected_scope.reason, "stage": "corrected"},
-                    correction_fields,
-                )
+                yield timer.event("query_rewrite", {"rewritten_query": "", **correction_fields})
+                yield blocked(corrected_scope.reason, correction_fields, stage="corrected")
                 return
 
+        # Chỉ truyền normalize khi tắt chuẩn hóa: rewriter tùy biến (test, thực nghiệm) giữ chữ ký cũ.
+        rewrite_options = {} if normalize else {"normalize": False}
         rewritten_query = self.query_rewriter.rewrite(
-            question, history=history, budget=budget, correction=correction
+            question,
+            history=history if settings.follow_up_rewrite_enabled else None,
+            budget=budget,
+            correction=correction,
+            **rewrite_options,
         )
-        yield step_event("query_rewrite", {"rewritten_query": rewritten_query, **correction_fields})
+        yield timer.event("query_rewrite", {"rewritten_query": rewritten_query, **correction_fields})
+        yield {
+            "prepared": PreparedQuery(
+                question=question,
+                rewritten_query=rewritten_query,
+                correction_fields=correction_fields,
+                guardrail={"allowed": True, "reason": scope_reason},
+                answer_status=None,
+                user_context=user_context,
+            )
+        }
+
+    def iter_answer_context(
+        self,
+        prepared: PreparedQuery,
+        top_k: int = 4,
+        dataset_ids: list[str] | None = None,
+        budget: LLMBudget | None = None,
+    ) -> Iterator[dict]:
+        """Truy xuất → xếp hạng lại → kiểm tra căn cứ cho câu đã chuẩn bị; kết thúc bằng ``{"result": ...}``."""
+        question = prepared.question
+        if not prepared.allowed:
+            retrieval_debug = {
+                "original_query": question,
+                "rewritten_query": "",
+                **prepared.correction_fields,
+                "retrieval_queries": [],
+                "requested_top_k": top_k,
+                "candidate_count": 0,
+                "retrieved_chunks": [],
+                "selected_chunks": [],
+                "strong_context": False,
+                "guardrail": prepared.guardrail,
+            }
+            yield {"result": prepared.result(contexts=[], retrieval_debug=retrieval_debug, strong_context=False)}
+            return
+
+        timer = _StepTimer()
+        rewritten_query = prepared.rewritten_query
         queries = self.multi_query_generator.generate(rewritten_query, budget=budget)
-        yield step_event("multi_query", {"queries": queries})
+        yield timer.event("multi_query", {"queries": queries})
         candidate_count = (
             max(top_k, top_k * settings.reranker_candidate_multiplier)
             if settings.reranker_enabled
@@ -249,7 +389,7 @@ class RagChain:
             name = context.get("source_name") or context.get("source")
             if name and name not in hit_sources:
                 hit_sources.append(str(name))
-        yield step_event(
+        yield timer.event(
             "retrieve",
             {
                 "candidate_count": len(contexts),
@@ -266,14 +406,14 @@ class RagChain:
             _debug_chunk(context, rank)
             for rank, context in enumerate(contexts, start=1)
         ]
-        yield step_event("rerank", {"selected_count": len(contexts), "enabled": settings.reranker_enabled})
+        yield timer.event("rerank", {"selected_count": len(contexts), "enabled": settings.reranker_enabled})
         thresholds = thresholds_from_settings()
         decision = assess_context(contexts, thresholds)
         strong_context = decision.strong
         retrieval_debug = {
             "original_query": question,
             "rewritten_query": rewritten_query,
-            **correction_fields,
+            **prepared.correction_fields,
             "retrieval_queries": queries,
             "requested_top_k": top_k,
             "candidate_count": candidate_count,
@@ -286,17 +426,28 @@ class RagChain:
                 "signals": decision.signals,
                 "thresholds": thresholds.as_dict(),
             },
-            "guardrail": {"allowed": True, "reason": scope_reason},
+            "guardrail": prepared.guardrail,
             "unsafe_contexts_removed": unsafe_context_count,
         }
+        if prepared.user_context is not None:
+            retrieval_debug["user_context"] = prepared.user_context.as_dict()
         yield {
-            "result": {
-                "contexts": contexts,
-                "retrieval_debug": retrieval_debug,
-                "strong_context": strong_context,
-                "guardrail_allowed": True,
-            }
+            "result": prepared.result(
+                contexts=contexts, retrieval_debug=retrieval_debug, strong_context=strong_context
+            )
         }
+
+
+class _StepTimer:
+    """Đo thời gian từng bước; mỗi event mang elapsed_ms của chính bước đó."""
+
+    def __init__(self) -> None:
+        self._started = time.perf_counter()
+
+    def event(self, step: str, detail: dict | None = None) -> dict:
+        elapsed_ms = round((time.perf_counter() - self._started) * 1000)
+        self._started = time.perf_counter()
+        return {"step": step, "detail": detail or {}, "elapsed_ms": elapsed_ms}
 
 
 rag_chain = RagChain()

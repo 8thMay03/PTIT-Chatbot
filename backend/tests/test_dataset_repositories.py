@@ -156,3 +156,20 @@ def test_chunk_record_ids_use_document_id():
     assert all(r.id.startswith("doc-uuid::") for r in records)
     assert all(r.document_id == "doc-uuid" for r in records)
     assert payload[0]["metadata"]["document_id"] == "doc-uuid"
+
+
+def test_pending_count_only_counts_needs_review():
+    session = _session()
+    ds = create_dataset(session, "Hiệu lực")
+    session.commit()
+    pending_doc = save_parsed_document(session, _doc("d-pending", ds.id, "data/p.md"))
+    superseded_doc = save_parsed_document(session, _doc("d-sup", ds.id, "data/s.md"))
+    deleted_doc = save_parsed_document(session, _doc("d-del", ds.id, "data/d.md"))
+    superseded_doc.status = "superseded"
+    deleted_doc.status = "deleted"
+    session.commit()
+
+    stats = get_dataset_with_stats(session, ds.id)
+    assert pending_doc.status == "needs_review"
+    assert stats is not None
+    assert stats["pending_count"] == 1

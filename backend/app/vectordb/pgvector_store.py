@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Chunk
 from app.db.session import SessionLocal
 from app.ingestion.legal_units import copy_legal_metadata
+from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES, today_vn
 
 
 class PgVectorStore:
@@ -83,7 +84,13 @@ class PgVectorStore:
             is_postgres = bind.dialect.name == "postgresql" if bind else False
 
             filter_signature = embedding_signature is not None and _has_foreign_vectors(session, embedding_signature)
-            needs_filter = dataset_ids is not None or filter_signature or _needs_dataset_filter(session)
+            today = today_vn()
+            needs_filter = (
+                dataset_ids is not None
+                or filter_signature
+                or _needs_dataset_filter(session)
+                or _has_invalid_documents(session, today)
+            )
             if not needs_filter:
                 # Đường nhanh: không join để baseline và query plan HNSW không đổi.
                 if is_postgres:
@@ -137,6 +144,9 @@ class PgVectorStore:
                 .where(Chunk.embedding.is_not(None))
                 .where(Dataset.enabled.is_(True))
                 .where(Document.dataset_id.in_(allowed))
+                # QT3: bỏ bản đã bị thay, đã xóa hoặc quá hạn.
+                .where(Document.status.not_in(INACTIVE_DOCUMENT_STATUSES))
+                .where(or_(Document.expiry_date.is_(None), Document.expiry_date >= today))
             )
             if filter_signature:
                 query = query.where(Chunk.embedding_signature == embedding_signature)
@@ -191,6 +201,23 @@ def _has_foreign_vectors(session, signature: str) -> bool:
         .limit(1)
     )
     return foreign is not None
+
+
+def _has_invalid_documents(session, today) -> bool:
+    """Có tài liệu hết hiệu lực (QT3) thì phải đi đường có join; không có thì giữ đường nhanh."""
+    from app.db.models import Document
+
+    invalid = session.scalar(
+        select(Document.id)
+        .where(
+            or_(
+                Document.status.in_(INACTIVE_DOCUMENT_STATUSES),
+                Document.expiry_date < today,
+            )
+        )
+        .limit(1)
+    )
+    return invalid is not None
 
 
 def _needs_dataset_filter(session) -> bool:

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.api import routes
-from app.db.models import Message
+from app.db.models import AnswerCache, Message
 from app.generation.rag_chain import RagChain
 from app.llm import BaseLLMProvider, CONTENT_DELTA, OpenAIProvider, StreamDelta
 from app.main import app
@@ -24,7 +24,6 @@ from app.main import app
 SECRET = "secret-xyz-internal-detail"
 LEAKED_KEY = "sk-test-leaked-0123456789abcdef"
 NOT_CONFIGURED_PREFIX = "Chưa cấu hình mô hình ngôn ngữ (LLM)"
-UNAVAILABLE_PREFIX = "Mô hình ngôn ngữ đang tạm thời gặp sự cố"
 
 RETRIEVAL_RESULT = {
     "contexts": [{"source_name": "handbook.md", "heading": "Học phí", "section_path": "Học phí", "text": "Nội dung."}],
@@ -98,7 +97,7 @@ def _record_text(record: logging.LogRecord) -> str:
 # ==========================================
 # AC-04: /api/chat/stream
 # ==========================================
-def test_stream_retrieval_error_is_generic_with_request_id(api_db, monkeypatch, caplog) -> None:
+def test_stream_retrieval_error_is_generic_with_request_id(api_db, student_client, monkeypatch, caplog) -> None:
     def failing_retrieve(message, top_k, history=None, budget=None):
         yield {"step": "query_rewrite", "detail": {}, "elapsed_ms": 1}
         raise RuntimeError(SECRET)
@@ -106,7 +105,7 @@ def test_stream_retrieval_error_is_generic_with_request_id(api_db, monkeypatch, 
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", failing_retrieve)
 
     with caplog.at_level(logging.ERROR, logger="app.api.routes"):
-        response = TestClient(app).post("/api/chat/stream", json={"message": "Học phí?"})
+        response = student_client.post("/api/chat/stream", json={"message": "Học phí?"})
 
     error = _events(response)[-1]
     request_id = response.headers["X-Request-ID"]
@@ -127,12 +126,12 @@ def test_stream_retrieval_error_is_generic_with_request_id(api_db, monkeypatch, 
     assert any(SECRET in _record_text(record) for record in records)
 
 
-def test_stream_llm_error_mid_answer_is_generic_and_key_free(api_db, monkeypatch, caplog) -> None:
+def test_stream_llm_error_mid_answer_is_generic_and_key_free(api_db, student_client, monkeypatch, caplog) -> None:
     _fake_retrieval(monkeypatch)
     monkeypatch.setattr("app.generation.llm.get_llm_provider", lambda: MidStreamFailingProvider())
 
     with caplog.at_level(logging.WARNING):
-        response = TestClient(app).post("/api/chat/stream", json={"message": "Học phí?"})
+        response = student_client.post("/api/chat/stream", json={"message": "Học phí?"})
 
     events = _events(response)
     request_id = response.headers["X-Request-ID"]
@@ -151,7 +150,7 @@ def test_stream_llm_error_mid_answer_is_generic_and_key_free(api_db, monkeypatch
     assert LEAKED_KEY not in caplog.text
 
 
-def test_stream_unexpected_internal_error_ends_with_generic_error_event(api_db, monkeypatch, caplog) -> None:
+def test_stream_unexpected_internal_error_ends_with_generic_error_event(api_db, student_client, monkeypatch, caplog) -> None:
     _fake_retrieval(monkeypatch)
     monkeypatch.setattr(
         routes,
@@ -167,7 +166,7 @@ def test_stream_unexpected_internal_error_ends_with_generic_error_event(api_db, 
     monkeypatch.setattr(routes, "_normalize_answer_citations", broken_normalize)
 
     with caplog.at_level(logging.ERROR, logger="app.api.routes"):
-        response = TestClient(app).post("/api/chat/stream", json={"message": "Học phí?"})
+        response = student_client.post("/api/chat/stream", json={"message": "Học phí?"})
 
     events = _events(response)
     request_id = response.headers["X-Request-ID"]
@@ -185,7 +184,7 @@ def test_stream_unexpected_internal_error_ends_with_generic_error_event(api_db, 
     assert any(SECRET in _record_text(record) for record in _log_records_with(caplog, request_id))
 
 
-def test_each_stream_turn_gets_its_own_request_id(api_db, monkeypatch) -> None:
+def test_each_stream_turn_gets_its_own_request_id(api_db, student_client, monkeypatch) -> None:
     _fake_retrieval(monkeypatch)
     monkeypatch.setattr(
         routes,
@@ -194,9 +193,8 @@ def test_each_stream_turn_gets_its_own_request_id(api_db, monkeypatch) -> None:
             [StreamDelta(kind=CONTENT_DELTA, text="Học phí [1]")]
         ),
     )
-    client = TestClient(app)
 
-    ids = {client.post("/api/chat/stream", json={"message": "Học phí?"}).headers["X-Request-ID"] for _ in range(2)}
+    ids = {student_client.post("/api/chat/stream", json={"message": "Học phí?"}).headers["X-Request-ID"] for _ in range(2)}
 
     assert len(ids) == 2
 
@@ -204,14 +202,15 @@ def test_each_stream_turn_gets_its_own_request_id(api_db, monkeypatch) -> None:
 # ==========================================
 # AC-04: /api/chat
 # ==========================================
-def test_chat_unexpected_error_returns_503_generic_detail(api_db, monkeypatch, caplog) -> None:
+def test_chat_unexpected_error_returns_503_generic_detail(api_db, make_student_client, monkeypatch, caplog) -> None:
     def failing_answer(message, top_k, history, budget=None, reasoning_effort=None):
         raise RuntimeError(SECRET)
 
     monkeypatch.setattr(routes.rag_chain, "answer", failing_answer)
+    no_raise_client = make_student_client(raise_server_exceptions=False)
 
     with caplog.at_level(logging.ERROR, logger="app.api.routes"):
-        response = TestClient(app, raise_server_exceptions=False).post("/api/chat", json={"message": "Học phí?"})
+        response = no_raise_client.post("/api/chat", json={"message": "Học phí?"})
 
     assert response.status_code == 503
     request_id = response.headers["X-Request-ID"]
@@ -225,14 +224,14 @@ def test_chat_unexpected_error_returns_503_generic_detail(api_db, monkeypatch, c
     assert any(SECRET in _record_text(record) for record in _log_records_with(caplog, request_id))
 
 
-def test_chat_success_has_request_id_header(api_db, monkeypatch) -> None:
+def test_chat_success_has_request_id_header(api_db, student_client, monkeypatch) -> None:
     monkeypatch.setattr(
         routes.rag_chain,
         "answer",
         lambda message, top_k, history, budget=None, reasoning_effort=None: {"answer": "Trả lời", "sources": [], "contexts": [], "retrieval_debug": {}},
     )
 
-    response = TestClient(app).post("/api/chat", json={"message": "Học phí?"})
+    response = student_client.post("/api/chat", json={"message": "Học phí?"})
 
     assert response.status_code == 200
     assert len(response.headers["X-Request-ID"]) == 12
@@ -260,23 +259,73 @@ def _failing_openai() -> OpenAIProvider:
 
 
 @pytest.mark.parametrize("path", ["/api/chat", "/api/chat/stream"])
-def test_fallback_says_not_configured_without_key(real_chain, monkeypatch, path) -> None:
+def test_fallback_says_not_configured_without_key(api_db, student_client, real_chain, monkeypatch, path) -> None:
+    monkeypatch.setattr(routes.settings, "cache_enabled", True)
     _use_provider(monkeypatch, OpenAIProvider(api_key=None))
 
-    response = TestClient(app).post(path, json={"message": "Học phí bao nhiêu?"})
+    response = student_client.post(path, json={"message": "Học phí bao nhiêu?"})
 
     answer = response.json()["answer"] if path == "/api/chat" else _events(response)[-1]["answer"]
     assert answer.startswith(NOT_CONFIGURED_PREFIX)
+    assert "#" not in answer
+    with api_db() as session:
+        assert list(session.scalars(select(AnswerCache))) == []
 
 
-@pytest.mark.parametrize("path", ["/api/chat", "/api/chat/stream"])
-def test_fallback_says_temporarily_unavailable_when_configured_llm_fails(real_chain, monkeypatch, path) -> None:
+def test_unconfigured_fallback_strips_markdown_headings_and_skips_cache(api_db, student_client, monkeypatch) -> None:
+    class MarkdownHeadingRetriever:
+        def retrieve(self, question: str, top_k: int, dataset_ids: list[str] | None = None) -> list[dict]:
+            return [
+                {
+                    "source_name": "handbook.md",
+                    "heading": "Điều 6",
+                    "section_path": "Điều 6",
+                    "chunk_id": "chunk-md",
+                    "text": "##### Điều 6. Học phí\n> Theo từng tín chỉ\n- Đóng đầu kỳ",
+                    "vector_score": 0.9,
+                    "bm25_score": 5.0,
+                    "bm25_norm_score": 0.6,
+                }
+            ]
+
+    monkeypatch.setattr(routes.settings, "guardrail_scope_enabled", False)
+    monkeypatch.setattr(routes.settings, "reranker_enabled", False)
+    monkeypatch.setattr(routes.settings, "query_rewrite_use_llm", False)
+    monkeypatch.setattr(routes.settings, "multi_query_use_llm", False)
+    monkeypatch.setattr(routes.settings, "cache_enabled", True)
+    monkeypatch.setattr(routes, "rag_chain", RagChain(retriever_=MarkdownHeadingRetriever()))
+    _use_provider(monkeypatch, OpenAIProvider(api_key=None))
+
+    response = student_client.post("/api/chat/stream", json={"message": "Điều 6 học phí?"})
+
+    done_event = _events(response)[-1]
+    assert done_event["type"] == "done"
+    assert done_event["answer"].startswith(NOT_CONFIGURED_PREFIX)
+    assert "#" not in done_event["answer"]
+    assert "Điều 6. Học phí Theo từng tín chỉ Đóng đầu kỳ [1]" in done_event["answer"]
+    with api_db() as session:
+        assert list(session.scalars(select(AnswerCache))) == []
+
+
+def test_configured_llm_failure_returns_error_without_fallback_or_cache(api_db, student_client, real_chain, monkeypatch) -> None:
     monkeypatch.setattr("app.llm.base.time.sleep", lambda seconds: None)
+    monkeypatch.setattr(routes.settings, "cache_enabled", True)
     _use_provider(monkeypatch, _failing_openai())
 
-    response = TestClient(app).post(path, json={"message": "Học phí bao nhiêu?"})
+    chat_response = student_client.post("/api/chat", json={"message": "Học phí bao nhiêu?"})
+    assert chat_response.status_code == 503
+    assert "overloaded" not in chat_response.text
+    assert "Chưa cấu hình" not in chat_response.text
+    assert "tạm thời gặp sự cố" not in chat_response.text
 
-    answer = response.json()["answer"] if path == "/api/chat" else _events(response)[-1]["answer"]
-    assert answer.startswith(UNAVAILABLE_PREFIX)
-    assert "Chưa cấu hình" not in answer
-    assert "Học phí năm 2026 là 20 triệu đồng." in answer
+    stream_response = student_client.post("/api/chat/stream", json={"message": "Học phí bao nhiêu?"})
+    events = _events(stream_response)
+    assert events[-1]["type"] == "error"
+    assert not any(event["type"] == "done" for event in events)
+    assert "overloaded" not in stream_response.text
+    assert "tạm thời gặp sự cố" not in stream_response.text
+
+    with api_db() as session:
+        assistants = list(session.scalars(select(Message).where(Message.role == "assistant").order_by(Message.created_at, Message.id)))
+        assert all(m.answer_status == "error" for m in assistants)
+        assert list(session.scalars(select(AnswerCache))) == []

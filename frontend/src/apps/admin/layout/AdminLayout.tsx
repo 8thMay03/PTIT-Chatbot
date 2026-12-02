@@ -1,0 +1,123 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { FileText, LogOut, MessageSquareWarning, SlidersHorizontal } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { adminFeedback as adminFeedbackApi, documents as documentsApi } from "@/api/admin";
+import { navigate, paths, type Route } from "@/apps/admin/lib/nav";
+
+const NAV = [
+  { page: "documents", path: paths.documents, label: "Tài liệu tri thức", icon: FileText },
+  { page: "feedback", path: paths.feedback, label: "Phản hồi", icon: MessageSquareWarning },
+  { page: "config", path: paths.config, label: "Cấu hình thực nghiệm", icon: SlidersHorizontal },
+] as const;
+
+function activeSection(route: Route): string {
+  if (route.page === "feedback" || route.page === "config") return route.page;
+  return "documents";
+}
+
+export function AdminLayout({
+  route,
+  onLogout,
+  children,
+}: {
+  route: Route;
+  onLogout: () => void;
+  children: ReactNode;
+}) {
+  const current = activeSection(route);
+  const [docCount, setDocCount] = useState<number | null>(null);
+  const [feedbackCount, setFeedbackCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (typeof documentsApi?.list === "function") {
+      documentsApi
+        .list(controller.signal)
+        .then((res) => setDocCount(res.documents.length))
+        .catch(() => undefined);
+    }
+    if (typeof adminFeedbackApi?.list === "function") {
+      Promise.all([
+        adminFeedbackApi.list({ rating: "not_helpful" }, controller.signal),
+        adminFeedbackApi.list({ answer_status: "no_context" }, controller.signal),
+      ])
+        .then(([a, b]) => setFeedbackCount(a.total + b.total))
+        .catch(() => undefined);
+    }
+    return () => controller.abort();
+  }, [route.page]);
+
+  return (
+    <div className="flex h-dvh w-full bg-[var(--background)] text-[var(--foreground)]">
+      <nav
+        aria-label="Điều hướng quản trị"
+        className="flex w-[232px] flex-none flex-col gap-1 border-r border-[var(--ui-border)] bg-[var(--secondary)] px-3 py-3.5"
+      >
+        <div className="flex items-center gap-2 px-1.5 pb-4 pt-0.5">
+          <span className="grid size-[26px] place-items-center rounded-[7px] bg-[var(--primary)] text-xs font-bold text-white">
+            P
+          </span>
+          <div>
+            <div className="text-[15px] font-semibold leading-[18px] tracking-[-0.01em]">Trợ lý PTIT</div>
+            <div className="text-xs leading-4 text-[var(--muted-foreground)]">Quản trị</div>
+          </div>
+        </div>
+
+        {NAV.map(({ page, path, label, icon: Icon }) => {
+          const isActive = current === page;
+          return (
+            <a
+              key={page}
+              href={path}
+              aria-current={isActive ? "page" : undefined}
+              onClick={(event) => {
+                event.preventDefault();
+                navigate(path);
+              }}
+              className={cn(
+                "flex h-[34px] items-center gap-2.5 rounded-[var(--v2-radius-sm)] px-2.5 text-sm font-medium transition-colors",
+                isActive
+                  ? "border border-[var(--ui-border)] bg-[var(--card)] text-[var(--foreground)] shadow-[var(--v2-shadow-xs)]"
+                  : "text-[#3d3a36] hover:bg-black/5"
+              )}
+            >
+              <Icon className="size-4 shrink-0" aria-hidden="true" />
+              <span className="flex-1 truncate">{label}</span>
+              {page === "documents" && docCount !== null ? (
+                <span className="text-xs font-medium text-[var(--subtle-foreground)]">{docCount}</span>
+              ) : null}
+              {page === "feedback" && feedbackCount !== null && feedbackCount > 0 ? (
+                <Badge className="h-5 rounded-full border-transparent bg-[var(--primary-soft)] px-1.5 text-[11px] font-semibold text-[var(--primary)]">
+                  {feedbackCount}
+                </Badge>
+              ) : null}
+            </a>
+          );
+        })}
+
+        <div className="flex-1" />
+        <Separator className="bg-[var(--ui-border)]" />
+        <div className="flex items-center gap-2.5 px-1 pt-2.5">
+          <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-[var(--ui-border)] text-xs font-semibold text-[var(--foreground)]">
+            A
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-medium leading-[18px]">Quản trị viên</div>
+            <div className="truncate text-xs leading-4 text-[var(--muted-foreground)]">Phiên quản trị</div>
+          </div>
+          <button
+            className="grid size-8 shrink-0 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] transition-colors hover:bg-black/5 hover:text-[var(--foreground)]"
+            type="button"
+            aria-label="Đăng xuất"
+            onClick={onLogout}
+          >
+            <LogOut className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      </nav>
+      <main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-10 py-7">{children}</main>
+    </div>
+  );
+}

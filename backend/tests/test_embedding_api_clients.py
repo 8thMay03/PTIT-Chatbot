@@ -16,7 +16,7 @@ import math
 import httpx
 import pytest
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.embeddings import (
     ApiEmbeddingModel,
     EmbeddingAPIError,
@@ -101,6 +101,8 @@ def _embedding_settings(monkeypatch):
         ("embedding_api_key", SECRET_KEY),
         ("embedding_base_url", None),
         ("embedding_dimension", 1024),
+        ("embedding_batch_size", None),
+        ("embedding_document_timeout_seconds", api_clients.DOCUMENT_TIMEOUT_SECONDS),
         ("vector_dim", VECTOR_COLUMN_DIM),
         ("llm_base_url_allowlist", ""),
     ):
@@ -427,3 +429,30 @@ def test_api_model_exposes_name_for_eval_cache() -> None:
     model = ApiEmbeddingModel("jina", " jina-embeddings-v3 ", SECRET_KEY, dimensions=1024)
     assert model.model_name == "jina-embeddings-v3"
     assert ApiEmbeddingModel("openai_compatible", "m", None, "https://api.openai.com/v1").distinguishes_queries is False
+
+
+def test_custom_embedding_batch_size_overrides_provider_default(monkeypatch, fake_http) -> None:
+    fake = fake_http(_openai_like)
+    monkeypatch.setattr(settings, "embedding_batch_size", 8)
+    texts = [f"đoạn {i}" for i in range(20)]
+    config = EmbeddingAPIConfig("openai_compatible", "qwen3-embedding:0.6b", None, "https://api.openai.com/v1")
+    vectors = embed_texts(config, texts, input_type="document")
+    assert [len(call["json"]["input"]) for call in fake.calls] == [8, 8, 4]
+    assert len(vectors) == 20
+    assert vectors[8][0] == 1.0 and vectors[19][0] == 4.0
+
+
+def test_custom_embedding_document_timeout_keeps_query_timeout(monkeypatch, fake_http) -> None:
+    fake = fake_http(_openai_like)
+    monkeypatch.setattr(settings, "embedding_document_timeout_seconds", 180.0)
+    config = EmbeddingAPIConfig("openai_compatible", "qwen3-embedding:0.6b", None, "https://api.openai.com/v1")
+    embed_texts(config, ["đoạn 1"], input_type="document")
+    embed_texts(config, ["câu hỏi"], input_type="query")
+    assert fake.calls[0]["timeout"] == 180.0
+    assert fake.calls[1]["timeout"] == api_clients.QUERY_TIMEOUT_SECONDS
+
+
+def test_blank_embedding_env_values_use_defaults() -> None:
+    parsed = Settings(_env_file=None, EMBEDDING_BATCH_SIZE="", EMBEDDING_DOCUMENT_TIMEOUT_SECONDS="")
+    assert parsed.embedding_batch_size is None
+    assert parsed.embedding_document_timeout_seconds == 60.0

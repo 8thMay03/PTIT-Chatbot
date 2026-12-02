@@ -54,6 +54,7 @@ class VietnameseQueryRewriter:
         history: list[dict[str, str]] | None = None,
         budget: LLMBudget | None = None,
         correction: QueryCorrectionResult | None = None,
+        normalize: bool = True,
     ) -> str:
         """Viết lại câu hỏi thành truy vấn tìm kiếm.
 
@@ -64,7 +65,8 @@ class VietnameseQueryRewriter:
         history = history or []
         if correction is None:
             correction = self.correct(question, budget=budget)
-        fallback = rule_based_rewrite(correction.text)
+        # normalize=False (NORMALIZATION_ENABLED tắt): giữ nguyên câu, chỉ còn xử lý câu nối tiếp.
+        fallback = rule_based_rewrite(correction.text) if normalize else correction.text
         fallback = _resolve_rule_based_follow_up(fallback, history)
         if not settings.query_rewrite_use_llm:
             return fallback

@@ -1,4 +1,5 @@
 # Checklist — Khánh: lõi RAG (CN10, CN11, CN12, CN14, dữ liệu, khảo sát)
+> 🟡 **Ghi chú 2026-11-23:** phần hiện trạng code (`[x]`, ✅/🆕) trong file này theo `dev @ 92aa804` — đã cũ, baseline mới là `dev @ 84a0cb5`. Phần thiết kế, phân công cập nhật 2026-11-18 vẫn đúng. Quyết định viết quyển: `documents/quyen/quyet-dinh-viet-quyen.md`.
 
 **Baseline:** `dev @ 92aa804`, cập nhật 2026-11-09 (bản 2026-11-08 dựa trên `main`, đã cũ).
 **Phân công (chốt 2026-11-08):** Khánh **chỉ làm phần RAG** (+ khảo sát S-Link, dữ liệu theo Bảng 8). Toàn bộ backend không thuộc RAG (auth, API, CSDL/migration, bộ nhớ đệm CN13, đo thời gian, triển khai) do **Ngọc** làm — xem `04-checklist-ngoc-fe-be.md`.

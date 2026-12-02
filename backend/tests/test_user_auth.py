@@ -95,7 +95,7 @@ def test_register_creates_user_sets_cookie_and_hides_hash(api_db, client) -> Non
     assert data["authenticated"] is True
     assert data["registration_enabled"] is True
     user = data["user"]
-    assert set(user) == {"id", "email", "full_name", "created_at"}
+    assert set(user) == {"id", "email", "full_name", "student_code", "cohort", "major", "role", "created_at"}
     assert user["email"] == "sv.moi@stu.ptit.edu.vn"
     assert user["full_name"] == "Trần Thị B"
     assert "password" not in response.text and USER_TEST_PASSWORD not in response.text

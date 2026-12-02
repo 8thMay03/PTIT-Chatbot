@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
@@ -72,10 +73,31 @@ class Settings(BaseSettings):
     )
 
     ragas_judge_model: str = Field(default="gpt-4.1-mini", alias="RAGAS_JUDGE_MODEL")
+    ragas_judge_base_url: str | None = Field(default=None, alias="RAGAS_JUDGE_BASE_URL")
+    ragas_judge_api_key: str | None = Field(default=None, alias="RAGAS_JUDGE_API_KEY")
+    ragas_judge_temperature: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=2.0,
+        alias="RAGAS_JUDGE_TEMPERATURE",
+    )
+    ragas_judge_top_p: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=1.0,
+        alias="RAGAS_JUDGE_TOP_P",
+    )
+    ragas_judge_max_tokens: int | None = Field(
+        default=None,
+        ge=1,
+        alias="RAGAS_JUDGE_MAX_TOKENS",
+    )
     ragas_embedding_model: str = Field(
         default="text-embedding-3-small",
         alias="RAGAS_EMBEDDING_MODEL",
     )
+    ragas_embedding_base_url: str | None = Field(default=None, alias="RAGAS_EMBEDDING_BASE_URL")
+    ragas_embedding_api_key: str | None = Field(default=None, alias="RAGAS_EMBEDDING_API_KEY")
 
     embedding_provider: str = Field(default="openai", alias="EMBEDDING_PROVIDER")
     embedding_model: str = Field(
@@ -95,6 +117,12 @@ class Settings(BaseSettings):
     # Số chiều mô hình nhúng trả về; trống = VECTOR_DIM. Ít hơn VECTOR_DIM thì vector được
     # đệm 0 cho đủ số chiều cột vector (khoảng cách cosine không đổi).
     embedding_dimension: int | None = Field(default=None, ge=1, alias="EMBEDDING_DIMENSION")
+    # Số đoạn mỗi lô qua API; trống = dùng kích thước lô mặc định theo provider (BATCH_SIZES).
+    embedding_batch_size: int | None = Field(default=None, ge=1, alias="EMBEDDING_BATCH_SIZE")
+    # Timeout (giây) cho một request nhúng tài liệu (Ollama CPU cần lớn hơn 60s).
+    embedding_document_timeout_seconds: float = Field(
+        default=60.0, ge=1.0, alias="EMBEDDING_DOCUMENT_TIMEOUT_SECONDS"
+    )
 
     # Profile trong kho mô hình (app.core.model_profiles) đang được chọn cho từng khâu.
     # None = dùng cấu hình `.env` (LLM, embedding) hoặc heuristic (reranker). Chỉ admin
@@ -202,6 +230,15 @@ class Settings(BaseSettings):
     retrieval_default_top_k: int = Field(default=4, ge=1, le=20, alias="RETRIEVAL_DEFAULT_TOP_K")
     retrieval_max_top_k: int = Field(default=10, ge=1, le=50, alias="RETRIEVAL_MAX_TOP_K")
     guardrail_scope_enabled: bool = Field(default=True, alias="GUARDRAIL_SCOPE_ENABLED")
+    # Cờ thực nghiệm Bảng 2.25: bật/tắt từng cải tiến để so với RAG cơ bản (mục 2.6, app_config_overrides).
+    normalization_enabled: bool = Field(default=True, alias="NORMALIZATION_ENABLED")
+    follow_up_rewrite_enabled: bool = Field(default=True, alias="FOLLOW_UP_REWRITE_ENABLED")
+    retrieval_mode: Literal["vector", "bm25", "hybrid"] = Field(default="hybrid", alias="RETRIEVAL_MODE")
+    chunk_strategy: Literal["fixed", "legal"] = Field(default="legal", alias="CHUNK_STRATEGY")
+    cache_enabled: bool = Field(default=True, alias="CACHE_ENABLED")
+    cache_ttl_days: int = Field(default=7, ge=1, le=90, alias="CACHE_TTL_DAYS")
+    # Số câu hỏi liên quan sinh sau mỗi câu trả lời (CN04); 0 = tắt.
+    related_questions_count: int = Field(default=3, ge=0, le=5, alias="RELATED_QUESTIONS_COUNT")
     cors_origins_raw: str = Field(
         default="http://localhost:5173,http://127.0.0.1:5173",
         alias="CORS_ORIGINS",
@@ -242,6 +279,9 @@ class Settings(BaseSettings):
     user_registration_enabled: bool = Field(default=True, alias="USER_REGISTRATION_ENABLED")
     # Tên miền email được phép đăng ký, phân tách bằng dấu phẩy; bỏ trống = mọi tên miền.
     user_email_domains: str = Field(default="", alias="USER_EMAIL_DOMAINS")
+    # Khóa HMAC dùng chung với ứng dụng vỏ để ký danh tính sinh viên; bỏ trống = tắt /auth/shell.
+    shell_shared_secret: str | None = Field(default=None, alias="SHELL_SHARED_SECRET")
+    shell_token_max_age_seconds: int = Field(default=300, ge=30, alias="SHELL_TOKEN_MAX_AGE_SECONDS")
     # Chặn dò: quá N lần sai (đăng nhập theo IP + email, email trùng khi đăng ký theo IP)
     # trong cửa sổ thời gian thì trả 429.
     user_auth_max_failures: int = Field(default=5, ge=1, alias="USER_AUTH_MAX_FAILURES")
@@ -269,13 +309,22 @@ class Settings(BaseSettings):
         "retrieval_min_rerank_score",
         "retrieval_min_bm25_folded_norm_score",
         "hybrid_folded_vector_weight",
+        "embedding_batch_size",
         mode="before",
     )
     @classmethod
     def _blank_threshold_is_unset(cls, value: object) -> object:
-        """`RETRIEVAL_MIN_VECTOR_SCORE=` để trống nghĩa là dùng bảng hiệu chỉnh theo model."""
+        """`RETRIEVAL_MIN_VECTOR_SCORE=` hay `EMBEDDING_BATCH_SIZE=` trống nghĩa là dùng mặc định."""
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("embedding_document_timeout_seconds", mode="before")
+    @classmethod
+    def _blank_document_timeout_uses_default(cls, value: object) -> object:
+        """`EMBEDDING_DOCUMENT_TIMEOUT_SECONDS=` để trống thì dùng mặc định 60 giây."""
+        if isinstance(value, str) and not value.strip():
+            return 60.0
         return value
 
     @property
@@ -347,6 +396,8 @@ _RESET_EXCLUDED_FIELDS = frozenset(
         "user_session_ttl_days",
         "user_registration_enabled",
         "user_email_domains",
+        "shell_shared_secret",
+        "shell_token_max_age_seconds",
         "user_auth_max_failures",
         "user_auth_window_seconds",
         # Chống lạm dụng chat (BE-10): chỉ cấu hình qua env.
@@ -368,6 +419,8 @@ _RESET_EXCLUDED_FIELDS = frozenset(
         "embedding_api_key",
         "embedding_base_url",
         "embedding_dimension",
+        "embedding_batch_size",
+        "embedding_document_timeout_seconds",
     }
 )
 
@@ -593,6 +646,14 @@ def get_runtime_config_dict() -> dict:
             "bm25_weight": settings.reranker_bm25_weight,
             "lexical_weight": settings.reranker_lexical_weight,
         },
+        "experiment": {
+            "normalization_enabled": settings.normalization_enabled,
+            "follow_up_rewrite_enabled": settings.follow_up_rewrite_enabled,
+            "retrieval_mode": settings.retrieval_mode,
+            "reranker_enabled": settings.reranker_enabled,
+            "cache_enabled": settings.cache_enabled,
+            "chunk_strategy": settings.chunk_strategy,
+        },
         "guardrails": {
             "scope_enabled": settings.guardrail_scope_enabled,
             # Ngưỡng hiệu lực (bảng theo model hoặc ghi đè); None khi model chưa hiệu chỉnh.
@@ -630,12 +691,24 @@ def get_runtime_config_dict() -> dict:
     }
 
 
+EXPERIMENT_CHOICES = {"retrieval_mode": ("vector", "bm25", "hybrid"), "chunk_strategy": ("fixed", "legal")}
+
+
+def _validate_experiment_choices(payload: dict) -> None:
+    experiment = payload.get("experiment") or {}
+    for key, allowed in EXPERIMENT_CHOICES.items():
+        value = experiment.get(key)
+        if value is not None and value not in allowed:
+            raise ConfigValidationError(f"{key} phải là một trong: {', '.join(allowed)}.")
+
+
 def update_runtime_config(payload: dict) -> dict:
     """Update runtime settings in-memory and return refreshed config dict."""
     from app.generation.confidence import effective_vector_override, thresholds_from_settings
 
     # Kiểm URL trước khi chạm vào setting nào: request vi phạm bị từ chối toàn bộ.
     _validate_llm_urls_in_payload(payload)
+    _validate_experiment_choices(payload)
     llm = payload.get("llm") or {}
     if "provider" in llm and llm["provider"]:
         settings.llm_provider = str(llm["provider"]).strip().lower()
@@ -742,6 +815,15 @@ def update_runtime_config(payload: dict) -> dict:
         settings.reranker_model = str(reranker["model"]).strip()
     if "candidate_multiplier" in reranker and reranker["candidate_multiplier"] is not None:
         settings.reranker_candidate_multiplier = max(1, min(8, int(reranker["candidate_multiplier"])))
+
+    # Cờ thực nghiệm (Bảng 2.25)
+    experiment = payload.get("experiment") or {}
+    for key in ("normalization_enabled", "follow_up_rewrite_enabled", "reranker_enabled", "cache_enabled"):
+        if experiment.get(key) is not None:
+            setattr(settings, key, bool(experiment[key]))
+    for key in EXPERIMENT_CHOICES:
+        if experiment.get(key) is not None:
+            setattr(settings, key, experiment[key])
 
     # Guardrails
     guardrails = payload.get("guardrails") or {}

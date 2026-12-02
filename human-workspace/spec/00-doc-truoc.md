@@ -1,4 +1,6 @@
 # Đọc trước — tài liệu thiết kế và phân công (cập nhật 2026-11-18)
+> 👉 **Từ 2026-12-01: đọc [`12-huong-dan-cho-khanh.md`](12-huong-dan-cho-khanh.md) trước tiên** (code đã đổi gì, pull về chạy thế nào, việc RAG cần làm). File này đã cũ, chỉ để tham khảo.
+> 🟡 **Ghi chú 2026-11-23:** phần hiện trạng code (`[x]`, ✅/🆕) trong file này theo `dev @ 92aa804` — đã cũ, baseline mới là `dev @ 84a0cb5`. Phần thiết kế, phân công cập nhật 2026-11-18 vẫn đúng. Quyết định viết quyển: `documents/quyen/quyet-dinh-viet-quyen.md`.
 
 > Dành cho cả nhóm, nhất là Khánh khi mới pull về. Đọc file này trước, rồi đi theo thứ tự ở mục 2.
 

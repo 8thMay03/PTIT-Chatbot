@@ -437,13 +437,12 @@ def test_stream_answer_deltas_retries_without_rejected_reasoning_effort(status_c
 def test_stream_answer_deltas_does_not_retry_other_errors_without_effort() -> None:
     provider = EffortRecordingProvider(reject_effort=True, status_code=401)
 
-    deltas = list(
-        stream_answer_deltas_with_llm("Học phí?", TEMPERATURE_CONTEXTS, provider=provider, reasoning_effort="high")
-    )
+    with pytest.raises(LLMStreamError) as exc_info:
+        list(stream_answer_deltas_with_llm("Học phí?", TEMPERATURE_CONTEXTS, provider=provider, reasoning_effort="high"))
 
-    # 401 không phải lỗi tham số: không gửi lại, trả câu dự phòng extractive như cũ.
+    # 401 không phải lỗi tham số: không gửi lại và không trả câu dự phòng extractive.
     assert len(provider.calls) == 1
-    assert deltas[0].text.startswith("Mô hình ngôn ngữ đang tạm thời gặp sự cố")
+    assert exc_info.value.status_code == 401
 
 
 def test_answer_with_llm_retries_without_rejected_reasoning_effort() -> None:
@@ -590,16 +589,27 @@ class FailingStreamProvider(BaseLLMProvider):
         raise ValueError("connection dropped mid-stream")
 
 
-def test_stream_answer_falls_back_to_extractive_on_failure_before_first_token() -> None:
+def test_stream_answer_raises_stream_error_before_first_token() -> None:
     provider = FailingStreamProvider(fail_before_first_token=True)
 
-    chunks = list(stream_answer_with_llm("Học phí?", TEMPERATURE_CONTEXTS, provider=provider))
-    text = "".join(chunks)
+    with pytest.raises(LLMStreamError):
+        list(stream_answer_with_llm("Học phí?", TEMPERATURE_CONTEXTS, provider=provider))
 
-    # BE-12 (AC-05): provider đã cấu hình nhưng lỗi -> "tạm thời gặp sự cố", không phải "chưa cấu hình".
-    assert text.startswith("Mô hình ngôn ngữ đang tạm thời gặp sự cố")
-    assert "Chưa cấu hình" not in text
-    assert "Nội dung học phí." in text
+
+def test_answer_with_llm_raises_when_configured_provider_fails() -> None:
+    class FailingGenerateProvider(BaseLLMProvider):
+        def is_configured(self) -> bool:
+            return True
+
+        def generate(self, messages, temperature=0.0, max_tokens=None, **kwargs) -> str:
+            raise ValueError("503 service unavailable")
+
+        def generate_stream(self, messages, temperature=0.2, max_tokens=None, **kwargs) -> Iterator[str]:
+            raise ValueError("503 service unavailable")
+            yield ""
+
+    with pytest.raises(ValueError, match="503 service unavailable"):
+        answer_with_llm("Học phí?", TEMPERATURE_CONTEXTS, provider=FailingGenerateProvider())
 
 
 def test_stream_answer_raises_stream_error_after_tokens_streamed() -> None:

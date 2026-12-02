@@ -19,14 +19,11 @@ from app.llm.base import error_status_code
 
 logger = logging.getLogger(__name__)
 
-# Lý do trả câu trả lời dự phòng extractive (BE-12): chưa cấu hình LLM, hoặc LLM đã cấu
-# hình nhưng lỗi/hết deadline. Lỗi cấu hình phía provider (401/403, key sai) cũng là
-# "unavailable" với người dùng; chi tiết nằm ở log và trang admin "thử kết nối".
+# Lý do trả câu trả lời dự phòng extractive (BE-12): chỉ giữ cho chế độ dev/eval chưa cấu hình LLM.
+# Khi LLM đã cấu hình nhưng lỗi, trả lỗi để route chuyển answer_status=error thay vì nối đoạn thô.
 FALLBACK_NOT_CONFIGURED = "not_configured"
-FALLBACK_UNAVAILABLE = "unavailable"
 _FALLBACK_INTROS = {
     FALLBACK_NOT_CONFIGURED: "Chưa cấu hình mô hình ngôn ngữ (LLM) nên mình trả về các đoạn liên quan nhất:",
-    FALLBACK_UNAVAILABLE: "Mô hình ngôn ngữ đang tạm thời gặp sự cố nên mình trả về các đoạn liên quan nhất:",
 }
 
 # Model không hỗ trợ mức suy luận (ví dụ gpt-4.1-mini với `reasoning_effort`, Gemini
@@ -68,17 +65,18 @@ def answer_with_llm(
         {"role": "user", "content": build_context_prompt(question, contexts, history)},
     ]
     try:
-        try:
-            answer = llm.generate(
-                messages, temperature=settings.llm_temperature, budget=budget, **_effort_kwargs(reasoning_effort)
-            )
-        except Exception as exc:
-            if not _rejected_effort(exc, reasoning_effort):
-                raise
-            answer = llm.generate(messages, temperature=settings.llm_temperature, budget=budget)
+        answer = llm.generate(
+            messages, temperature=settings.llm_temperature, budget=budget, **_effort_kwargs(reasoning_effort)
+        )
     except Exception as exc:
-        logger.warning("LLM generation failed: %s. Falling back to extractive answer.", describe_error(exc))
-        return _extractive_answer(contexts, FALLBACK_UNAVAILABLE)
+        if not _rejected_effort(exc, reasoning_effort):
+            logger.warning("LLM generation failed: %s.", describe_error(exc))
+            raise
+        try:
+            answer = llm.generate(messages, temperature=settings.llm_temperature, budget=budget)
+        except Exception as retry_exc:
+            logger.warning("LLM generation failed: %s.", describe_error(retry_exc))
+            raise
 
     return _normalize_answer_citations(answer, contexts)
 
@@ -96,9 +94,8 @@ def stream_answer_deltas_with_llm(
     ``reasoning_effort`` như ở ``answer_with_llm``; model từ chối tham số này trước
     token đầu tiên thì stream lại không kèm nó.
 
-    - Lỗi trước token đầu tiên: yield câu trả lời dự phòng extractive (giống ``answer_with_llm``).
-    - Lỗi sau khi đã stream một phần: raise :class:`LLMStreamError` để caller (ví dụ
-      ``/chat/stream``) gửi event báo lỗi thay vì nối thêm text dự phòng lộn xộn.
+    - Lỗi (trước hay sau token đầu tiên): raise :class:`LLMStreamError` để caller
+      (ví dụ ``/chat/stream``) lưu trạng thái lỗi và phát event báo lỗi.
     """
     if not contexts:
         yield StreamDelta(kind=CONTENT_DELTA, text=NO_CONTEXT_ANSWER)
@@ -129,13 +126,9 @@ def stream_answer_deltas_with_llm(
                 yield delta
     except Exception as exc:
         if emitted == 0:
-            logger.warning(
-                "LLM streaming failed before first token: %s. Falling back to extractive answer.",
-                describe_error(exc),
-            )
-            yield StreamDelta(kind=CONTENT_DELTA, text=_extractive_answer(contexts, FALLBACK_UNAVAILABLE))
-            return
-        logger.warning("LLM streaming failed after %d token(s): %s.", emitted, describe_error(exc))
+            logger.warning("LLM streaming failed before first token: %s.", describe_error(exc))
+        else:
+            logger.warning("LLM streaming failed after %d token(s): %s.", emitted, describe_error(exc))
         # Không nhét thông điệp của provider vào lỗi: chỉ tên lớp + mã HTTP.
         status = error_status_code(exc)
         raise LLMStreamError(
@@ -160,10 +153,32 @@ def stream_answer_with_llm(
             yield delta.text
 
 
-def _extractive_answer(contexts: list[dict], reason: str = FALLBACK_UNAVAILABLE) -> str:
+_MD_LINE_PREFIX_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)")
+
+
+def is_extractive_fallback(answer: str) -> bool:
+    """True nếu câu trả lời là đoạn trích dự phòng khi chưa cấu hình LLM."""
+    return bool(answer) and answer.startswith(_FALLBACK_INTROS[FALLBACK_NOT_CONFIGURED])
+
+
+def _clean_extractive_lines(raw: str) -> str:
+    cleaned: list[str] = []
+    for line in raw.splitlines():
+        current = line.strip()
+        while current:
+            stripped = _MD_LINE_PREFIX_RE.sub("", current, count=1).strip()
+            if stripped == current:
+                break
+            current = stripped
+        if current:
+            cleaned.append(current)
+    return " ".join(cleaned)
+
+
+def _extractive_answer(contexts: list[dict], reason: str = FALLBACK_NOT_CONFIGURED) -> str:
     excerpts = []
     for item, (citation_id, _) in zip(contexts[:3], numbered_contexts(contexts)[:3]):
-        text = " ".join(item["text"].split())
+        text = _clean_extractive_lines(item["text"])
         excerpts.append(f"- {text[:700]} [{citation_id}]")
 
     return _FALLBACK_INTROS[reason] + "\n" + "\n".join(excerpts)

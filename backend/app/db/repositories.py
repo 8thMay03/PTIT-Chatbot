@@ -10,6 +10,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    Audience,
     Chunk,
     Conversation,
     Dataset,
@@ -18,6 +19,8 @@ from app.db.models import (
     MessageSource,
     User,
 )
+from app.generation.citations import numbered_contexts
+from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
 
 
 class DatasetNotFound(RuntimeError):
@@ -106,6 +109,9 @@ def update_dataset(
     if _clear_description or description is not None:
         dataset.description = validate_dataset_description(description) if not _clear_description else None
     if enabled is not None:
+        if bool(enabled) != dataset.enabled:
+            # Bật/tắt nhóm đổi tập tài liệu được trả lời: hủy đệm của nhóm (QT6).
+            invalidate_cache_for_groups(session, [dataset.id])
         dataset.enabled = bool(enabled)
     dataset.updated_at = datetime.now(timezone.utc)
     session.flush()
@@ -130,7 +136,7 @@ def get_dataset_stats(
     pending_count = session.scalar(
         select(sa_func.count())
         .select_from(Document)
-        .where(Document.dataset_id == dataset_id, Document.status != "active")
+        .where(Document.dataset_id == dataset_id, Document.status == "needs_review")
     ) or 0
     size_bytes: int | None = None
     total = 0
@@ -301,6 +307,7 @@ def replace_knowledge_base(
     for document in documents:
         if document.dataset_id is None:
             raise ValueError(f"Tài liệu {document.source_path} chưa thuộc dataset nào.")
+    clear_answer_cache(session)
     session.execute(delete(Document))
     session.flush()
 
@@ -427,12 +434,14 @@ def save_parsed_document(session: Session, document: DocumentRecord) -> Document
         existing = Document(
             id=document.id,
             dataset_id=document.dataset_id,
-            status="parsed",
+            status="needs_review",
         )
         session.add(existing)
     else:
-        if existing.status != "active" or existing.content_hash != document.content_hash:
-            existing.status = "parsed"
+        if existing.status not in INACTIVE_DOCUMENT_STATUSES and (
+            existing.status != "active" or existing.content_hash != document.content_hash
+        ):
+            existing.status = "needs_review"
         existing.updated_at = now
         if document.dataset_id is not None:
             existing.dataset_id = document.dataset_id
@@ -449,10 +458,12 @@ def save_parsed_document(session: Session, document: DocumentRecord) -> Document
 
 def replace_document_chunks(session: Session, document: Document, chunks: list[ChunkRecord]) -> None:
     """Replace every chunk of a document; its chunks now match its parsed text."""
+    invalidate_cache_for_documents(session, [document.id])
     session.execute(delete(Chunk).where(Chunk.document_id == document.id))
     session.flush()
     session.add_all(_chunk_model(chunk) for chunk in chunks)
-    document.status = "active"
+    if document.status not in INACTIVE_DOCUMENT_STATUSES:
+        document.status = "active"
     document.updated_at = datetime.now(timezone.utc)
     session.flush()
 
@@ -476,6 +487,7 @@ def delete_document(session: Session, document_id: str) -> Document | None:
     document = session.get(Document, document_id)
     if document is None:
         return None
+    invalidate_cache_for_documents(session, [document.id])
     session.delete(document)
     session.flush()
     return document
@@ -488,6 +500,7 @@ def apply_document_move(
     new_source_path: str,
 ) -> None:
     """Cập nhật dataset/source của một tài liệu và chunk metadata đi kèm (không commit)."""
+    invalidate_cache_for_documents(session, [document.id])
     document.dataset_id = target_id
     document.source_path = new_source_path
     metadata = dict(document.document_metadata or {})
@@ -521,6 +534,7 @@ def delete_dataset_records(session: Session, dataset_id: str) -> tuple[int, list
     source_paths = [row[1] for row in rows]
     vector_ids: list[str] = []
     if document_ids:
+        invalidate_cache_for_documents(session, document_ids)
         vector_ids = list(
             session.scalars(select(Chunk.vector_id).where(Chunk.document_id.in_(document_ids)))
         )
@@ -604,6 +618,14 @@ def serialize_document(
         # Đoạn chưa có vector của mô hình nhúng đang chạy (chỉ tìm được bằng BM25).
         "stale_chunk_count": stale_chunk_count,
         "size_bytes": size_bytes,
+        # Metadata nghiệp vụ mục 2.6 (màn A2); getattr vì test cũ dùng SimpleNamespace.
+        "source": getattr(document, "source", None),
+        "is_official": bool(getattr(document, "is_official", False)),
+        "is_scanned": bool(getattr(document, "is_scanned", False)),
+        "issued_date": getattr(document, "issued_date", None),
+        "expiry_date": getattr(document, "expiry_date", None),
+        "version": getattr(document, "version", None) or 1,
+        "supersedes_id": getattr(document, "supersedes_id", None),
         "created_at": document.created_at,
         "updated_at": document.updated_at,
     }
@@ -653,7 +675,9 @@ def add_message(
     role: str,
     content: str,
     metadata: dict | None = None,
+    **columns,
 ) -> Message:
+    """``columns``: cột mục 2.6 của messages (answer_status, rewritten_question, latency_ms…)."""
     message = Message(
         id=str(uuid4()),
         conversation_id=conversation_id,
@@ -661,6 +685,7 @@ def add_message(
         content=content,
         message_metadata=metadata,
         created_at=datetime.now(timezone.utc),
+        **columns,
     )
     session.add(message)
     session.execute(
@@ -746,16 +771,68 @@ def add_message_sources(session: Session, message_id: str, sources: list[dict]) 
         session.scalars(select(Chunk.id).where(Chunk.id.in_(chunk_ids))).all()
     ) if chunk_ids else set()
 
-    session.add_all(
-        MessageSource(
-            id=str(uuid4()),
-            message_id=message_id,
-            chunk_id=source.get("chunk_id") if source.get("chunk_id") in existing_chunk_ids else None,
-            score=source.get("score"),
-            excerpt=source.get("text"),
+    numbered = numbered_contexts(sources)
+    rows = []
+    for source, (computed_no, _) in zip(sources, numbered):
+        explicit = source.get("citation_no") or source.get("citation_id")
+        rows.append(
+            MessageSource(
+                id=str(uuid4()),
+                message_id=message_id,
+                chunk_id=source.get("chunk_id") if source.get("chunk_id") in existing_chunk_ids else None,
+                citation_no=int(explicit) if explicit else computed_no,
+                score=source.get("score"),
+                excerpt=source.get("text"),
+            )
         )
-        for source in sources
+    session.add_all(rows)
+
+
+def get_document_citation_info(session: Session, document_ids: list[str]) -> dict[str, dict]:
+    """Tên văn bản, ngày ban hành, nguồn chính thức và đối tượng cho nguồn trích dẫn (Bảng 3, CN03)."""
+    ids = sorted({doc_id for doc_id in document_ids if doc_id})
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(Document.id, Document.title, Document.file_name, Document.issued_date, Document.is_official).where(
+            Document.id.in_(ids)
+        )
+    ).all()
+    audiences_by_doc: dict[str, list[dict[str, str | None]]] = {}
+    audience_rows = session.scalars(
+        select(Audience).where(Audience.document_id.in_(ids), Audience.chunk_id.is_(None))
     )
+    for item in audience_rows:
+        audiences_by_doc.setdefault(item.document_id, []).append({"cohort": item.cohort, "major": item.major})
+    return {
+        doc_id: {
+            "document_title": title or file_name,
+            "issued_date": issued.isoformat() if issued else None,
+            "is_official": bool(is_official),
+            "audiences": audiences_by_doc.get(doc_id, []),
+        }
+        for doc_id, title, file_name, issued, is_official in rows
+    }
+
+
+def get_group_contact(session: Session, document_id: str | None) -> tuple[str | None, str | None]:
+    """Phòng ban và liên hệ của nhóm chứa tài liệu; không có thì của nhóm mặc định (QT2)."""
+    group = None
+    if document_id:
+        group = session.scalar(
+            select(Dataset).join(Document, Document.dataset_id == Dataset.id).where(Document.id == document_id)
+        )
+    if group is None or not (group.department or "").strip():
+        group = session.scalar(select(Dataset).where(Dataset.is_default.is_(True))) or group
+    if group is None:
+        return None, None
+    return group.department or None, group.contact
+
+
+def get_cache_epochs(session: Session) -> dict[str, int]:
+    """cache_epoch của các nhóm đang bật, đọc trước khi truy xuất (QT6, CN13)."""
+    rows = session.execute(select(Dataset.id, Dataset.cache_epoch).where(Dataset.enabled.is_(True))).all()
+    return {group_id: epoch for group_id, epoch in rows}
 
 
 # ==========================================
@@ -883,3 +960,22 @@ def claim_anonymous_conversations(session: Session, anon_owner: str, user_owner:
         .execution_options(synchronize_session="fetch")
     )
     return result.rowcount or 0
+
+
+def invalidate_cache_for_documents(session: Session, document_ids: list[str]) -> None:
+    """QT6: hủy đệm có nguồn thuộc các tài liệu (trước khi đoạn của chúng bị thay/xóa)."""
+    from app.cache import answer_cache
+
+    answer_cache.invalidate_documents(session, document_ids)
+
+
+def invalidate_cache_for_groups(session: Session, group_ids: list[str]) -> None:
+    from app.cache import answer_cache
+
+    answer_cache.invalidate_groups(session, group_ids)
+
+
+def clear_answer_cache(session: Session) -> None:
+    from app.cache import answer_cache
+
+    answer_cache.clear_all(session)

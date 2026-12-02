@@ -277,7 +277,7 @@ def test_upload_replacement_publishes_final_source_and_metadata(upload_pipeline,
     replacement = signature + b" updated content with a different size"
 
     second = pipeline.parse_upload(filename, replacement, dataset_id=DATASET_ID)
-    assert second["status"] == "parsed"
+    assert second["status"] == "needs_review"
     # The previous chunks keep serving until the replacement is chunked.
     assert second["chunk_count"] == first["chunk_count"]
     assert store.deleted == []
@@ -439,7 +439,7 @@ def test_upload_only_parses_and_waits_for_chunking(upload_pipeline, monkeypatch)
 
     item = pipeline.parse_upload("policy.md", "# Học phí\nNội dung chờ kiểm tra".encode(), dataset_id=DATASET_ID)
 
-    assert item["status"] == "parsed"
+    assert item["status"] == "needs_review"
     assert item["chunk_count"] == 0
     assert item["markdown_edited"] is False
     assert item["parsed_at"] is not None
@@ -457,7 +457,7 @@ def test_parse_staged_upload_publishes_source(upload_pipeline, tmp_path: Path):
 
     item = pipeline.parse_staged_upload(staged, dataset_id=DATASET_ID, parser_name="text")
 
-    assert item["status"] == "parsed"
+    assert item["status"] == "needs_review"
     assert item["file_name"] == "staged-policy.md"
     assert _dataset_source("staged-policy.md").is_file()
     assert "Nội dung đã stage" in _document_row(engine, item["id"]).parsed_text
@@ -539,7 +539,7 @@ def test_chunk_document_rejects_markdown_changed_while_embedding(upload_pipeline
 
     assert _chunk_texts(engine, item["id"]) == chunks_before
     document = _document_row(engine, item["id"])
-    assert document.status == "parsed"
+    assert document.status == "needs_review"
     assert "Sửa trong lúc chia đoạn" in document.parsed_text
 
 
@@ -560,7 +560,7 @@ def test_save_markdown_marks_edit_and_chunk_step_uses_it(upload_pipeline, monkey
     edited = pipeline.save_markdown(
         item["id"], "# Chính sách\n\nNội dung sửa tay", base_hash=document.content_hash
     )
-    assert edited["status"] == "parsed"
+    assert edited["status"] == "needs_review"
     assert edited["markdown_edited"] is True
     assert edited["text"] == "# Chính sách\n\nNội dung sửa tay"
     assert edited["content_hash"] == _document_row(engine, item["id"]).content_hash != document.content_hash
@@ -590,7 +590,7 @@ def test_bulk_parse_keeps_manual_edits_but_single_reparse_replaces_them(upload_p
     assert _chunk_texts(engine, item["id"]) == chunks_before
     with sessionmaker(bind=engine)() as session:
         fresh = session.scalars(select(Document).where(Document.source_path.like("%fresh.md"))).one()
-        assert fresh.status == "parsed"
+        assert fresh.status == "needs_review"
         assert fresh.dataset_id == DATASET_ID
         assert session.scalars(select(Document).where(Document.source_path.like("%stray.md"))).first() is None
 
@@ -605,7 +605,7 @@ def test_bulk_parse_keeps_manual_edits_but_single_reparse_replaces_them(upload_p
     reparsed = pipeline.parse_path(_dataset_source("policy.pdf"), document_id=item["id"])
 
     assert reparsed["markdown_edited"] is False
-    assert reparsed["status"] == "parsed"
+    assert reparsed["status"] == "needs_review"
     assert "parser output" in _document_row(engine, item["id"]).parsed_text
 
 

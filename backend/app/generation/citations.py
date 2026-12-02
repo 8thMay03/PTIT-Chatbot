@@ -2,7 +2,7 @@ from app.ingestion.legal_units import extract_legal_units
 
 
 def public_citations(contexts: list[dict]) -> list[dict]:
-    """Build deduplicated citations without exposing paths or internal identifiers."""
+    """Build deduplicated citations without exposing file paths."""
     citations: list[dict] = []
     seen: set[tuple[str, str, str]] = set()
 
@@ -47,6 +47,10 @@ def _citation_metadata(context: dict) -> dict:
     locator = _build_locator(article, clauses, points, heading, section_path)
     return {
         "citation_id": 0,
+        # Mã đoạn/tài liệu để xem đoạn gốc (CN03) và lưu message_sources, answer_cache_sources.
+        "chunk_id": context.get("chunk_id"),
+        "document_id": context.get("document_id"),
+        "excerpt": text,
         "source_name": source_name,
         "heading": heading or None,
         "section_path": section_path or None,
@@ -79,7 +83,7 @@ def _build_locator(
     if points:
         details.append(f"Điểm {', '.join(points)}")
     if base and details:
-        return f"{base} — {'; '.join(details)}"
+        return f"{base} ({'; '.join(details)})"
     return base or ("; ".join(details) if details else None)
 
 

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Đăng nhập quản trị</title>
+<link rel="stylesheet" href="../ptit-ui.css">
+
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}a{color:#8f1d1a}a:hover{color:#7a1816}</style>
+
+<style>body{margin:0;background:#e9e7e2}</style>
+</head>
+<body>
+
+
+<div style="width: 1440px; height: 900px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; font-family: 'Be Vietnam Pro', system-ui, sans-serif; color: #1c1b1a; background: #f4f3f0; background-image: radial-gradient(#e2dfd9 1px, transparent 1px); background-size: 20px 20px">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="width: 32px; height: 32px; border-radius: 9px; background: #8f1d1a; color: #fff; display: grid; place-items: center; font: 700 14px 'Be Vietnam Pro', sans-serif">P</span>
+<span class="t-h3">Trợ lý PTIT</span>
+<span class="badge b-outline">Quản trị</span>
+</div>
+<form class="card a-rise d2" style="width: 400px; padding: 32px; display: flex; flex-direction: column; gap: 22px; box-shadow: 0 8px 24px -6px rgba(28,27,26,.12)">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 class="t-h1">Đăng nhập quản trị</h1>
+<p class="t-sm muted">Quản lý tài liệu tri thức, phiên bản văn bản và phản hồi của sinh viên.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<label class="field"><span class="t-label">Email</span><input class="input" type="email" placeholder="admin@ptit.edu.vn" autocomplete="username"></label>
+<label class="field"><span style="display: flex; justify-content: space-between"><span class="t-label">Mật khẩu</span></span><input class="input is-error" type="password" value="12345" autocomplete="current-password"><span class="err a-rise-sm d10"><svg class="ico" style="width: 14px; height: 14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>Email hoặc mật khẩu không đúng.</span></label>
+</div>
+<button class="btn btn-primary btn-block" type="submit" style="height: 40px">Đăng nhập</button>
+</form>
+<p class="t-xs subtle">Chỉ dành cho quản trị viên. Sinh viên đăng nhập tại trang trò chuyện.</p>
+</div>
+
+</body>
+</html>

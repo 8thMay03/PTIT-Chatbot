@@ -11,7 +11,7 @@ from app.ingestion.uploads import DocumentUploadError
 from app.parsers import DocumentParseError
 
 
-def _item(*, document_id: str = "doc-1", file_name: str = "a.md", status: str = "parsed") -> dict:
+def _item(*, document_id: str = "doc-1", file_name: str = "a.md", status: str = "needs_review") -> dict:
     return {
         "id": document_id,
         "title": Path(file_name).stem,

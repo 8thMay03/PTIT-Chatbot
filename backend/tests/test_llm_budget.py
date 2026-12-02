@@ -16,12 +16,11 @@ from app.api import routes
 from app.generation.multi_query import MULTI_QUERY_SYSTEM_PROMPT, VietnameseMultiQueryGenerator
 from app.generation.query_rewriter import REWRITE_SYSTEM_PROMPT, VietnameseQueryRewriter
 from app.generation.rag_chain import RagChain
-from app.llm import LLMBudget, LLMDeadlineExceeded, OpenAIProvider
+from app.llm import LLMBudget, LLMDeadlineExceeded, LLMProviderError, OpenAIProvider
 from app.main import app
 from fastapi.testclient import TestClient
 
 DEADLINE = 60.0
-UNAVAILABLE_PREFIX = "Mô hình ngôn ngữ đang tạm thời gặp sự cố"
 
 
 class FakeClock:
@@ -185,10 +184,10 @@ def test_hanging_llm_turn_finishes_within_deadline(clock, llm_steps_enabled) -> 
     transport = LLMTransport(clock, behaviour="hang")
     started = clock.now
 
-    result = _chain(_provider(transport)).answer("Học phí bao nhiêu?", budget=LLMBudget(DEADLINE, clock=clock))
+    with pytest.raises(LLMProviderError):
+        _chain(_provider(transport)).answer("Học phí bao nhiêu?", budget=LLMBudget(DEADLINE, clock=clock))
 
     assert clock.now - started <= DEADLINE + 1e-6
-    assert result["answer"].startswith(UNAVAILABLE_PREFIX)
     # Rewrite chỉ được nửa thời gian (30s) rồi đánh dấu LLM sập -> multi-query bỏ LLM;
     # sinh câu trả lời dùng phần còn lại.
     assert transport.calls == [("rewrite", pytest.approx(30)), ("answer", pytest.approx(30))]
@@ -199,7 +198,8 @@ def test_failed_optional_step_marks_degraded_and_skips_multi_query(clock, llm_st
     budget = LLMBudget(DEADLINE, clock=clock)
     started = clock.now
 
-    result = _chain(_provider(transport)).answer("Học phí bao nhiêu?", budget=budget)
+    with pytest.raises(LLMProviderError):
+        _chain(_provider(transport)).answer("Học phí bao nhiêu?", budget=budget)
 
     steps = [step for step, _ in transport.calls]
     assert steps.count("rewrite") == 3
@@ -207,23 +207,23 @@ def test_failed_optional_step_marks_degraded_and_skips_multi_query(clock, llm_st
     # Bước sinh câu trả lời vẫn được thử (bước bắt buộc).
     assert steps.count("answer") >= 1
     assert budget.degraded is True
-    assert result["answer"].startswith(UNAVAILABLE_PREFIX)
     assert clock.now - started <= DEADLINE
 
 
 def test_little_time_left_skips_optional_steps(clock, llm_steps_enabled) -> None:
     transport = LLMTransport(clock, behaviour="hang")
 
-    result = _chain(_provider(transport)).answer("Học phí bao nhiêu?", budget=LLMBudget(8, clock=clock))
+    with pytest.raises(LLMProviderError):
+        _chain(_provider(transport)).answer("Học phí bao nhiêu?", budget=LLMBudget(8, clock=clock))
 
     assert transport.calls == [("answer", pytest.approx(8))]
-    assert result["answer"].startswith(UNAVAILABLE_PREFIX)
 
 
 def test_without_budget_behaviour_is_unchanged(clock, llm_steps_enabled) -> None:
     transport = LLMTransport(clock, behaviour="503")
 
-    _chain(_provider(transport)).answer("Học phí bao nhiêu?")
+    with pytest.raises(LLMProviderError):
+        _chain(_provider(transport)).answer("Học phí bao nhiêu?")
 
     steps = [step for step, _ in transport.calls]
     # Không có budget (gọi trực tiếp/eval): mỗi bước thử đủ 1 + LLM_MAX_RETRIES lần.
@@ -244,25 +244,23 @@ def hanging_chat(api_db, clock, llm_steps_enabled, monkeypatch) -> LLMTransport:
     return transport
 
 
-def test_chat_route_returns_fallback_before_deadline(hanging_chat, clock) -> None:
+def test_chat_route_returns_503_before_deadline(hanging_chat, student_client, clock) -> None:
     started = clock.now
 
-    response = TestClient(app).post("/api/chat", json={"message": "Học phí bao nhiêu?"})
+    response = student_client.post("/api/chat", json={"message": "Học phí bao nhiêu?"})
 
-    assert response.status_code == 200
-    assert response.json()["answer"].startswith(UNAVAILABLE_PREFIX)
+    assert response.status_code == 503
     assert clock.now - started <= DEADLINE + 1e-6
     assert response.headers["X-Request-ID"]
 
 
-def test_chat_stream_returns_fallback_before_deadline(hanging_chat, clock) -> None:
+def test_chat_stream_returns_error_before_deadline(hanging_chat, student_client, clock) -> None:
     started = clock.now
 
-    response = TestClient(app).post("/api/chat/stream", json={"message": "Học phí bao nhiêu?"})
+    response = student_client.post("/api/chat/stream", json={"message": "Học phí bao nhiêu?"})
 
     events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
-    assert events[-1]["type"] == "done"
-    assert events[-1]["answer"].startswith(UNAVAILABLE_PREFIX)
+    assert events[-1]["type"] == "error"
     assert clock.now - started <= DEADLINE + 1e-6
     steps = [step for step, _ in hanging_chat.calls]
     assert steps == ["rewrite", "answer"]

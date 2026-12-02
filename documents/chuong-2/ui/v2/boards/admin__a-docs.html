@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Admin danh sách tài liệu</title>
+<link rel="stylesheet" href="../ptit-ui.css">
+
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}a{color:#8f1d1a}a:hover{color:#7a1816}
+.nav{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:6px;font:500 14px 'Be Vietnam Pro',sans-serif;color:#3d3a36}
+.nav.on{background:#fff;color:#1c1b1a;box-shadow:0 1px 2px rgba(28,27,26,.06);border:1px solid #e7e5e0}
+.nav .n{margin-left:auto;font:500 12px 'Be Vietnam Pro',sans-serif;color:#8a857d}
+.tab{height:32px;padding:0 12px;border-radius:6px;border:0;background:none;font:500 13px 'Be Vietnam Pro',sans-serif;color:#6b6760;display:inline-flex;align-items:center;gap:6px}
+.tab.on{background:#fff;color:#1c1b1a;box-shadow:0 1px 2px rgba(28,27,26,.08)}
+.tab .c{font-size:12px;color:#8a857d}
+table{width:100%;border-collapse:collapse}
+th{font:500 12px 'Be Vietnam Pro',sans-serif;color:#6b6760;text-align:left;padding:10px 16px;border-bottom:1px solid #e7e5e0;background:#fafaf8}
+td{font:400 14px 'Be Vietnam Pro',sans-serif;padding:12px 16px;border-bottom:1px solid #efede9;vertical-align:middle}
+tr:last-child td{border-bottom:0}</style>
+
+<style>body{margin:0;background:#e9e7e2}</style>
+</head>
+<body>
+
+
+<div style="width: 1440px; height: 900px; display: flex; font-family: 'Be Vietnam Pro', system-ui, sans-serif; color: #1c1b1a; background: #fafaf8">
+<nav aria-label="Điều hướng quản trị" style="width: 232px; flex: none; background: #f4f3f0; border-right: 1px solid #e7e5e0; padding: 14px 12px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 2px 6px 16px"><span style="width: 26px; height: 26px; border-radius: 7px; background: #8f1d1a; color: #fff; display: grid; place-items: center; font: 700 12px 'Be Vietnam Pro', sans-serif">P</span><div><div class="t-h3" style="line-height: 18px">Trợ lý PTIT</div><div class="t-xs muted">Quản trị</div></div></div>
+<a class="nav on" href="#"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg>Tài liệu tri thức<span class="n">4</span></a>
+<a class="nav" href="#"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Phản hồi<span class="badge b-primary" style="margin-left: auto; height: 20px">3</span></a>
+<a class="nav" href="#"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Cấu hình thực nghiệm</a>
+<div style="flex: 1"></div>
+<div class="sep"></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 4px 0"><span style="width: 30px; height: 30px; border-radius: 999px; background: #e7e5e0; display: grid; place-items: center; font: 600 12px 'Be Vietnam Pro', sans-serif">A</span><div style="flex: 1; min-width: 0"><div class="t-label">Quản trị viên</div><div class="t-xs muted">admin@gmail.com</div></div><button class="btn btn-ghost btn-icon btn-sm" type="button" aria-label="Đăng xuất"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></div>
+</nav>
+
+<main style="flex: 1; min-width: 0; padding: 28px 40px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div><h1 class="t-h1">Tài liệu tri thức</h1><p class="t-sm muted" style="margin-top: 4px">Văn bản đang dùng để trả lời sinh viên. Bản đã bị thay thế hoặc hết hạn không được truy xuất.</p></div>
+<button class="btn btn-primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>Tải lên tài liệu</button>
+</div>
+
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+<div style="display: inline-flex; gap: 2px; padding: 3px; background: #efede9; border-radius: 8px">
+<button class="tab on" type="button">Tất cả <span class="c">4</span></button>
+<button class="tab" type="button">Đang hiệu lực <span class="c">2</span></button>
+<button class="tab" type="button">Chờ kiểm tra <span class="c">1</span></button>
+<button class="tab" type="button">Đã bị thay thế <span class="c">1</span></button>
+</div>
+<div class="select" style="width: 220px"><span class="t-sm"><span class="muted">Nhóm:</span> Tất cả nhóm</span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#8a857d" stroke-width="2" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg></div>
+</div>
+
+<div class="card" style="overflow: hidden">
+<table>
+<thead><tr><th style="width: 34%">Tên văn bản</th><th>Nhóm</th><th>Ban hành</th><th>Hết hạn</th><th>Áp dụng</th><th>Phiên bản</th><th>Trạng thái</th><th style="width: 48px"><span style="position: absolute; left: -9999px">Thao tác</span></th></tr></thead>
+<tbody>
+<tr class="a-rise-sm d2"><td><div style="font-weight: 500">Sổ tay sinh viên khóa D24 (bản thử nghiệm)</div><div class="t-xs muted">so-tay-thu-nghiem-v1.docx · 10 đoạn</div></td><td><span class="badge" style="background:#ebe7f5;color:#4b3c80">Học vụ</span></td><td class="muted">01/11/2026</td><td class="muted">01/02/2028</td><td class="t-sm">D24</td><td class="t-sm">v1</td><td><span class="badge b-success"><span class="dot"></span>Đang hiệu lực</span></td><td><button class="btn btn-ghost btn-icon btn-sm" type="button" aria-label="Thao tác"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr class="a-rise-sm d3"><td><div style="font-weight: 500">Sổ tay sinh viên khóa D21</div><div class="t-xs muted">so-tay-sinh-vien-d21.pdf · bản scan</div></td><td><span class="badge" style="background:#e6eef6;color:#2c4d6e">Đời sống SV</span></td><td class="muted">04/11/2026</td><td class="subtle">—</td><td class="t-sm">D21</td><td class="t-sm">v1</td><td><span class="badge b-warning"><span class="dot"></span>Chờ kiểm tra</span></td><td><button class="btn btn-outline btn-sm" type="button">Kiểm tra</button></td></tr>
+<tr class="a-rise-sm d4"><td><div style="font-weight: 500">Hướng dẫn làm vé tháng xe buýt, tàu điện</div><div class="t-xs muted">HD làm vé tháng xe bus, tàu điện.docx · 6 đoạn</div></td><td><span class="badge" style="background:#e6eef6;color:#2c4d6e">Đời sống SV</span></td><td class="muted">01/09/2026</td><td class="subtle">—</td><td class="t-sm muted">Tất cả</td><td class="t-sm">v2</td><td><span class="badge b-success"><span class="dot"></span>Đang hiệu lực</span></td><td><button class="btn btn-ghost btn-icon btn-sm" type="button" aria-label="Thao tác"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr class="a-rise-sm d5" style="opacity: .7"><td><div style="font-weight: 500">Hướng dẫn làm vé tháng xe buýt, tàu điện</div><div class="t-xs muted">Thay bằng v2 ngày 01/09/2026</div></td><td><span class="badge" style="background:#e6eef6;color:#2c4d6e">Đời sống SV</span></td><td class="muted">01/08/2026</td><td class="subtle">—</td><td class="t-sm muted">Tất cả</td><td class="t-sm">v1</td><td><span class="badge b-muted"><span class="dot"></span>Đã bị thay thế</span></td><td><button class="btn btn-ghost btn-icon btn-sm" type="button" aria-label="Thao tác"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+</tbody>
+</table>
+</div>
+<div class="alert alert-warning a-rise-sm d8" style="max-width: 640px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></svg><div class="t-sm"><b style="font-weight: 600">1 tài liệu chờ kiểm tra.</b> Sinh viên chưa nhận được câu trả lời từ tài liệu này cho tới khi bạn xác nhận nội dung.</div></div>
+</main>
+</div>
+
+</body>
+</html>

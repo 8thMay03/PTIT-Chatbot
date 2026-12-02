@@ -76,6 +76,7 @@ from app.parsers import (
     resolve_parser_name,
 )
 from app.retrieval.bm25 import invalidate_bm25_cache
+from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
 from app.vectordb import VectorStore, create_vector_store
 
 
@@ -404,7 +405,11 @@ class IngestionPipeline:
         """
         init_db()
         with SessionLocal() as session:
-            query = select(Document).options(undefer(Document.parsed_text))
+            query = (
+                select(Document)
+                .options(undefer(Document.parsed_text))
+                .where(Document.status.not_in(INACTIVE_DOCUMENT_STATUSES))
+            )
             if dataset_id is not None:
                 from app.db.models import Dataset as _Dataset
 
@@ -673,7 +678,10 @@ class IngestionPipeline:
                     Document.id,
                     Document.source_path,
                     Document.document_metadata,
-                ).where(Document.dataset_id == dataset_id)
+                ).where(
+                    Document.dataset_id == dataset_id,
+                    Document.status.not_in(INACTIVE_DOCUMENT_STATUSES),
+                )
             ).all()
         jobs = []
         skipped_edited = 0

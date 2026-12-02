@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Admin chi tiết tài liệu</title>
+<link rel="stylesheet" href="../ptit-ui.css">
+
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}a{color:#8f1d1a}a:hover{color:#7a1816}
+.nav{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:6px;font:500 14px 'Be Vietnam Pro',sans-serif;color:#3d3a36}
+.nav.on{background:#fff;color:#1c1b1a;box-shadow:0 1px 2px rgba(28,27,26,.06);border:1px solid #e7e5e0}
+.nav .n{margin-left:auto;font:500 12px 'Be Vietnam Pro',sans-serif;color:#8a857d}
+.tab{height:32px;padding:0 12px;border-radius:6px;border:0;background:none;font:500 13px 'Be Vietnam Pro',sans-serif;color:#6b6760;display:inline-flex;align-items:center;gap:6px}
+.tab.on{background:#fff;color:#1c1b1a;box-shadow:0 1px 2px rgba(28,27,26,.08)}
+.kv{display:flex;flex-direction:column;gap:2px}
+.kv span:first-child{font:500 12px 'Be Vietnam Pro',sans-serif;color:#8a857d}
+.kv span:last-child{font:400 14px 'Be Vietnam Pro',sans-serif}
+.chunk{display:grid;grid-template-columns:64px minmax(0,1fr);gap:16px;padding:16px 20px;border-bottom:1px solid #efede9}
+.chunk:last-child{border-bottom:0}
+.cl{display:flex;gap:8px;font-size:14px;line-height:22px;color:#3d3a36}
+.cl b{font-weight:500;color:#8a857d;min-width:16px}</style>
+
+<style>body{margin:0;background:#e9e7e2}</style>
+</head>
+<body>
+
+
+<div style="width: 1440px; height: 900px; display: flex; font-family: 'Be Vietnam Pro', system-ui, sans-serif; color: #1c1b1a; background: #fafaf8">
+<nav aria-label="Điều hướng quản trị" style="width: 232px; flex: none; background: #f4f3f0; border-right: 1px solid #e7e5e0; padding: 14px 12px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 2px 6px 16px"><span style="width: 26px; height: 26px; border-radius: 7px; background: #8f1d1a; color: #fff; display: grid; place-items: center; font: 700 12px 'Be Vietnam Pro', sans-serif">P</span><div><div class="t-h3" style="line-height: 18px">Trợ lý PTIT</div><div class="t-xs muted">Quản trị</div></div></div>
+<a class="nav on" href="#"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg>Tài liệu tri thức<span class="n">4</span></a>
+<a class="nav" href="#"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Phản hồi<span class="badge b-primary" style="margin-left: auto; height: 20px">3</span></a>
+<a class="nav" href="#"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Cấu hình thực nghiệm</a>
+</nav>
+
+<main style="flex: 1; min-width: 0; padding: 24px 40px; display: flex; flex-direction: column; gap: 20px">
+<div class="t-xs muted">Tài liệu tri thức <span class="subtle">/</span> <span style="color: #1c1b1a">Chi tiết</span></div>
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-top: -10px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1 class="t-h1">Sổ tay sinh viên khóa D24 (bản thử nghiệm)</h1>
+<div style="display: flex; gap: 6px; align-items: center"><span class="badge b-success"><span class="dot"></span>Đang hiệu lực</span><span class="badge" style="background:#ebe7f5;color:#4b3c80">Học vụ</span><span class="t-xs muted">so-tay-thu-nghiem-v1.docx · v1</span></div>
+</div>
+<div style="display: flex; gap: 8px">
+<button class="btn btn-outline" type="button">Sửa thông tin</button>
+<button class="btn btn-outline" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg>Cập nhật phiên bản</button>
+<button class="btn btn-ghost btn-icon" type="button" aria-label="Xóa tài liệu"><svg viewBox="0 0 24 24" fill="none" stroke="#b42318" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+</div>
+</div>
+
+<div class="card" style="padding: 16px 20px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px">
+<div class="kv"><span>Nguồn ban hành</span><span>Phòng Giáo vụ</span></div>
+<div class="kv"><span>Văn bản chính thức</span><span>Có</span></div>
+<div class="kv"><span>Ban hành</span><span>01/11/2026</span></div>
+<div class="kv"><span>Hết hạn</span><span>01/02/2028</span></div>
+<div class="kv"><span>Áp dụng</span><span>D24 · Tất cả ngành</span></div>
+<div class="kv"><span>Lập chỉ mục</span><span>10 đoạn · 01/12/2026</span></div>
+</div>
+
+<div style="display: flex; align-items: center; justify-content: space-between">
+<div style="display: inline-flex; gap: 2px; padding: 3px; background: #efede9; border-radius: 8px">
+<button class="tab on" type="button">Theo Điều, Khoản <span class="t-xs subtle">10</span></button>
+<button class="tab" type="button">Chia cố định <span class="t-xs subtle">0</span></button>
+</div>
+<span class="t-xs muted">Mỗi đoạn là một đơn vị truy xuất; sinh viên thấy đúng đoạn này trong nguồn trích dẫn.</span>
+</div>
+
+<div class="card" style="overflow: hidden; flex: 1">
+<div class="chunk a-rise-sm d3"><span class="t-xs subtle" style="padding-top: 3px">#6</span><div style="display: flex; flex-direction: column; gap: 8px"><div style="display: flex; gap: 8px; align-items: center"><span class="t-h3">Điều 6. Học phí</span><span class="t-xs muted">Chương III · Học phí và học bổng</span></div><div class="cl"><b>1.</b><span>Học phí năm học 2026–2027 là 650.000 đồng một tín chỉ.</span></div><div class="cl"><b>2.</b><span>Sinh viên nộp học phí trong 04 tuần đầu của mỗi học kỳ qua tài khoản ngân hàng của Học viện.</span></div><div class="cl"><b>3.</b><span>Quá hạn nộp học phí, sinh viên bị khóa tài khoản đăng ký học phần của học kỳ sau.</span></div></div></div>
+<div class="chunk a-rise-sm d4"><span class="t-xs subtle" style="padding-top: 3px">#7</span><div style="display: flex; flex-direction: column; gap: 8px"><div style="display: flex; gap: 8px; align-items: center"><span class="t-h3">Điều 7. Học bổng khuyến khích học tập</span><span class="t-xs muted">Chương III · Học phí và học bổng</span></div><div class="cl"><b>1.</b><span>Học bổng xét theo từng học kỳ cho sinh viên có điểm trung bình học kỳ từ 3,2 trở lên và điểm rèn luyện từ 70 trở lên.</span></div><div class="cl"><b>2.</b><span>Sinh viên không cần nộp hồ sơ; Phòng Công tác sinh viên tự xét theo kết quả học tập.</span></div></div></div>
+<div class="chunk a-rise-sm d5"><span class="t-xs subtle" style="padding-top: 3px">#8</span><div style="display: flex; flex-direction: column; gap: 8px"><div style="display: flex; gap: 8px; align-items: center"><span class="t-h3">Điều 8. Ký túc xá</span><span class="t-xs muted">Chương IV · Đời sống sinh viên</span></div><div class="cl"><b>1.</b><span>Sinh viên đăng ký ở ký túc xá trực tuyến trước ngày 15 tháng 8 hằng năm.</span></div></div></div>
+</div>
+</main>
+</div>
+
+</body>
+</html>

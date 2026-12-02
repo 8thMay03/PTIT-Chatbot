@@ -98,8 +98,8 @@ def test_vector_context_copies_legal_metadata_only_when_present() -> None:
 
 def test_bm25_snapshot_copies_legal_metadata_only_when_present(monkeypatch) -> None:
     rows = [
-        (_row({"heading": "Điều 33. Cảnh báo", **LEGAL}), "ds1"),
-        (_row({"heading": "Điều 33. Cảnh báo"}), "ds1"),
+        (_row({"heading": "Điều 33. Cảnh báo", **LEGAL}), "ds1", None),
+        (_row({"heading": "Điều 33. Cảnh báo"}), "ds1", None),
     ]
 
     @contextmanager
@@ -139,7 +139,7 @@ def test_parent_collapse_takes_legal_metadata_from_evidence_child() -> None:
     assert results[0]["evidence_text"] == "b) y"
     assert results[0]["legal_clauses"] == ["2"]
     assert results[0]["legal_points"] == ["b"]
-    assert public_citations(results)[0]["locator"] == "Điều 33. Cảnh báo — Khoản 2; Điểm b"
+    assert public_citations(results)[0]["locator"] == "Điều 33. Cảnh báo (Khoản 2; Điểm b)"
 
 
 def test_parent_collapse_drops_legal_metadata_when_evidence_child_has_none() -> None:
@@ -153,7 +153,7 @@ def test_parent_collapse_drops_legal_metadata_when_evidence_child_has_none() -> 
 
     assert "legal_clauses" not in results[0]
     # Đường dự phòng: không biết Khoản đang mở, chỉ còn Điểm.
-    assert public_citations(results)[0]["locator"] == "Điều 33. Cảnh báo — Điểm b"
+    assert public_citations(results)[0]["locator"] == "Điều 33. Cảnh báo (Điểm b)"
 
 
 def test_citation_prefers_metadata_even_when_empty() -> None:

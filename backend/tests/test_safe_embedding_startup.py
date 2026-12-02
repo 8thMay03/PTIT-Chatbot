@@ -169,9 +169,10 @@ def chunk_db(monkeypatch):
     engine.dispose()
 
 
-def _chat_client() -> TestClient:
-    test_client = TestClient(app)
-    test_client.cookies.set("ptit_sid", secrets.token_urlsafe(32), path="/api")
+def _chat_client(session_factory) -> TestClient:
+    from tests.conftest import student_client_for
+
+    test_client, _ = student_client_for(session_factory)
     return test_client
 
 
@@ -278,7 +279,7 @@ def test_health_reports_embedding_state(client, not_configured, db_ok, monkeypat
 # ==========================================
 @pytest.mark.parametrize("path", CHAT_PATHS)
 def test_chat_returns_503_before_limits_and_db(path, not_configured, api_db, chat_calls) -> None:
-    test_client = _chat_client()
+    test_client = _chat_client(api_db)
     response = test_client.post(path, json={"message": "Học phí bao nhiêu?"})
 
     assert response.status_code == 503, response.text
@@ -292,7 +293,7 @@ def test_chat_returns_503_before_limits_and_db(path, not_configured, api_db, cha
 
 @pytest.mark.parametrize("path", CHAT_PATHS)
 def test_chat_validation_errors_come_before_503(path, not_configured, api_db, chat_calls) -> None:
-    test_client = _chat_client()
+    test_client = _chat_client(api_db)
     assert test_client.post(path, json={"message": "   "}).status_code == 400
     assert test_client.post(path, json={}).status_code == 422
 
@@ -319,7 +320,7 @@ def test_chunk_routes_return_503_without_writing(admin_client, not_configured, c
 def test_saving_key_via_config_enables_chat_without_restart(
     admin_client, not_configured, encryption_key, api_db, chat_calls, db_ok, fake_openai
 ) -> None:
-    test_client = _chat_client()
+    test_client = _chat_client(api_db)
     assert test_client.post("/api/chat", json={"message": "Học phí?"}).status_code == 503
 
     response = admin_client.put("/api/config", json={"llm": {"openai_api_key": UNIT_TEST_KEY}})
@@ -360,7 +361,7 @@ def test_selecting_embedding_profile_applies_now_when_not_running(
     assert runtime["load_error"] is None
     assert UNIT_TEST_KEY not in response.text
 
-    assert _chat_client().post("/api/chat/stream", json={"message": "Học phí?"}).status_code == 200
+    assert _chat_client(api_db).post("/api/chat/stream", json={"message": "Học phí?"}).status_code == 200
     assert chat_calls["retrieve"] == ["Học phí?"]
     assert [model.api_key for model in fake_openai.created] == [UNIT_TEST_KEY]
     assert _health(admin_client)["embedding"] == "ready"
@@ -429,7 +430,7 @@ def test_wrong_dimension_vectors_are_never_written(
     assert store.added == []
 
     assert _health(admin_client)["embedding"] == "error"
-    assert _chat_client().post("/api/chat", json={"message": "Học phí?"}).status_code == 503
+    assert _chat_client(api_db).post("/api/chat", json={"message": "Học phí?"}).status_code == 503
     _assert_chunk_routes_503(admin_client, factory, store, "384")
 
 

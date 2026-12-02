@@ -23,24 +23,23 @@ def _ids(test_client: TestClient) -> set[str]:
     return {item["id"] for item in response.json()["conversations"]}
 
 
-def test_deletes_all_anonymous_conversations_and_messages(api_db, rag_mocks) -> None:  # noqa: F811
-    browser = TestClient(app)
-    first = _chat(browser, "Học phí?").json()["conversation_id"]
-    second = _chat(browser, "Lịch thi?").json()["conversation_id"]
-    assert _ids(browser) == {first, second}
+def test_deletes_all_user_conversations_and_messages(api_db, rag_mocks, student_client) -> None:  # noqa: F811
+    first = _chat(student_client, "Học phí?").json()["conversation_id"]
+    second = _chat(student_client, "Lịch thi?").json()["conversation_id"]
+    assert _ids(student_client) == {first, second}
 
-    response = browser.delete("/api/conversations")
+    response = student_client.delete("/api/conversations")
 
     assert response.status_code == 200, response.text
     assert response.json() == {"deleted": 2}
-    assert _ids(browser) == set()
-    assert browser.get(f"/api/conversations/{first}").status_code == 404
+    assert _ids(student_client) == set()
+    assert student_client.get(f"/api/conversations/{first}").status_code == 404
     with api_db() as db:
         assert db.scalar(select(func.count(Message.id)).where(Message.conversation_id.in_([first, second]))) == 0
 
 
-def test_owner_without_conversations_gets_zero(api_db) -> None:
-    response = TestClient(app).delete("/api/conversations")
+def test_owner_without_conversations_gets_zero(api_db, student_client) -> None:
+    response = student_client.delete("/api/conversations")
 
     assert response.status_code == 200, response.text
     assert response.json() == {"deleted": 0}
@@ -55,26 +54,28 @@ def test_does_not_touch_other_owners(api_db, rag_mocks, register_user) -> None: 
     register_user(other_account, email=OTHER_EMAIL)
     other_id = _chat(other_account, "Học bổng?").json()["conversation_id"]
 
-    anonymous = TestClient(app)
-    anonymous_id = _chat(anonymous, "Rèn luyện?").json()["conversation_id"]
+    third_account = TestClient(app)
+    register_user(third_account, email="ban2@stu.ptit.edu.vn")
+    third_id = _chat(third_account, "Rèn luyện?").json()["conversation_id"]
 
     assert account.delete("/api/conversations").json() == {"deleted": 1}
 
     assert _ids(account) == set()
     assert _ids(other_account) == {other_id}
-    assert _ids(anonymous) == {anonymous_id}
+    assert _ids(third_account) == {third_id}
     with api_db() as db:
         assert db.get(Conversation, account_id) is None
         assert db.get(Conversation, other_id) is not None
 
 
-def test_admin_cookie_does_not_change_owner(api_db, rag_mocks, admin_client) -> None:  # noqa: F811
-    """Admin xoá toàn bộ ở trang chat chỉ xoá hội thoại của chính trình duyệt đó."""
-    student = TestClient(app)
+def test_admin_cookie_does_not_change_owner(api_db, rag_mocks, make_student_client, login_admin) -> None:  # noqa: F811
+    """Admin xoá toàn bộ ở trang chat chỉ xoá hội thoại của chính phiên SV đó."""
+    student = make_student_client("B21DCCN001")
     student_id = _chat(student, "Học phần?").json()["conversation_id"]
-    admin_own = _chat(admin_client, "Câu hỏi của admin").json()["conversation_id"]
+    admin_browser = login_admin(make_student_client("B21DCCN002"))
+    admin_own = _chat(admin_browser, "Câu hỏi của admin").json()["conversation_id"]
 
-    response = admin_client.delete("/api/conversations")
+    response = admin_browser.delete("/api/conversations")
 
     assert response.status_code == 200, response.text
     assert response.json() == {"deleted": 1}
@@ -84,13 +85,12 @@ def test_admin_cookie_does_not_change_owner(api_db, rag_mocks, admin_client) -> 
         assert db.get(Conversation, student_id) is not None
 
 
-def test_single_delete_route_still_works(api_db, rag_mocks) -> None:  # noqa: F811
+def test_single_delete_route_still_works(api_db, rag_mocks, student_client) -> None:  # noqa: F811
     """Route mới không đè ``DELETE /conversations/{id}``."""
-    browser = TestClient(app)
-    keep = _chat(browser, "Giữ lại").json()["conversation_id"]
-    drop = _chat(browser, "Xoá đi").json()["conversation_id"]
+    keep = _chat(student_client, "Giữ lại").json()["conversation_id"]
+    drop = _chat(student_client, "Xoá đi").json()["conversation_id"]
 
-    response = browser.delete(f"/api/conversations/{drop}")
+    response = student_client.delete(f"/api/conversations/{drop}")
 
     assert response.json() == {"id": drop, "deleted": True}
-    assert _ids(browser) == {keep}
+    assert _ids(student_client) == {keep}

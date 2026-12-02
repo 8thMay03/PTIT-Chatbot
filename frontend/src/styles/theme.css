@@ -1,0 +1,235 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--ui-border);
+  --color-input: var(--input);
+  --color-ring: var(--ui-ring);
+  --radius-sm: var(--v2-radius-sm);
+  --radius-md: var(--v2-radius);
+  --radius-lg: var(--v2-radius-lg);
+  --radius-xl: var(--v2-radius-xl);
+  --shadow-xs: var(--v2-shadow-xs);
+  --shadow-sm: var(--v2-shadow-sm);
+  --shadow-md: var(--v2-shadow-md);
+  --shadow-lg: var(--v2-shadow-lg);
+  --font-sans: var(--font-v2);
+}
+
+@layer base {
+  * {
+    border-color: var(--ui-border);
+    outline-color: color-mix(in srgb, var(--ui-ring) 50%, transparent);
+  }
+
+  body {
+    font-family: var(--font-v2);
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+  }
+}
+
+.prose {
+  font-size: 15px;
+  line-height: 26px;
+  color: var(--foreground);
+}
+
+.prose strong {
+  font-weight: 600;
+}
+
+.prose li,
+.prose blockquote,
+.prose td,
+.prose label {
+  font-weight: 400;
+}
+
+.v2-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background-color: var(--primary);
+  animation: v2-blink 1s steps(1) infinite;
+}
+
+.v2-delta-fade {
+  animation: v2-fade 100ms ease-out both;
+}
+
+@keyframes v2-blink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes v2-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-cursor,
+  .v2-delta-fade {
+    animation: none !important;
+  }
+}
+
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  margin: 10px 0 6px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+
+.prose h1:first-child,
+.prose h2:first-child,
+.prose h3:first-child,
+.prose h4:first-child,
+.prose h5:first-child,
+.prose h6:first-child {
+  margin-top: 0;
+}
+
+.prose p {
+  margin: 0 0 10px;
+}
+
+.prose p:last-child {
+  margin-bottom: 0;
+}
+
+.prose ul,
+.prose ol {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+.prose ul {
+  list-style: disc;
+}
+
+.prose ol {
+  list-style: decimal;
+}
+
+.prose li {
+  margin: 4px 0;
+}
+
+.prose blockquote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--ui-border);
+  color: var(--muted-foreground);
+}
+
+.prose code {
+  border-radius: 4px;
+  background: var(--muted);
+  padding: 1px 5px;
+  font-size: 13px;
+}
+
+.prose pre {
+  margin: 8px 0;
+  overflow-x: auto;
+  border-radius: var(--v2-radius);
+  background: var(--muted);
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.prose pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.prose th,
+.prose td {
+  border: 1px solid var(--ui-border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.prose th {
+  background: var(--muted);
+  font-weight: 500;
+}
+
+.citation-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 5px;
+  border: 1px solid var(--ui-border);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: 600 11px/1 var(--font-v2);
+  vertical-align: 1px;
+  cursor: pointer;
+  transition: background-color 150ms, border-color 150ms, color 150ms;
+}
+
+.citation-chip:hover,
+.citation-chip[data-active="true"] {
+  background: var(--primary-soft);
+  border-color: #ecd3d1;
+  color: var(--primary);
+}
+
+.app-loading {
+  min-height: 100dvh;
+  background: var(--background);
+}

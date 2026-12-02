@@ -1,0 +1,128 @@
+[
+  {
+    "file": "Main.html",
+    "png": "Main.png",
+    "title": "Nền tảng: token, component, thông báo, chuyển động",
+    "w": 1440,
+    "h": 2080
+  },
+  {
+    "file": "chat__m-login.html",
+    "png": "chat__m-login.png",
+    "title": "M1 · Đăng nhập (trình duyệt điện thoại) — CN01",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "chat__m-home.html",
+    "png": "chat__m-home.png",
+    "title": "M2 · Hội thoại mới, câu hỏi phổ biến — CN04",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "chat__m-streaming.html",
+    "png": "chat__m-streaming.png",
+    "title": "M3 · Đang tìm → hiển thị dần — UC02 b2–8",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "chat__m-answer.html",
+    "png": "chat__m-answer.png",
+    "title": "M4 · Trả lời xong: trích dẫn, đối tượng, liên quan, đánh giá — UC02 b9, QT4, QT5",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "chat__m-sources.html",
+    "png": "chat__m-sources.png",
+    "title": "M5 · Nguồn (drawer Vaul) — UC03 b1–2",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "chat__m-original.html",
+    "png": "chat__m-original.png",
+    "title": "M6 · Đoạn văn bản gốc — UC03 b3–4, 4a",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "chat__m-states.html",
+    "png": "chat__m-states.png",
+    "title": "M7 · Từ chối / không đủ căn cứ — QT7, QT2",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "chat__m-error.html",
+    "png": "chat__m-error.png",
+    "title": "M8 · Lỗi LLM, mất mạng + góp ý — UC02 8a, UC06",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "chat__w-login.html",
+    "png": "chat__w-login.png",
+    "title": "W1 · Đăng nhập web 1440 — CN01",
+    "w": 1440,
+    "h": 900
+  },
+  {
+    "file": "chat__w-home.html",
+    "png": "chat__w-home.png",
+    "title": "W1b · Web 1440: hội thoại mới, câu hỏi phổ biến dạng bento — CN04",
+    "w": 1440,
+    "h": 900
+  },
+  {
+    "file": "chat__w-chat.html",
+    "png": "chat__w-chat.png",
+    "title": "W2 · Web 1440: hội thoại + nguồn bên phải — UC02, UC03, CN05",
+    "w": 1440,
+    "h": 900
+  },
+  {
+    "file": "admin__a-login.html",
+    "png": "admin__a-login.png",
+    "title": "A1 · Admin: đăng nhập — CN01",
+    "w": 1440,
+    "h": 900
+  },
+  {
+    "file": "admin__a-docs.html",
+    "png": "admin__a-docs.png",
+    "title": "A2 · Admin: tài liệu tri thức — UC07, CN07",
+    "w": 1440,
+    "h": 900
+  },
+  {
+    "file": "admin__a-upload.html",
+    "png": "admin__a-upload.png",
+    "title": "A3 · Admin: tải lên + tiến trình — UC07 b1–7, 2a, 3b",
+    "w": 1440,
+    "h": 900
+  },
+  {
+    "file": "admin__a-detail.html",
+    "png": "admin__a-detail.png",
+    "title": "A5 · Admin: chi tiết tài liệu, các đoạn — UC07 b7, CN08",
+    "w": 1440,
+    "h": 900
+  },
+  {
+    "file": "admin__a-feedback.html",
+    "png": "admin__a-feedback.png",
+    "title": "A7 · Admin: phản hồi — CN09",
+    "w": 1440,
+    "h": 900
+  },
+  {
+    "file": "admin__a-config.html",
+    "png": "admin__a-config.png",
+    "title": "A8 · Admin: cấu hình thực nghiệm — 2.7.1, Bảng 2.25",
+    "w": 1440,
+    "h": 900
+  }
+]

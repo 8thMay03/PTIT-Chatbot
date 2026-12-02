@@ -181,12 +181,11 @@ def test_retrieval_test_endpoint_returns_disabled_guardrail(monkeypatch) -> None
     }
 
 
-def test_chat_endpoint_returns_200_when_scope_guardrail_disabled(monkeypatch) -> None:
+def test_chat_endpoint_returns_200_when_scope_guardrail_disabled(api_db, student_client, monkeypatch) -> None:
     """PUT guardrails.scope_enabled=false then /chat must return HTTP 200."""
     from types import SimpleNamespace
 
     from app.api import routes
-    from app.db.session import get_session
     from app.generation.rag_chain import NO_CONTEXT_ANSWER
 
     original = settings.guardrail_scope_enabled
@@ -220,11 +219,9 @@ def test_chat_endpoint_returns_200_when_scope_guardrail_disabled(monkeypatch) ->
     monkeypatch.setattr(routes.rag_chain, "retriever", _WeakRetriever())
     monkeypatch.setattr(settings, "reranker_enabled", False)
 
-    app.dependency_overrides[get_session] = lambda: SimpleNamespace(commit=lambda: None)
     try:
-        resp = client.post("/api/chat", json={"message": "Thủ đô của Nhật Bản là gì?"})
+        resp = student_client.post("/api/chat", json={"message": "Thủ đô của Nhật Bản là gì?"})
     finally:
-        app.dependency_overrides.pop(get_session, None)
         settings.guardrail_scope_enabled = original
 
     assert resp.status_code == 200

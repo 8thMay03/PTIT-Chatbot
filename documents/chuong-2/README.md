@@ -1,4 +1,8 @@
-# Chương 2 — Bộ thiết kế (bản 2026-11-17, sửa theo hội đồng vòng 3)
+# Chương 2 — Bộ thiết kế (bản 2026-11-18: GVHD vòng 6, hội đồng vòng 5 — Đạt)
+
+> **Viết quyển:** mục lục, đánh số hình trong quyển (2.5.0–2.5.6b → 2.5.1–2.5.8), ảnh nào lấy từ đâu, thuật ngữ — xem `documents/quyen/quyet-dinh-viet-quyen.md`. Trong quyển, thuật ngữ theo ĐA (không theo `specs/2.1` khi lệch) và không nêu tên thư viện LLM (`specs/2.7` ghi LangChain nhưng D1 chưa chốt).
+>
+> **Ảnh cho quyển:** 2.2.x, 2.6.2, 2.7.x lấy từ `VP_imgs/` (ảnh chụp VP, không watermark); 8 hình tuần tự lấy từ `demo/` (PlantUML). Không dùng ảnh `demo/` của 2.2.x, 2.6.2, 2.7.x vì có watermark.
 
 **Chuẩn duy nhất:** `documents/Mô tả bài toán và phạm vi đồ án nhóm 5.docx.md` (gọi tắt **ĐA**, đã được GVHD duyệt) và Hình 1 ĐA (`imgs/hình 1.png`). Code baseline `dev @ 92aa804` chỉ dùng để ghi chú ✅ đã có / 🆕 chưa có, **không** kéo thiết kế lệch khỏi ĐA.
 
@@ -22,7 +26,8 @@
 | 2.7.2a | Hoạt động: luồng truy vấn (Hình 1 bước 1–10) | `import/2.7.2a-hoat-dong-luong-truy-van.xml` | `demo/2.7.2a-…png` | Import XML + xuất ảnh |
 | 2.7.2b | Hoạt động: luồng nạp dữ liệu (Hình 1 bước A–F) | `import/2.7.2b-hoat-dong-luong-nap-du-lieu.xml` | `demo/2.7.2b-…png` | Import XML + xuất ảnh |
 
-(*) Import "Text Based Sequence Diagram" của VP chỉ chạy trên giao diện, không có lệnh dòng lệnh, nên ảnh demo tuần tự được render bằng PlantUML (`drafts/*.puml`) từ **cùng một nguồn** (`tools/sequence_specs.py`). Cú pháp cơ bản (participant, message, `\n` trong tên) đã import thử đạt ngày 2026-11-16; dòng `title`, `autonumber` và các khối `alt`/`opt`/`loop`/`note` **chưa** được thử trên VP — xem `specs/2.5-tuan-tu.md` mục "Lưu ý khi import".
+(*) Import "Text Based Sequence Diagram" của VP chỉ chạy trên giao diện, không có lệnh dòng lệnh, nên ảnh demo tuần tự được render bằng PlantUML (`drafts/*.puml`) từ **cùng một nguồn** (`tools/sequence_specs.py`). Cú pháp cơ bản (participant, message, `\n` trong tên) đã import thử đạt ngày 2026-11-16. Thử ngày 2026-11-23 (2.5.0, 2.5.1): VP **nhận** `alt`, `note`; **không nhận** `title` (biểu đồ mang tên mặc định, phải đặt tay); `autonumber` cho số lồng nhau `1.1.1…` → đổi bằng `Sequence Number > Single Level`. `opt`/`loop` chưa thử.
+Import XML: 7 file XML trùng `Id` với nhau → mỗi file một project riêng. Đường hụt trên màn hình VP (2.7.2a/b) là do VP chưa vẽ lại; file đủ luồng — đóng/mở lại project hoặc `Ctrl+A` rồi `→` `←`.
 
 Ảnh demo có watermark "Evaluation copy" vì VP đang ở bản dùng thử; bạn tự import trên máy rồi xuất lại thì cách hiển thị watermark tùy bản quyền.
 

@@ -213,15 +213,18 @@ def clear_user_cookie(response: Response) -> None:
 
 
 def resolve_user(request: Request | None, session: Session | None) -> User | None:
-    """User của cookie ptit_user hợp lệ; cookie sai/hết hạn/user đã xoá đều là None."""
+    """User của cookie ptit_user hợp lệ; cookie sai/hết hạn/user đã xoá/bị khoá đều là None."""
     if request is None or session is None:
         return None
     user_id = verify_user_token(request.cookies.get(USER_COOKIE_NAME))
     if user_id is None:
         return None
-    return session.get(User, user_id)
+    user = session.get(User, user_id)
+    if user is None or not user.is_active:
+        return None
+    return user
 
 
 def user_owner_key(user_id: str) -> str:
-    """Owner key ghi vào conversations.user_id cho hội thoại của tài khoản."""
-    return USER_OWNER_PREFIX + user_id
+    """Owner key ghi vào conversations.user_id: chính users.id (FK fk_conversations_user, 0014)."""
+    return user_id

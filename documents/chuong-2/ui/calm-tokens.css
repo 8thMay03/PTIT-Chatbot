@@ -1,0 +1,69 @@
+/* Token giao diện Calm + bento, lấy từ canvas đã chốt (documents/chuong-2/ui/).
+   Mọi màu dùng qua biến; không viết mã màu trực tiếp trong component. */
+:root {
+  /* Nền và chữ */
+  --color-bg: #f6f5f2;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1efea;
+  --color-text: #1c1b1a;
+  --color-text-muted: #5f5b55;
+  --color-text-inverse: #f6f5f2;
+
+  /* Đường viền */
+  --color-border: #e4e1da;
+  --color-border-subtle: #eceae5;
+  --color-divider: #f1efea;
+  --color-handle: #dad6ce;
+
+  /* Thương hiệu PTIT */
+  --color-primary: #8f1d1a;
+  --color-primary-soft: #f6e7e6;
+  --color-on-primary: #ffffff;
+  --color-dark: #1c1b1a;
+
+  /* Pastel cho thẻ bento và nhãn trạng thái (nền / chữ) */
+  --color-rose: #f6e7e6;
+  --color-rose-text: #8f1d1a;
+  --color-butter: #f3ebc9;
+  --color-butter-text: #6b5000;
+  --color-sage: #dde8dc;
+  --color-sage-text: #2f5a35;
+  --color-lilac: #e6e1f2;
+  --color-lilac-text: #4b3c80;
+  --color-neutral: #ecEAE5;
+  --color-neutral-text: #5f5b55;
+
+  /* Trạng thái */
+  --color-success: var(--color-sage-text);
+  --color-warning: var(--color-butter-text);
+  --color-danger: #b42318;
+  --color-highlight: var(--color-butter);
+  --color-scrim: rgba(28, 27, 26, 0.36);
+  --color-shadow: rgba(28, 27, 26, 0.1);
+
+  /* Skeleton khi đang tải */
+  --color-skeleton-from: #efede8;
+  --color-skeleton-to: #f8f7f4;
+
+  /* Chữ */
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-native: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 15px;
+  --text-lg: 16px;
+  --text-h1: 26px;
+
+  /* Bo góc */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-card: 28px;
+  --radius-pill: 22px;
+
+  /* Kích thước chạm tối thiểu, chuyển động */
+  --tap-size: 44px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

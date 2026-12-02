@@ -19,14 +19,20 @@ class Retriever:
 
     def retrieve(self, query: str, top_k: int = 4, dataset_ids: list[str] | None = None) -> list[dict]:
         candidate_count = max(top_k, top_k * settings.hybrid_candidate_multiplier)
-        vectors, signature = embed_signed(self.embedding_model, [query], query=True)
-        # Chỉ so với vector của cùng mô hình (D-02): đoạn chưa nhúng lại sau khi đổi mô hình
-        # chỉ còn được tìm bằng BM25. Mô hình không có chữ ký (fake trong test) thì không lọc.
-        search_options = {"embedding_signature": signature} if signature is not None else {}
-        vector_results = self.vector_store.search(
-            vectors[0], top_k=candidate_count, dataset_ids=dataset_ids, **search_options
-        )
-        keyword_results = self.keyword_search.search(query, top_k=candidate_count, dataset_ids=dataset_ids)
+        # RETRIEVAL_MODE (Bảng 2.25): vector | bm25 | hybrid; nhánh bị tắt trả rỗng.
+        mode = settings.retrieval_mode
+        vector_results: list[dict] = []
+        keyword_results: list[dict] = []
+        if mode != "bm25":
+            vectors, signature = embed_signed(self.embedding_model, [query], query=True)
+            # Chỉ so với vector của cùng mô hình (D-02): đoạn chưa nhúng lại sau khi đổi mô hình
+            # chỉ còn được tìm bằng BM25. Mô hình không có chữ ký (fake trong test) thì không lọc.
+            search_options = {"embedding_signature": signature} if signature is not None else {}
+            vector_results = self.vector_store.search(
+                vectors[0], top_k=candidate_count, dataset_ids=dataset_ids, **search_options
+            )
+        if mode != "vector":
+            keyword_results = self.keyword_search.search(query, top_k=candidate_count, dataset_ids=dataset_ids)
         fused_children = reciprocal_rank_fusion(
             vector_results,
             keyword_results,
