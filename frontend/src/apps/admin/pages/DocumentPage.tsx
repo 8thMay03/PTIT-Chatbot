@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { ErrorAlert, GroupBadge, useMotionPresets } from "@/components/common";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import type { DocumentChunks, DocumentMetadata } from "@/api/types";
 import { ChunkRow } from "@/apps/admin/components/ChunkRow";
 import { Crumb } from "@/apps/admin/components/Crumb";
-import { DeleteDocumentDialog } from "@/apps/admin/components/DeleteDocumentDialog";
-import { EditMetadataSheet } from "@/apps/admin/components/EditMetadataSheet";
+import { OriginalDocumentViewer } from "@/apps/admin/components/OriginalDocumentViewer";
 import { StatusTag } from "@/apps/admin/components/StatusTag";
-import { VersionDialog } from "@/apps/admin/components/VersionDialog";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import { audienceText, formatDay } from "@/apps/admin/lib/format";
 import { paths } from "@/apps/admin/lib/nav";
@@ -29,7 +25,7 @@ function MetaItem({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** A6: chi tiết tài liệu và các đoạn đã chia (UC07 b7); sửa metadata (Sheet), xóa mềm, cập nhật phiên bản (UC08). */
+/** A6: chi tiết tài liệu — bản gốc và các đoạn đã chia (UC07 b7). Thao tác sửa/xóa/nâng phiên bản nằm ở menu từng hàng trong danh sách. */
 export function DocumentPage({ id }: { id: string }) {
   const groups = useGroups();
   const presets = useMotionPresets();
@@ -37,7 +33,6 @@ export function DocumentPage({ id }: { id: string }) {
   const [chunks, setChunks] = useState<DocumentChunks | null>(null);
   const [strategy, setStrategy] = useState<"legal" | "fixed">("legal");
   const [error, setError] = useState("");
-  const [modal, setModal] = useState<"" | "edit" | "delete" | "version">("");
 
   const load = useCallback(() => {
     const controller = new AbortController();
@@ -55,47 +50,22 @@ export function DocumentPage({ id }: { id: string }) {
   const group = groups.find((g) => g.id === meta?.group_id);
   const counts = chunks?.strategy_counts ?? {};
   const shown = (chunks?.chunks ?? []).filter((c) => (c.chunk_strategy ?? "legal") === strategy);
-  const editable = meta?.status === "active";
 
   return (
     <motion.div {...presets.fade} className="space-y-6">
       <div className="space-y-3">
         <Crumb items={[{ label: "Tài liệu tri thức", path: paths.documents }, { label: "Chi tiết" }]} />
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 space-y-2">
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-              {meta?.title || meta?.file_name || "Đang tải tài liệu…"}
-            </h1>
-            {meta ? (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <StatusTag status={meta.status} />
-                {group ? <GroupBadge name={group.name} /> : null}
-                <span>
-                  {meta.file_name} · v{meta.version}
-                </span>
-              </div>
-            ) : null}
-          </div>
-          {editable ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" type="button" onClick={() => setModal("edit")}>
-                <Pencil className="size-3.5" aria-hidden="true" />
-                Sửa thông tin
-              </Button>
-              <Button size="sm" type="button" onClick={() => setModal("version")}>
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                Cập nhật phiên bản
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                type="button"
-                aria-label="Xóa tài liệu"
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                onClick={() => setModal("delete")}
-              >
-                <Trash2 className="size-4" aria-hidden="true" />
-              </Button>
+        <div className="min-w-0 space-y-2">
+          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
+            {meta?.title || meta?.file_name || "Đang tải tài liệu…"}
+          </h1>
+          {meta ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <StatusTag status={meta.status} />
+              {group ? <GroupBadge name={group.name} /> : null}
+              <span>
+                {meta.file_name} · v{meta.version}
+              </span>
             </div>
           ) : null}
         </div>
@@ -116,64 +86,51 @@ export function DocumentPage({ id }: { id: string }) {
         </Card>
       ) : null}
 
-      <Card className="py-5">
-        <CardHeader className="pb-4">
-          <Tabs value={strategy} onValueChange={(next) => setStrategy(next as "legal" | "fixed")}>
-            <TabsList>
-              <TabsTrigger value="legal">Theo Điều, Khoản ({counts.legal ?? 0})</TabsTrigger>
-              <TabsTrigger value="fixed">Chia cố định ({counts.fixed ?? 0})</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </CardHeader>
-        <CardContent>
-          <AnimatePresence mode="wait">
-            <motion.div key={strategy} {...presets.fade} className="space-y-3">
-              {shown.length === 0 ? (
-                <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-                  Chưa có đoạn nào theo chiến lược này.
-                </div>
-              ) : (
-                shown.map((chunk, index) => <ChunkRow key={chunk.id} chunk={chunk} index={index} />)
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </CardContent>
-      </Card>
+      {/* Bản gốc bên trái, các đoạn đã chia bên phải: đối chiếu nội dung trích xuất với tệp gốc. */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <Card className="flex min-h-0 flex-col py-4">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium">Bản gốc</CardTitle>
+          </CardHeader>
+          <CardContent className="flex min-h-0 flex-1 flex-col">
+            {meta ? (
+              <OriginalDocumentViewer documentId={id} fileName={meta.file_name} />
+            ) : (
+              <div className="grid min-h-[500px] flex-1 place-items-center rounded-lg border border-dashed text-sm text-muted-foreground">
+                Đang tải bản gốc…
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
-      {meta ? (
-        <EditMetadataSheet
-          open={modal === "edit"}
-          meta={meta}
-          groups={groups}
-          onOpenChange={(open) => !open && setModal("")}
-          onSaved={() => {
-            setModal("");
-            load();
-          }}
-        />
-      ) : null}
-
-      {meta ? (
-        <DeleteDocumentDialog
-          open={modal === "delete"}
-          meta={meta}
-          groupName={group?.name ?? ""}
-          onOpenChange={(open) => !open && setModal("")}
-          onDone={() => {
-            setModal("");
-            load();
-          }}
-        />
-      ) : null}
-
-      {meta ? (
-        <VersionDialog
-          open={modal === "version"}
-          meta={meta}
-          groups={groups}
-          onOpenChange={(open) => !open && setModal("")}
-        />
-      ) : null}
+        <Card className="flex min-h-0 flex-col py-4">
+          <CardHeader className="pb-3">
+            <Tabs value={strategy} onValueChange={(next) => setStrategy(next as "legal" | "fixed")}>
+              <TabsList>
+                <TabsTrigger value="legal">Theo Điều, Khoản ({counts.legal ?? 0})</TabsTrigger>
+                <TabsTrigger value="fixed">Chia cố định ({counts.fixed ?? 0})</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </CardHeader>
+          <CardContent className="min-h-0 max-h-[70vh] flex-1 overflow-y-auto">
+            <AnimatePresence mode="wait">
+              <motion.div key={strategy} {...presets.fade} className="space-y-3">
+                {chunks === null ? (
+                  <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+                    Đang tải các đoạn…
+                  </div>
+                ) : shown.length === 0 ? (
+                  <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+                    Chưa có đoạn nào theo chiến lược này.
+                  </div>
+                ) : (
+                  shown.map((chunk, index) => <ChunkRow key={chunk.id} chunk={chunk} index={index} />)
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </CardContent>
+        </Card>
+      </div>
     </motion.div>
   );
 }

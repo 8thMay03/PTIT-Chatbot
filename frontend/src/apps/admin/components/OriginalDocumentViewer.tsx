@@ -147,7 +147,7 @@ export function OriginalDocumentViewer({
   }
 
   return (
-    <div className={cn("relative min-h-[500px] flex-1", className)}>
+    <div className={cn("relative flex min-h-[500px] flex-1 flex-col", className)}>
       {status === "loading" ? (
         <div
           aria-live="polite"
@@ -162,7 +162,7 @@ export function OriginalDocumentViewer({
       ) : null}
 
       {status === "error" ? (
-        <div className="flex h-full min-h-[500px] flex-col items-center justify-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-6 text-center">
+        <div className="flex min-h-[500px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-6 text-center">
           <AlertTriangle className="size-6 text-destructive" aria-hidden="true" />
           <p className="text-sm font-medium">Không mở được bản gốc</p>
           <p className="max-w-sm text-xs text-[var(--muted-foreground)]">{errorMessage}</p>
@@ -177,11 +177,15 @@ export function OriginalDocumentViewer({
       ) : null}
 
       {type === "pdf" && status === "ready" ? (
-        <iframe className="min-h-[500px] w-full flex-1 rounded-lg border bg-muted/20" title="Bản gốc của tài liệu" src={inlineUrl} />
+        <iframe
+          className="min-h-[500px] w-full flex-1 rounded-lg border bg-muted/20"
+          title="Bản gốc của tài liệu"
+          src={inlineUrl}
+        />
       ) : null}
 
       {text !== null && status === "ready" ? (
-        <pre className="min-h-[500px] max-h-[70vh] overflow-auto rounded-lg border bg-muted/20 p-4 text-[13px] leading-relaxed whitespace-pre-wrap">
+        <pre className="min-h-[500px] max-h-[70vh] flex-1 overflow-auto rounded-lg border bg-muted/20 p-4 text-[13px] leading-relaxed whitespace-pre-wrap">
           {text}
         </pre>
       ) : null}
@@ -189,7 +193,7 @@ export function OriginalDocumentViewer({
       {type === "docx" ? (
         <div
           ref={docxRef}
-          className="max-h-[70vh] min-h-[500px] overflow-auto rounded-lg border bg-muted/20 p-2"
+          className="min-h-[500px] max-h-[70vh] flex-1 overflow-auto rounded-lg border bg-muted/20 p-2"
           hidden={status === "error"}
         />
       ) : null}
