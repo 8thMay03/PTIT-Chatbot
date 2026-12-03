@@ -57,6 +57,12 @@ export const documents = {
   remove: (docId: string) => api<unknown>(`documents/${id(docId)}`, { method: "DELETE" }),
   supersede: (oldId: string, newId: string) =>
     api<DocumentMetadata>(`documents/${id(oldId)}/supersede`, { method: "POST", body: { new_document_id: newId } }),
+  /** Chuyển tài liệu sang nhóm tri thức khác; giữ nguyên id, đoạn và vector đã nhúng. */
+  move: (docId: string, groupId: string) =>
+    api<{ moved: number; dataset_id: string }>("documents/move", {
+      method: "POST",
+      body: { document_ids: [docId], dataset_id: groupId },
+    }),
 };
 
 export const groups = {

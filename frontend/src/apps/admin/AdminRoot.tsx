@@ -40,7 +40,7 @@ export function AdminRoot() {
     return (
       <AdminLayout route={route} onLogout={logout}>
         {route.page === "documents" ? <DocumentsPage /> : null}
-        {route.page === "upload" ? <UploadPage /> : null}
+        {route.page === "upload" ? <UploadPage group={route.group} /> : null}
         {route.page === "document" ? <DocumentPage key={route.id} id={route.id} /> : null}
         {route.page === "review" ? <ReviewPage key={route.id} id={route.id} replaces={route.replaces} /> : null}
         {route.page === "feedback" ? <FeedbackPage /> : null}

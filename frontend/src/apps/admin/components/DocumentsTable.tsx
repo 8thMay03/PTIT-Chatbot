@@ -1,4 +1,5 @@
-import { MoreHorizontal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Loader2, MoreHorizontal, Pencil, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { EmptyState, GroupBadge, StatusBadge, useMotionPresets } from "@/components/common";
@@ -8,13 +9,23 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { DocumentItem } from "@/api/types";
 import { audienceText, formatDay } from "@/apps/admin/lib/format";
 import { navigate, paths } from "@/apps/admin/lib/nav";
+
+export interface InlineEdit {
+  title: string;
+  issued: string;
+}
+
+/** Tài liệu còn sửa/xóa được: bản đã bị thay thế và bản đang xử lý chỉ xem hoặc kiểm tra. */
+const canEdit = (doc: DocumentItem) => doc.status === "active" || doc.status === "needs_review";
 
 export function DocumentsTable({
   items,
@@ -24,6 +35,12 @@ export function DocumentsTable({
   groupName,
   error,
   onOpen,
+  onEdit,
+  onVersion,
+  onDelete,
+  onMove,
+  onInlineSave,
+  onUpload,
 }: {
   items: DocumentItem[] | null;
   rows: DocumentItem[];
@@ -32,8 +49,60 @@ export function DocumentsTable({
   groupName: Map<string, string>;
   error: string;
   onOpen: (doc: DocumentItem) => void;
+  /** Mở sheet sửa đầy đủ (nguồn, đối tượng áp dụng, ngày hết hạn…). */
+  onEdit: (doc: DocumentItem) => void;
+  onVersion: (doc: DocumentItem) => void;
+  onDelete: (doc: DocumentItem) => void;
+  /** Thiếu khi nhóm hiện tại là nhóm duy nhất. */
+  onMove?: (doc: DocumentItem) => void;
+  /** Lưu nhanh tên văn bản và ngày ban hành; ném lỗi để hàng ở lại chế độ sửa. */
+  onInlineSave: (doc: DocumentItem, value: InlineEdit) => Promise<void>;
+  /** Nút tải lên trong khung rỗng, để nhóm mới chưa có tài liệu vẫn nạp được. */
+  onUpload?: () => void;
 }) {
   const presets = useMotionPresets();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<InlineEdit>({ title: "", issued: "" });
+  const [saving, setSaving] = useState(false);
+  const [inlineError, setInlineError] = useState("");
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editingId) titleRef.current?.focus();
+  }, [editingId]);
+
+  // Danh sách đổi (đổi lọc, tải lại) thì bỏ bản nháp đang sửa.
+  useEffect(() => {
+    setEditingId(null);
+    setInlineError("");
+  }, [status, group]);
+
+  const startEdit = (doc: DocumentItem) => {
+    setEditingId(doc.id);
+    setDraft({ title: doc.title || doc.file_name, issued: doc.issued_date ?? "" });
+    setInlineError("");
+  };
+
+  const save = async (doc: DocumentItem) => {
+    if (!draft.title.trim()) {
+      setInlineError("Tên văn bản không được để trống");
+      return;
+    }
+    if (!draft.issued) {
+      setInlineError("Chọn ngày ban hành");
+      return;
+    }
+    setSaving(true);
+    setInlineError("");
+    try {
+      await onInlineSave(doc, { title: draft.title.trim(), issued: draft.issued });
+      setEditingId(null);
+    } catch (err) {
+      setInlineError(err instanceof Error ? err.message : "Không lưu được thay đổi");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Card className="overflow-hidden border-[var(--ui-border)] bg-[var(--card)] p-0">
@@ -74,6 +143,7 @@ export function DocumentsTable({
                     doc.is_scanned && doc.status === "needs_review"
                       ? `${doc.file_name} · bản scan`
                       : `${doc.file_name} · ${doc.chunk_count} đoạn`;
+                  const editing = editingId === doc.id;
                   return (
                     <motion.tr
                       key={doc.id}
@@ -83,31 +153,71 @@ export function DocumentsTable({
                         duration: presets.reduced ? 0.08 : 0.22,
                         delay: presets.reduced ? 0 : Math.min(index, 10) * 0.07,
                       }}
-                      onClick={() => onOpen(doc)}
+                      onClick={() => !editing && onOpen(doc)}
                       className={cn(
-                        "cursor-pointer border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--background)]",
+                        "border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--background)]",
+                        !editing && "cursor-pointer",
                         doc.status === "superseded" && "opacity-75"
                       )}
                     >
                       <TableCell className="px-4 py-3">
-                        <a
-                          href={doc.status === "needs_review" ? paths.review(doc.id) : paths.document(doc.id)}
-                          onClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            onOpen(doc);
-                          }}
-                          className="block font-medium text-[var(--foreground)] hover:underline"
-                        >
-                          {doc.title || doc.file_name}
-                        </a>
-                        <div className="text-xs leading-4 text-[var(--muted-foreground)]">{subInfo}</div>
+                        {editing ? (
+                          <div className="space-y-1">
+                            <Input
+                              ref={titleRef}
+                              value={draft.title}
+                              maxLength={500}
+                              aria-label="Tên văn bản"
+                              disabled={saving}
+                              onClick={(event) => event.stopPropagation()}
+                              onChange={(event) => setDraft((prev) => ({ ...prev, title: event.target.value }))}
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape") setEditingId(null);
+                                if (event.key === "Enter") void save(doc);
+                              }}
+                              className="h-8 text-[13px]"
+                            />
+                            <div className="text-xs leading-4 text-[var(--muted-foreground)]">{doc.file_name}</div>
+                            {inlineError ? (
+                              <p className="text-xs text-destructive" role="alert">
+                                {inlineError}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <>
+                            <a
+                              href={doc.status === "needs_review" ? paths.review(doc.id) : paths.document(doc.id)}
+                              onClick={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onOpen(doc);
+                              }}
+                              className="block font-medium text-[var(--foreground)] hover:underline"
+                            >
+                              {doc.title || doc.file_name}
+                            </a>
+                            <div className="text-xs leading-4 text-[var(--muted-foreground)]">{subInfo}</div>
+                          </>
+                        )}
                       </TableCell>
                       <TableCell className="px-4 py-3">
                         <GroupBadge name={doc.dataset_id ? groupName.get(doc.dataset_id) : null} />
                       </TableCell>
                       <TableCell className="px-4 py-3 text-sm text-[var(--muted-foreground)]">
-                        {formatDay(doc.issued_date)}
+                        {editing ? (
+                          <Input
+                            type="date"
+                            value={draft.issued}
+                            aria-label="Ngày ban hành"
+                            disabled={saving}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={(event) => setDraft((prev) => ({ ...prev, issued: event.target.value }))}
+                            className="h-8 w-[136px] text-[13px]"
+                          />
+                        ) : (
+                          formatDay(doc.issued_date)
+                        )}
                       </TableCell>
                       <TableCell className="px-4 py-3 text-sm text-[var(--subtle-foreground)]">
                         {formatDay(doc.expiry_date, "Không thời hạn")}
@@ -118,31 +228,82 @@ export function DocumentsTable({
                         <StatusBadge status={doc.status} />
                       </TableCell>
                       <TableCell className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        {doc.status === "needs_review" ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => navigate(paths.review(doc.id))}
-                            className="h-8 rounded-[var(--v2-radius)] border-[var(--input)] text-[13px]"
-                          >
-                            Kiểm tra
-                          </Button>
+                        {editing ? (
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label="Lưu thay đổi"
+                              disabled={saving}
+                              onClick={() => void save(doc)}
+                            >
+                              {saving ? (
+                                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Check className="size-4" aria-hidden="true" />
+                              )}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label="Hủy sửa"
+                              disabled={saving}
+                              onClick={() => setEditingId(null)}
+                            >
+                              <X className="size-4" aria-hidden="true" />
+                            </Button>
+                          </div>
                         ) : (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
+                          <div className="flex items-center justify-end gap-1">
+                            {doc.status === "needs_review" ? (
+                              <Button
                                 type="button"
-                                aria-label="Thao tác"
-                                className="grid size-8 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => navigate(paths.review(doc.id))}
+                                className="h-8 rounded-[var(--v2-radius)] border-[var(--input)] text-[13px]"
                               >
-                                <MoreHorizontal className="size-4" aria-hidden="true" />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => onOpen(doc)}>Xem chi tiết</DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                                Kiểm tra
+                              </Button>
+                            ) : null}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  aria-label="Thao tác"
+                                  className="grid size-8 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+                                >
+                                  <MoreHorizontal className="size-4" aria-hidden="true" />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => onOpen(doc)}>Xem chi tiết</DropdownMenuItem>
+                                {canEdit(doc) ? (
+                                  <>
+                                    <DropdownMenuItem onClick={() => startEdit(doc)}>
+                                      <Pencil className="size-4" aria-hidden="true" />
+                                      Sửa nhanh
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => onEdit(doc)}>Sửa thông tin…</DropdownMenuItem>
+                                    {onMove ? (
+                                      <DropdownMenuItem onClick={() => onMove(doc)}>Chuyển nhóm…</DropdownMenuItem>
+                                    ) : null}
+                                    <DropdownMenuItem onClick={() => onVersion(doc)}>Cập nhật phiên bản…</DropdownMenuItem>
+                                  </>
+                                ) : null}
+                                {doc.status !== "superseded" ? (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem variant="destructive" onClick={() => onDelete(doc)}>
+                                      Xóa tài liệu…
+                                    </DropdownMenuItem>
+                                  </>
+                                ) : null}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
                         )}
                       </TableCell>
                     </motion.tr>
@@ -156,8 +317,20 @@ export function DocumentsTable({
 
       {items !== null && rows.length === 0 ? (
         <EmptyState
-          title="Chưa có tài liệu"
-          description="Hãy tải lên tài liệu tri thức hoặc thử đổi bộ lọc."
+          title={status === "all" ? "Chưa có tài liệu" : "Không có tài liệu ở trạng thái này"}
+          description={
+            status === "all"
+              ? "Hãy tải lên tài liệu tri thức cho nhóm này."
+              : "Thử chọn bộ lọc khác để xem tài liệu của nhóm."
+          }
+          action={
+            status === "all" && onUpload ? (
+              <Button type="button" size="sm" variant="outline" onClick={onUpload}>
+                <Upload className="size-4" aria-hidden="true" />
+                Tải lên tài liệu
+              </Button>
+            ) : undefined
+          }
           className="border-0 bg-transparent"
         />
       ) : null}

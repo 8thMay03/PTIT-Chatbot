@@ -44,4 +44,10 @@ describe("định tuyến tab Cấu hình", () => {
     expect(paths.configTab("models")).toBe("/admin/config/models");
     expect(parseRoute(paths.configTab("models"))).toEqual({ page: "config", tab: "models" });
   });
+
+  it("form tải lên nhận nhóm chọn sẵn qua ?group=", () => {
+    expect(parseRoute("/admin/documents/new")).toEqual({ page: "upload", group: null });
+    expect(parseRoute(paths.uploadToGroup("học vụ"))).toEqual({ page: "upload", group: "học vụ" });
+    expect(parseRoute("/admin/documents/new?group=")).toEqual({ page: "upload", group: "" });
+  });
 });
