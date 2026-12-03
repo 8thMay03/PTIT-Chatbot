@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Loader2, MoreHorizontal, Pencil, Upload, X } from "lucide-react";
+import { Check, Eye, FilePen, FolderInput, Loader2, MoreHorizontal, Pencil, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { EmptyState, GroupBadge, StatusBadge, useMotionPresets } from "@/components/common";
@@ -279,24 +279,37 @@ export function DocumentsTable({
                                 </button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => onOpen(doc)}>Xem chi tiết</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => onOpen(doc)}>
+                                  <Eye className="size-4" aria-hidden="true" />
+                                  Xem chi tiết
+                                </DropdownMenuItem>
                                 {canEdit(doc) ? (
                                   <>
                                     <DropdownMenuItem onClick={() => startEdit(doc)}>
                                       <Pencil className="size-4" aria-hidden="true" />
                                       Sửa nhanh
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => onEdit(doc)}>Sửa thông tin…</DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => onEdit(doc)}>
+                                      <FilePen className="size-4" aria-hidden="true" />
+                                      Sửa thông tin…
+                                    </DropdownMenuItem>
                                     {onMove ? (
-                                      <DropdownMenuItem onClick={() => onMove(doc)}>Chuyển nhóm…</DropdownMenuItem>
+                                      <DropdownMenuItem onClick={() => onMove(doc)}>
+                                        <FolderInput className="size-4" aria-hidden="true" />
+                                        Chuyển nhóm…
+                                      </DropdownMenuItem>
                                     ) : null}
-                                    <DropdownMenuItem onClick={() => onVersion(doc)}>Cập nhật phiên bản…</DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => onVersion(doc)}>
+                                      <RefreshCw className="size-4" aria-hidden="true" />
+                                      Cập nhật phiên bản…
+                                    </DropdownMenuItem>
                                   </>
                                 ) : null}
                                 {doc.status !== "superseded" ? (
                                   <>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem variant="destructive" onClick={() => onDelete(doc)}>
+                                      <Trash2 className="size-4" aria-hidden="true" />
                                       Xóa tài liệu…
                                     </DropdownMenuItem>
                                   </>
