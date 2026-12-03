@@ -96,7 +96,7 @@ describe("ModelsTab", () => {
     await act(async () => {
       root.render(<ModelsTab />);
     });
-    await vi.waitFor(() => expect(container.textContent).toContain("Embedding đang chạy"));
+    await vi.waitFor(() => expect(container.textContent).toContain("Mô hình đang chạy"));
   }
 
   it("hiện hồ sơ theo loại, trạng thái đang dùng, banner khởi động lại và nhóm rỗng", async () => {
@@ -122,6 +122,34 @@ describe("ModelsTab", () => {
     expect(genericLogo?.querySelector("svg")).not.toBeNull();
     const lockedDelete = container.querySelector<HTMLButtonElement>('[aria-label="Không xóa được Qwen3 8B: hồ sơ đang dùng"]');
     expect(lockedDelete?.disabled).toBe(true);
+  });
+
+  it("thẻ đầu tiên tổng quát mô hình đang chạy của cả LLM, Embedding và Reranker", async () => {
+    const registry = makeRegistry({
+      active: { llm: "llm-gpt", embedding: "emb-gemini", reranker: null },
+      embedding_runtime: { ...makeRegistry().embedding_runtime!, restart_required: true },
+    });
+    await renderTab(registry);
+
+    const runtimeCard = container.querySelector('[aria-labelledby="model-runtime-title"]')!;
+    expect(runtimeCard.textContent).toContain("Mô hình đang chạy");
+    // LLM: hồ sơ đang chọn áp ngay, không cần khởi động lại.
+    const llmRow = runtimeCard.querySelector('[data-model-runtime="llm"]')!;
+    expect(llmRow.textContent).toContain("LLM · OpenAI");
+    expect(llmRow.textContent).toContain("gpt-4o-mini");
+    expect(llmRow.textContent).toContain("Hồ sơ “GPT-4o mini”");
+    expect(llmRow.textContent).not.toContain("Chờ khởi động lại");
+    // Embedding: hiện mô hình đã nạp, không hiện hồ sơ vừa chọn, và báo chờ khởi động lại.
+    const embeddingRow = runtimeCard.querySelector('[data-model-runtime="embedding"]')!;
+    expect(embeddingRow.textContent).toContain("qwen3-embedding:0.6b");
+    expect(embeddingRow.textContent).not.toContain("gemini-embedding-001");
+    expect(embeddingRow.textContent).toContain("Chờ khởi động lại");
+    // Reranker: chưa có hồ sơ thì chạy heuristic mặc định.
+    const rerankerRow = runtimeCard.querySelector('[data-model-runtime="reranker"]')!;
+    expect(rerankerRow.textContent).toContain("Reranker · Heuristic");
+    expect(rerankerRow.textContent).toContain("Mặc định");
+    // Chỉ một thẻ tổng quan, không còn thẻ riêng cho embedding.
+    expect(container.querySelectorAll('[aria-labelledby="model-runtime-title"]').length).toBe(1);
   });
 
   it("kích hoạt embedding khác số chiều phải qua hộp thoại cảnh báo", async () => {
@@ -164,9 +192,10 @@ describe("ModelsTab", () => {
     expect(rowOf(container, "Qwen3 Embedding").textContent).toContain("Khác số chiều đang chạy");
     expect(rowOf(container, "OpenAI Large").textContent).toContain("Vượt cỡ kho 1024 chiều");
     expect(rowOf(container, "OpenAI Large").textContent).not.toContain("Khác số chiều đang chạy");
-    const runtimeCard = container.querySelector('[aria-labelledby="embedding-runtime-title"]')!;
-    expect(runtimeCard.textContent).toContain("Số chiều mô hình768 chiều");
-    expect(runtimeCard.textContent).toContain("Cỡ kho vector1024 chiều");
+    const runtimeCard = container.querySelector('[aria-labelledby="model-runtime-title"]')!;
+    const embeddingRow = runtimeCard.querySelector('[data-model-runtime="embedding"]')!;
+    expect(embeddingRow.textContent).toContain("768 chiều");
+    expect(embeddingRow.textContent).toContain("kho 1024 chiều");
 
     // Vượt cỡ kho: không hỏi "nhúng lại", để backend từ chối và hiện lỗi.
     mockModels.activate.mockRejectedValue(new ApiError({ status: 422, detail: "'OpenAI Large' có 3072 chiều, nhiều hơn VECTOR_DIM=1024." }));
@@ -188,9 +217,9 @@ describe("ModelsTab", () => {
     mockModels.activate.mockResolvedValue(makeRegistry());
 
     expect(container.textContent).not.toContain("Khác số chiều đang chạy");
-    const runtimeCard = container.querySelector('[aria-labelledby="embedding-runtime-title"]')!;
-    expect(runtimeCard.textContent).toContain("Không rõ");
-    expect(runtimeCard.textContent).toContain("Nạp từ .env");
+    const embeddingRow = container.querySelector('[data-model-runtime="embedding"]')!;
+    expect(embeddingRow.textContent).toContain("không rõ số chiều mô hình");
+    expect(embeddingRow.textContent).toContain("Tệp .env");
     await act(async () => {
       buttonByText(rowOf(container, "Gemini Embedding"), "Dùng hồ sơ này")!.click();
     });
@@ -398,7 +427,7 @@ describe("ConfigPage — tab", () => {
     await act(async () => {
       root.render(<ConfigPage tab="models" />);
     });
-    await vi.waitFor(() => expect(container.textContent).toContain("Embedding đang chạy"));
+    await vi.waitFor(() => expect(container.textContent).toContain("Mô hình đang chạy"));
     expect(container.querySelector('[aria-label="Thay đổi chưa lưu"]')?.closest("[hidden]")).not.toBeNull();
 
     await act(async () => {

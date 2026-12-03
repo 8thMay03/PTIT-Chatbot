@@ -9,6 +9,8 @@ import {
   initialForm,
   keyStatus,
   providerFields,
+  runningModel,
+  runningProviderLabel,
   switchProvider,
 } from "./modelCatalog";
 
@@ -128,5 +130,81 @@ describe("số chiều embedding", () => {
     expect(canTestConnection("embedding", "sentence-transformers")).toBe(false);
     expect(canTestConnection("reranker", "cross-encoder")).toBe(false);
     expect(canTestConnection("reranker", "tei")).toBe(true);
+  });
+});
+
+describe("mô hình đang chạy", () => {
+  const registry = (overrides: Partial<ModelRegistry> = {}): ModelRegistry => ({
+    profiles: [
+      { id: "llm-gpt", kind: "llm", name: "GPT-4o mini", provider: "openai", model: "gpt-4o-mini", has_api_key: true },
+      { id: "llm-azure", kind: "llm", name: "Azure GPT", provider: "azure", model: null, deployment_name: "gpt4o", has_api_key: true },
+      geminiEmbedding,
+    ],
+    active: { llm: "llm-gpt", embedding: "emb-gemini", reranker: null },
+    embedding_runtime: {
+      provider: "gemini",
+      model: "gemini-embedding-001",
+      profile_id: "emb-gemini",
+      vector_dim: 1024,
+      restart_required: false,
+      status: "ready",
+      load_error: null,
+    },
+    env_defaults: {
+      llm: { provider: "openai", model: "gpt-4o-mini" },
+      embedding: { provider: "sentence-transformers", model: "BAAI/bge-m3" },
+      reranker: { provider: "heuristic", model: null },
+    },
+    secret_encryption_enabled: true,
+    ...overrides,
+  });
+
+  it("embedding lấy mô hình đã nạp, không lấy hồ sơ vừa chọn", () => {
+    const running = runningModel(
+      registry({
+        active: { llm: "llm-gpt", embedding: null, reranker: null },
+        embedding_runtime: { ...registry().embedding_runtime!, restart_required: true },
+      }),
+      "embedding"
+    );
+    expect(running).toEqual({
+      provider: "gemini",
+      model: "gemini-embedding-001",
+      source: "Hồ sơ “Gemini Embedding”",
+      pendingRestart: true,
+      loadError: null,
+    });
+  });
+
+  it("embedder nạp từ .env thì nguồn là tệp .env", () => {
+    const running = runningModel(
+      registry({
+        active: { llm: "llm-gpt", embedding: null, reranker: null },
+        embedding_runtime: { ...registry().embedding_runtime!, provider: "sentence-transformers", model: "BAAI/bge-m3", profile_id: null },
+      }),
+      "embedding"
+    );
+    expect(running.source).toBe("Tệp .env");
+    expect(running.pendingRestart).toBe(false);
+  });
+
+  it("LLM dùng hồ sơ đang chọn; Azure không có tên mô hình thì hiện deployment", () => {
+    const gpt = runningModel(registry(), "llm");
+    expect(gpt).toEqual({ provider: "openai", model: "gpt-4o-mini", source: "Hồ sơ “GPT-4o mini”", pendingRestart: false, loadError: null });
+    const azure = runningModel(registry({ active: { llm: "llm-azure", embedding: "emb-gemini", reranker: null } }), "llm");
+    expect(azure.model).toBe("gpt4o");
+  });
+
+  it("chưa chọn hồ sơ thì reranker là heuristic mặc định, LLM theo .env", () => {
+    const reranker = runningModel(registry(), "reranker");
+    expect(reranker).toEqual({
+      provider: "heuristic",
+      model: null,
+      source: "Heuristic (mặc định)",
+      pendingRestart: false,
+      loadError: null,
+    });
+    expect(runningProviderLabel("reranker", "heuristic")).toBe("Heuristic");
+    expect(runningModel(registry({ active: { llm: null, embedding: "emb-gemini", reranker: null } }), "llm").source).toBe("Tệp .env");
   });
 });

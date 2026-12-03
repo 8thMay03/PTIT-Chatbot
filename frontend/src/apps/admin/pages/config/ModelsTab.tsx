@@ -7,7 +7,7 @@ import { notify } from "@/lib/notify";
 import { models as modelsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import type { ModelKind, ModelProfile, ModelRegistry } from "@/api/types";
-import { EmbeddingRuntimeCard } from "@/apps/admin/components/models/EmbeddingRuntimeCard";
+import { ModelRuntimeCard } from "@/apps/admin/components/models/ModelRuntimeCard";
 import { DeleteProfileDialog, DimensionWarningDialog } from "@/apps/admin/components/models/ProfileConfirmDialogs";
 import { ProfileDialog } from "@/apps/admin/components/models/ProfileDialog";
 import { KindCard } from "@/apps/admin/components/models/ProfileList";
@@ -114,7 +114,7 @@ export function ModelsTab() {
         </div>
       ) : null}
 
-      {runtime ? <EmbeddingRuntimeCard runtime={runtime} registry={registry} /> : null}
+      <ModelRuntimeCard registry={registry} />
 
       {KINDS.map((kind) => (
         <KindCard
