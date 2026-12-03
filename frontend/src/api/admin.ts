@@ -49,6 +49,9 @@ export const documents = {
   chunks: (docId: string, signal?: AbortSignal) =>
     api<DocumentChunks>(`documents/${id(docId)}/chunks`, { query: { limit: 200 }, signal }),
   markdown: (docId: string, signal?: AbortSignal) => api<DocumentMarkdown>(`documents/${id(docId)}/markdown`, { signal }),
+  /** Bản Markdown đã lưu dưới dạng tệp `.md` để tải về (blob). */
+  markdownFile: (docId: string) =>
+    api<Blob>(`documents/${id(docId)}/markdown/download`, { responseType: "blob", timeout: 120_000 }),
   saveMarkdown: (docId: string, text: string, baseHash: string) =>
     api<DocumentMarkdown>(`documents/${id(docId)}/markdown`, { method: "PUT", body: { text, base_hash: baseHash } }),
   fileUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file?inline=true`,

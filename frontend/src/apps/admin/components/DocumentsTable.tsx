@@ -1,7 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Eye, FilePen, FolderInput, Loader2, MoreHorizontal, Pencil, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import {
+  Check,
+  Eye,
+  FileDown,
+  FilePen,
+  FolderInput,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
+import { notify } from "@/lib/notify";
 import { EmptyState, GroupBadge, StatusBadge, useMotionPresets } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,8 +29,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { documents as documentsApi } from "@/api/admin";
+import { errorMessage } from "@/api/errors";
 import type { DocumentItem } from "@/api/types";
-import { audienceText, formatDay } from "@/apps/admin/lib/format";
+import { audienceText, formatDay, markdownFileName } from "@/apps/admin/lib/format";
 import { navigate, paths } from "@/apps/admin/lib/nav";
 
 export interface InlineEdit {
@@ -101,6 +117,24 @@ export function DocumentsTable({
       setInlineError(err instanceof Error ? err.message : "Không lưu được thay đổi");
     } finally {
       setSaving(false);
+    }
+  };
+
+  /**
+   * Tải bản Markdown đã lưu (nội dung bước chia đoạn đọc) dưới dạng tệp `.md`.
+   * Tải bằng blob + object URL để lỗi 409/404 hiện thành thông báo thay vì mở tab trắng.
+   */
+  const downloadMarkdown = async (doc: DocumentItem) => {
+    try {
+      const blob = await documentsApi.markdownFile(doc.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = markdownFileName(doc);
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      notify.error("Không tải được bản Markdown", errorMessage(err));
     }
   };
 
@@ -282,6 +316,14 @@ export function DocumentsTable({
                                 <DropdownMenuItem onClick={() => onOpen(doc)}>
                                   <Eye className="size-4" aria-hidden="true" />
                                   Xem chi tiết
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  disabled={!doc.parsed_at}
+                                  title={doc.parsed_at ? "Tải bản Markdown đã trích xuất (.md)" : "Chưa có bản Markdown; hãy parse lại tài liệu trước."}
+                                  onClick={() => downloadMarkdown(doc)}
+                                >
+                                  <FileDown className="size-4" aria-hidden="true" />
+                                  Tải Markdown
                                 </DropdownMenuItem>
                                 {canEdit(doc) ? (
                                   <>

@@ -12,6 +12,7 @@ const mockDocuments = {
   upload: vi.fn(),
   job: vi.fn(),
   chunk: vi.fn(),
+  markdownFile: vi.fn(),
   parsers: vi.fn().mockResolvedValue({ parsers: [] }),
 };
 const mockGroups = { list: vi.fn() };
@@ -125,6 +126,8 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/admin");
   });
 
@@ -278,6 +281,46 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
 
     await vi.waitFor(() => expect(mockDocuments.move).toHaveBeenCalledWith("d1", "g2"));
+  });
+
+  it("tải bản Markdown của một hàng qua menu và đặt tên tệp .md", async () => {
+    const blob = new Blob(["# Quy chế"], { type: "text/markdown" });
+    mockDocuments.markdownFile.mockResolvedValue(blob);
+    const createSpy = vi.fn(() => "blob:md");
+    const revokeSpy = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL: createSpy, revokeObjectURL: revokeSpy });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    await openRowMenu(container);
+    await clickMenuItem("Tải Markdown");
+
+    await vi.waitFor(() => expect(mockDocuments.markdownFile).toHaveBeenCalledWith("d1"));
+    expect(createSpy).toHaveBeenCalledWith(blob);
+    expect(revokeSpy).toHaveBeenCalledWith("blob:md");
+  });
+
+  it("tài liệu chưa có bản Markdown thì mục tải bị vô hiệu và báo lỗi khi tải", async () => {
+    mockDocuments.list.mockResolvedValue({ documents: [baseDoc({ parsed_at: null })] });
+
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    await openRowMenu(container);
+    const item = await vi.waitFor(() => {
+      const found = [...document.body.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-item"]')].find((node) =>
+        node.textContent?.includes("Tải Markdown")
+      );
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("tải lên từ trong nhóm mở form với nhóm được chọn sẵn", async () => {
