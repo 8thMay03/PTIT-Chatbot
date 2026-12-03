@@ -52,6 +52,8 @@ export const documents = {
   saveMarkdown: (docId: string, text: string, baseHash: string) =>
     api<DocumentMarkdown>(`documents/${id(docId)}/markdown`, { method: "PUT", body: { text, base_hash: baseHash } }),
   fileUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file?inline=true`,
+  /** URL tải xuống (Content-Disposition: attachment). */
+  downloadUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file`,
   softDelete: (docId: string) => api<DocumentMetadata>(`documents/${id(docId)}/soft-delete`, { method: "POST" }),
   // Tài liệu nạp lỗi trích xuất (UC07 3b) chưa được kích hoạt: xóa hẳn để tải lại.
   remove: (docId: string) => api<unknown>(`documents/${id(docId)}`, { method: "DELETE" }),

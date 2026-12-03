@@ -10,6 +10,7 @@ const mockDocuments = {
   chunk: vi.fn(),
   supersede: vi.fn(),
   fileUrl: (id: string) => `/api/documents/${id}/file?inline=true`,
+  downloadUrl: (id: string) => `/api/documents/${id}/file`,
 };
 
 vi.mock("@/api/admin", () => ({
