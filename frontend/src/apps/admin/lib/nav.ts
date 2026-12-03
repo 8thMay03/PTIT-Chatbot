@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 // Điều hướng trong /admin bằng History API (một bundle, không thêm thư viện router).
 export type Route =
-  | { page: "documents" }
+  | { page: "documents"; groupId: string | null }
   | { page: "upload" }
   | { page: "document"; id: string }
   | { page: "review"; id: string; replaces: string | null }
@@ -24,17 +24,28 @@ export function parseRoute(pathname: string, search = ""): Route {
     return { page: "review", id: parts[1], replaces: new URLSearchParams(search).get("replaces") };
   }
   if (parts[0] === "documents" && parts[1]) return { page: "document", id: parts[1] };
+  if (parts[0] === "groups" && parts[1]) return { page: "documents", groupId: parts[1] };
   if (parts[0] === "feedback") return { page: "feedback" };
   if (parts[0] === "config") {
     const match = CONFIG_TABS.find(({ segment }) => segment === (parts[1] ?? ""));
     return { page: "config", tab: match?.tab ?? "experiment" };
   }
-  return { page: "documents" };
+  return { page: "documents", groupId: null };
 }
 
-export function navigate(path: string): void {
-  window.history.pushState(null, "", path);
+export function navigate(path: string, state: unknown = null): void {
+  window.history.pushState(state, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+/** Quay lại mục lịch sử vừa đẩy khi mở một nhóm; không có thì về đường dẫn dự phòng. */
+export function goBack(fallback: string): void {
+  const state = window.history.state as { view?: string } | null;
+  if (state?.view === "knowledge-group") {
+    window.history.back();
+    return;
+  }
+  navigate(fallback);
 }
 
 export function useRoute(): Route {
@@ -49,6 +60,7 @@ export function useRoute(): Route {
 
 export const paths = {
   documents: "/admin",
+  group: (id: string) => `/admin/groups/${encodeURIComponent(id)}`,
   upload: "/admin/documents/new",
   document: (id: string) => `/admin/documents/${encodeURIComponent(id)}`,
   review: (id: string, replaces?: string) =>
