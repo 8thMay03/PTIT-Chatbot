@@ -6,6 +6,11 @@ const mockDocuments = {
   metadata: vi.fn(),
   chunks: vi.fn(),
   markdown: vi.fn(),
+  documentParsers: vi.fn().mockResolvedValue({ parsers: [] }),
+  parse: vi.fn(),
+  jobs: vi.fn().mockResolvedValue({ jobs: [] }),
+  job: vi.fn(),
+  chunk: vi.fn(),
   fileUrl: (docId: string) => `/api/documents/${docId}/file?inline=true`,
   downloadUrl: (docId: string) => `/api/documents/${docId}/file`,
 };

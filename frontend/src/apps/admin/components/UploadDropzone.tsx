@@ -1,4 +1,4 @@
-import { useRef, type DragEvent, type ReactNode } from "react";
+import { useRef, type DragEvent } from "react";
 import { FileText, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ErrorAlert } from "@/components/common";
@@ -20,7 +20,6 @@ export function UploadDropzone({
   onDragLeave,
   onDrop,
   onClearFile,
-  footer,
 }: {
   file: File | null;
   dragOver: boolean;
@@ -31,8 +30,6 @@ export function UploadDropzone({
   onDragLeave: () => void;
   onDrop: (event: DragEvent) => void;
   onClearFile: () => void;
-  /** Nội dung thêm dưới vùng thả tệp, ví dụ chọn bộ trích xuất. */
-  footer?: ReactNode;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -91,7 +88,6 @@ export function UploadDropzone({
       {formatError ? (
         <ErrorAlert message="Định dạng không được hỗ trợ. Chỉ nhận PDF, DOCX hoặc bản scan. Tệp chưa được lưu." />
       ) : null}
-      {footer}
     </section>
   );
 }

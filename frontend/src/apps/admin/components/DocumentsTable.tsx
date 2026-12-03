@@ -5,6 +5,7 @@ import {
   Eye,
   FileDown,
   FilePen,
+  FileScan,
   FolderInput,
   Loader2,
   MoreHorizontal,
@@ -41,8 +42,11 @@ export interface InlineEdit {
   issued: string;
 }
 
-/** Tài liệu còn sửa/xóa được: bản đã bị thay thế và bản đang xử lý chỉ xem hoặc kiểm tra. */
+/** Tài liệu còn sửa/xóa được: bản đã bị thay thế và bản chưa trích xuất chỉ xem, parse hoặc xóa. */
 const canEdit = (doc: DocumentItem) => doc.status === "active" || doc.status === "needs_review";
+
+/** Còn parse được: bản đã xóa hoặc đã bị thay thế thì không. */
+const canParse = (doc: DocumentItem) => doc.status !== "deleted" && doc.status !== "superseded";
 
 export function DocumentsTable({
   items,
@@ -58,6 +62,7 @@ export function DocumentsTable({
   onMove,
   onInlineSave,
   onUpload,
+  onParse,
 }: {
   items: DocumentItem[] | null;
   rows: DocumentItem[];
@@ -76,6 +81,8 @@ export function DocumentsTable({
   onInlineSave: (doc: DocumentItem, value: InlineEdit) => Promise<void>;
   /** Nút tải lên trong khung rỗng, để nhóm mới chưa có tài liệu vẫn nạp được. */
   onUpload?: () => void;
+  /** Mở hộp thoại chọn bộ trích xuất cho tài liệu chưa parse. */
+  onParse: (doc: DocumentItem) => void;
 }) {
   const presets = useMotionPresets();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -180,7 +187,9 @@ export function DocumentsTable({
                   const subInfo =
                     doc.is_scanned && doc.status === "needs_review"
                       ? `${doc.file_name} · bản scan`
-                      : `${doc.file_name} · ${doc.chunk_count} đoạn`;
+                      : !doc.parsed_at
+                        ? `${doc.file_name} · chưa trích xuất`
+                        : `${doc.file_name} · ${doc.chunk_count} đoạn`;
                   const editing = editingId === doc.id;
                   return (
                     <motion.tr
@@ -321,9 +330,15 @@ export function DocumentsTable({
                                   <Eye className="size-4" aria-hidden="true" />
                                   Xem chi tiết
                                 </DropdownMenuItem>
+                                {canParse(doc) ? (
+                                  <DropdownMenuItem onClick={() => onParse(doc)}>
+                                    <FileScan className="size-4" aria-hidden="true" />
+                                    Trích xuất tài liệu
+                                  </DropdownMenuItem>
+                                ) : null}
                                 <DropdownMenuItem
                                   disabled={!doc.parsed_at}
-                                  title={doc.parsed_at ? "Tải bản Markdown đã trích xuất (.md)" : "Chưa có bản Markdown; hãy parse lại tài liệu trước."}
+                                  title={doc.parsed_at ? "Tải bản Markdown đã trích xuất (.md)" : "Chưa có bản Markdown; hãy trích xuất lại tài liệu trước."}
                                   onClick={() => void downloadFile(doc, "markdown")}
                                 >
                                   <FileDown className="size-4" aria-hidden="true" />

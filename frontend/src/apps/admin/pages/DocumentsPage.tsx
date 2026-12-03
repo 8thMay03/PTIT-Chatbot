@@ -9,6 +9,8 @@ import { errorMessage } from "@/api/errors";
 import { notify } from "@/lib/notify";
 import type { DocumentItem, DocumentMetadata, DocumentStatus } from "@/api/types";
 import { DeleteDocumentDialog } from "@/apps/admin/components/DeleteDocumentDialog";
+import { ExtractJobsPanel } from "@/apps/admin/components/ExtractJobsPanel";
+import { ParseDocumentDialog } from "@/apps/admin/components/ParseDocumentDialog";
 import { DocumentsTable, type InlineEdit } from "@/apps/admin/components/DocumentsTable";
 import { EditMetadataSheet } from "@/apps/admin/components/EditMetadataSheet";
 import { KnowledgeGroupCards } from "@/apps/admin/components/KnowledgeGroupCards";
@@ -31,6 +33,7 @@ export function DocumentsPage() {
   const [acting, setActing] = useState<{ kind: "edit" | "version"; meta: DocumentMetadata | null } | null>(null);
   const [deleting, setDeleting] = useState<DocumentItem | null>(null);
   const [moving, setMoving] = useState<DocumentItem | null>(null);
+  const [parsing, setParsing] = useState<DocumentItem | null>(null);
 
   const load = useCallback((signal?: AbortSignal) => {
     return documentsApi
@@ -82,7 +85,7 @@ export function DocumentsPage() {
     { key: "active", label: "Đang hiệu lực", count: counts.active },
     { key: "needs_review", label: "Chờ kiểm tra", count: counts.needs_review },
     { key: "superseded", label: "Đã bị thay thế", count: counts.superseded },
-    ...(counts.processing > 0 ? [{ key: "processing" as const, label: "Đang xử lý", count: counts.processing }] : []),
+    ...(counts.processing > 0 ? [{ key: "processing" as const, label: "Chưa trích xuất", count: counts.processing }] : []),
     ...(counts.deleted > 0 ? [{ key: "deleted" as const, label: "Đã xóa", count: counts.deleted }] : []),
   ];
 
@@ -184,6 +187,8 @@ export function DocumentsPage() {
             })}
           </div>
 
+          <ExtractJobsPanel groupId={groupId} onFinished={() => void load()} />
+
           <DocumentsTable
             items={items}
             rows={rows}
@@ -198,6 +203,7 @@ export function DocumentsPage() {
             onMove={groups.length > 1 ? setMoving : undefined}
             onInlineSave={saveInline}
             onUpload={() => navigate(paths.uploadToGroup(groupId))}
+            onParse={setParsing}
           />
 
           {counts.needs_review > 0 ? (
@@ -261,6 +267,15 @@ export function DocumentsPage() {
           }}
         />
       ) : null}
+
+      <ParseDocumentDialog
+        doc={parsing}
+        onOpenChange={(next) => !next && setParsing(null)}
+        onStarted={() => {
+          setParsing(null);
+          void load();
+        }}
+      />
 
       <MoveDocumentDialog
         doc={moving}

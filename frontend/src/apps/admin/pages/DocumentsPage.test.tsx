@@ -18,6 +18,7 @@ vi.mock("@/api/admin", () => ({
   },
   documents: {
     list: mockListDocs,
+    jobs: vi.fn().mockResolvedValue({ jobs: [] }),
   },
   adminFeedback: {
     list: mockListFeedback,
