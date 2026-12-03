@@ -446,7 +446,9 @@ def save_parsed_document(session: Session, document: DocumentRecord) -> Document
         if document.dataset_id is not None:
             existing.dataset_id = document.dataset_id
     existing.source_path = document.source_path
-    existing.title = document.title
+    # Bản ghi parse chỉ mang tên tệp. Giữ tên admin đã lưu khi tài liệu đã tồn tại.
+    if not (existing.title and existing.title.strip()):
+        existing.title = document.title
     existing.file_type = document.file_type
     existing.content_hash = document.content_hash
     existing.parsed_text = document.parsed_text

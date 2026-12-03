@@ -82,6 +82,59 @@ def _upload(pipe, filename, content, dataset_id=LEGACY_DATASET_ID):
     return pipe.chunk_document(parsed["id"])
 
 
+def test_store_upload_keeps_file_until_parse(tmp_path, monkeypatch):
+    from datetime import date
+
+    from app.db.models import Audience
+    from app.ingestion.pipeline import DocumentStateError
+
+    pipe, engine, _store = _pipeline(tmp_path, monkeypatch)
+    from app.db.repositories import create_dataset
+
+    with sessionmaker(bind=engine)() as session:
+        ds = create_dataset(session, "Sổ tay")
+        session.commit()
+        ds_id = ds.id
+
+    stored = pipe.store_upload(
+        "quy-che.md",
+        "# Quy chế\nNội dung gốc".encode(),
+        dataset_id=ds_id,
+        title="Quy chế đào tạo",
+        issued_date=date(2026, 9, 1),
+        source="Phòng Đào tạo",
+        is_official=True,
+        audiences=[{"cohort": "D24", "major": None}],
+    )
+    assert stored["status"] == "processing"
+    assert stored["parsed_at"] is None
+    assert stored["title"] == "Quy chế đào tạo"
+    assert stored["audiences"] == [{"cohort": "D24", "major": None}]
+    assert (dataset_dir(ds_id) / "quy-che.md").is_file()
+    with sessionmaker(bind=engine)() as session:
+        document = session.get(Document, stored["id"])
+        assert document.parsed_text is None
+        assert document.status == "processing"
+        assert session.scalars(select(Audience).where(Audience.document_id == document.id)).all()
+
+    parsed = pipe.parse_path(dataset_dir(ds_id) / "quy-che.md", document_id=stored["id"])
+    assert parsed["title"] == "Quy chế đào tạo"
+    assert parsed["status"] == "needs_review"
+    assert parsed["parsed_at"] is not None
+    with sessionmaker(bind=engine)() as session:
+        document = session.get(Document, stored["id"])
+        assert "Nội dung gốc" in document.parsed_text
+
+    with pytest.raises(DocumentStateError):
+        pipe.store_upload(
+            "quy-che.md",
+            b"# Trung\n",
+            dataset_id=ds_id,
+            title="Bản trùng",
+            issued_date=date(2026, 9, 1),
+        )
+
+
 def test_upload_to_dataset_and_same_name_isolation(tmp_path, monkeypatch):
     pipe, engine, _store = _pipeline(tmp_path, monkeypatch)
     from app.db.repositories import create_dataset

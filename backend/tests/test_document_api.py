@@ -87,6 +87,77 @@ def test_list_documents_returns_serialized_items(monkeypatch) -> None:
     assert payload["documents"][0]["parsed_at"] is None
 
 
+def test_store_document_saves_without_parsing(monkeypatch, api_db) -> None:
+    dataset_id = _seed_dataset(api_db)
+    calls = []
+
+    def store(filename, content, **options):
+        calls.append((filename, content, options))
+        return {
+            "id": "doc-new",
+            "dataset_id": dataset_id,
+            "title": options["title"],
+            "file_name": "quy-che.md",
+            "source_path": "data/datasets/ds-test/quy-che.md",
+            "status": "processing",
+            "parsed_at": None,
+            "is_official": options["is_official"],
+            "audiences": options["audiences"],
+        }
+
+    monkeypatch.setattr(routes.ingestion_pipeline, "store_upload", store)
+
+    response = client.post(
+        "/api/documents/store",
+        files={"file": ("quy-che.md", b"# Quy che\n", "text/markdown")},
+        data={
+            "dataset_id": dataset_id,
+            "title": "Quy chế",
+            "issued_date": "2026-09-01",
+            "source": "Phòng Đào tạo",
+            "is_official": "false",
+            "audiences": '[{"cohort":"d24","major":null}]',
+        },
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["id"] == "doc-new"
+    assert payload["status"] == "processing"
+    assert payload["parsed_at"] is None
+    assert payload["is_official"] is False
+    assert payload["audiences"] == [{"cohort": "D24", "major": None}]
+    assert calls[0][0] == "quy-che.md"
+    assert calls[0][1] == b"# Quy che\n"
+    assert calls[0][2]["dataset_id"] == dataset_id
+    assert calls[0][2]["title"] == "Quy chế"
+    assert calls[0][2]["is_official"] is False
+    assert calls[0][2]["audiences"] == [{"cohort": "D24", "major": None}]
+    assert calls[0][2]["issued_date"].isoformat() == "2026-09-01"
+
+
+def test_store_document_rejects_bad_dates_and_missing_dataset(monkeypatch, api_db) -> None:
+    dataset_id = _seed_dataset(api_db)
+    calls = []
+    monkeypatch.setattr(routes.ingestion_pipeline, "store_upload", lambda *args, **kwargs: calls.append(kwargs))
+
+    expired = client.post(
+        "/api/documents/store",
+        files={"file": ("a.md", b"# A\n", "text/markdown")},
+        data={"dataset_id": dataset_id, "title": "A", "issued_date": "2026-09-01", "expiry_date": "2026-01-01"},
+    )
+    missing = client.post(
+        "/api/documents/store",
+        files={"file": ("a.md", b"# A\n", "text/markdown")},
+        data={"dataset_id": "missing", "title": "A", "issued_date": "2026-09-01"},
+    )
+
+    assert expired.status_code == 422
+    assert "hết hạn" in expired.json()["detail"]
+    assert missing.status_code == 404
+    assert calls == []
+
+
 def test_upload_document_enqueues_parse_job(monkeypatch, api_db) -> None:
     dataset_id = _seed_dataset(api_db)
     calls = []
@@ -179,7 +250,7 @@ def test_parse_single_document_passes_existing_identity(monkeypatch, tmp_path) -
         calls.append((document_id, path, options))
         return job
 
-    monkeypatch.setattr(routes.parse_jobs, "enqueue_parse", enqueue)
+    monkeypatch.setattr(routes.parse_jobs, "enqueue_extract", enqueue)
 
     response = client.post("/api/documents/historical-id/parse")
 
@@ -198,7 +269,7 @@ def test_parse_conflict_returns_409(monkeypatch, tmp_path) -> None:
     def conflict(*args, **kwargs):
         raise routes.ParseJobConflict("“note.md” đang được parse.")
 
-    monkeypatch.setattr(routes.parse_jobs, "enqueue_parse", conflict)
+    monkeypatch.setattr(routes.parse_jobs, "enqueue_extract", conflict)
 
     response = client.post("/api/documents/note/parse")
 
@@ -221,7 +292,7 @@ def test_parser_options_and_explicit_selection(monkeypatch, tmp_path) -> None:
         calls.append((document_id, path, options))
         return _parse_job(parser_name=options.get("parser_name"))
 
-    monkeypatch.setattr(routes.parse_jobs, "enqueue_parse", enqueue)
+    monkeypatch.setattr(routes.parse_jobs, "enqueue_extract", enqueue)
     response = client.post("/api/documents/note/parse?parser_name=docling")
     assert response.status_code == 202
     assert response.json()["parser_name"] == "docling"

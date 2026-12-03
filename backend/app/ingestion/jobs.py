@@ -106,6 +106,30 @@ class ParseJobManager:
         self._executor.submit(self._run_parse, job.id, key, path, document_id, parser_name)
         return job
 
+    def enqueue_extract(
+        self,
+        document_id: str,
+        path: Path,
+        *,
+        file_name: str | None = None,
+        parser_name: str | None = None,
+    ) -> ParseJob:
+        """Trích xuất rồi lập chỉ mục một tài liệu đã lưu, chạy nền với tiến trình."""
+        key = f"document:{document_id}"
+        with self._lock:
+            job_id = self._reserve_locked(key)
+            dataset_id = _dataset_for_document(document_id)
+            job = self._add_locked(
+                job_id=job_id,
+                kind="extract",
+                document_id=document_id,
+                file_name=file_name or path.name,
+                parser_name=parser_name,
+                dataset_id=dataset_id,
+            )
+        self._executor.submit(self._run_extract, job.id, key, path, document_id, parser_name)
+        return job
+
     def enqueue_upload(
         self,
         filename: str,
@@ -274,6 +298,35 @@ class ParseJobManager:
                 dataset_id=(result.get("dataset_id") if isinstance(result, dict) else None),
             )
 
+    def _run_extract(
+        self,
+        job_id: str,
+        key: str,
+        path: Path,
+        document_id: str,
+        parser_name: str | None,
+    ) -> None:
+        self._mark_running(job_id, "Đang chuẩn bị trích xuất")
+        try:
+            options = {"parser_name": parser_name} if parser_name is not None else {}
+            result = self._pipeline.extract_document(
+                path,
+                document_id=document_id,
+                on_progress=self._progress_callback(job_id),
+                **options,
+            )
+        except Exception as exc:  # noqa: BLE001 - report any parser/DB failure as job error.
+            self._finish(job_id, key, status="failed", error=_error_text(exc))
+            return
+        self._finish(
+            job_id,
+            key,
+            status="succeeded",
+            result=result,
+            document_id=document_id,
+            dataset_id=(result.get("dataset_id") if isinstance(result, dict) else None),
+        )
+
     def _run_embed(self, job_id: str, key: str, include_current: bool, scope: dict[str, str | None]) -> None:
         self._mark_running(job_id, "Đang chuẩn bị mô hình nhúng")
         try:
@@ -382,7 +435,13 @@ class ParseJobManager:
                     progress=100 if succeeded else job.progress,
                     progress_message="Hoàn tất"
                     if succeeded
-                    else ("Nhúng thất bại" if job.kind == "embed" else "Parse thất bại"),
+                    else (
+                        "Nhúng thất bại"
+                        if job.kind == "embed"
+                        else "Trích xuất thất bại"
+                        if job.kind == "extract"
+                        else "Parse thất bại"
+                    ),
                 )
             self._active_keys.pop(key, None)
             self._prune_locked()

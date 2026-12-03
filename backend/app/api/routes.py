@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -144,6 +144,7 @@ from app.embeddings.api_clients import (
     embed_texts,
 )
 from app.api.routes_quyen import PUBLIC_ROUTES as QUYEN_PUBLIC_ROUTES
+from app.api.routes_quyen import admin_user_id
 from app.cache import answer_cache
 from app.generation.answer_control import classify_answer, generate_related_questions, no_context_answer
 from app.generation.citations import public_citations
@@ -1064,6 +1065,76 @@ def parsers_for_file(file_name: str = Query(min_length=1)) -> dict:
     return {"parsers": registry.list_parsers(Path(file_name))}
 
 
+def _store_audiences(raw: str) -> list[dict]:
+    try:
+        data = json.loads(raw or "[]")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="Đối tượng áp dụng không hợp lệ.") from exc
+    if not isinstance(data, list):
+        raise HTTPException(status_code=422, detail="Đối tượng áp dụng không hợp lệ.")
+    items: list[dict] = []
+    for item in data:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=422, detail="Đối tượng áp dụng không hợp lệ.")
+        cohort = item.get("cohort")
+        major = item.get("major")
+        if (cohort is not None and not isinstance(cohort, str)) or (major is not None and not isinstance(major, str)):
+            raise HTTPException(status_code=422, detail="Đối tượng áp dụng không hợp lệ.")
+        cohort_s = cohort.strip().upper() if cohort else None
+        major_s = major.strip().upper() if major else None
+        if cohort_s and len(cohort_s) > 10:
+            raise HTTPException(status_code=422, detail="Mã khóa quá dài.")
+        if major_s and len(major_s) > 100:
+            raise HTTPException(status_code=422, detail="Mã ngành quá dài.")
+        if cohort_s or major_s:
+            items.append({"cohort": cohort_s, "major": major_s})
+    return items
+
+
+@router.post("/documents/store", response_model=DocumentItem, status_code=201, dependencies=[Depends(require_admin)])
+def store_document(
+    file: UploadFile = File(...),
+    dataset_id: str = Form(min_length=1),
+    title: str = Form(min_length=1, max_length=500),
+    issued_date: date = Form(),
+    source: str | None = Form(default=None, max_length=255),
+    is_official: bool = Form(default=True),
+    expiry_date: date | None = Form(default=None),
+    audiences: str = Form(default="[]"),
+    session: Session = Depends(get_session),
+) -> DocumentItem:
+    """Lưu tệp và thông tin văn bản mà chưa trích xuất. Parse là bước riêng."""
+    from app.db.models import Dataset as _Dataset
+
+    if expiry_date is not None and expiry_date < issued_date:
+        raise HTTPException(status_code=422, detail="Ngày hết hạn phải sau hoặc bằng ngày ban hành.")
+    if session.get(_Dataset, dataset_id) is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy dataset.")
+    audience_items = _store_audiences(audiences)
+    user_id = admin_user_id(session)
+    session.commit()
+    try:
+        result = ingestion_pipeline.store_upload(
+            file.filename or "",
+            file.file.read(),
+            dataset_id=dataset_id,
+            title=title,
+            issued_date=issued_date,
+            source=source,
+            is_official=is_official,
+            expiry_date=expiry_date,
+            audiences=audience_items,
+            uploaded_by=user_id,
+        )
+    except DocumentUploadError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except DatasetNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except DocumentStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return DocumentItem(**result)
+
+
 @router.post("/documents", response_model=ParseJobItem, status_code=202, dependencies=[Depends(require_admin)])
 def upload_document(
     file: UploadFile = File(...),
@@ -1135,7 +1206,7 @@ def parse_single_document(document_id: str, session: Session = Depends(get_sessi
 
     try:
         options = {"parser_name": parser_name} if parser_name is not None else {}
-        job = parse_jobs.enqueue_parse(
+        job = parse_jobs.enqueue_extract(
             document.id,
             path,
             file_name=Path(document.source_path).name,

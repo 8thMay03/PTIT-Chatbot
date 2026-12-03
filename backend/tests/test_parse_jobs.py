@@ -29,11 +29,24 @@ def _item(*, document_id: str = "doc-1", file_name: str = "a.md", status: str = 
 
 
 class FakePipeline:
-    def __init__(self, *, parse=None, upload=None) -> None:
+    def __init__(self, *, parse=None, upload=None, extract=None) -> None:
         self._parse = parse
         self._upload = upload
+        self._extract = extract
         self.parse_calls: list[tuple] = []
         self.upload_calls: list[tuple] = []
+        self.extract_calls: list[tuple] = []
+
+    def extract_document(self, path, *, document_id, parser_name=None, on_progress=None):
+        self.extract_calls.append((path, document_id, parser_name))
+        if self._extract is not None:
+            return self._extract(
+                path,
+                document_id=document_id,
+                parser_name=parser_name,
+                on_progress=on_progress,
+            )
+        return {**_item(document_id=document_id, file_name=Path(path).name), "indexed": True}
 
     def parse_path(self, path, *, document_id=None, parser_name=None, on_progress=None):
         self.parse_calls.append((path, document_id, parser_name))
@@ -160,6 +173,79 @@ def test_duplicate_active_parse_is_rejected_then_allowed_after_finish(tmp_path: 
     second = manager.enqueue_parse("doc-1", tmp_path / "a.md", file_name="a.md")
     assert second.id != first.id
     _wait_for(manager, second.id, {"succeeded"})
+
+
+def test_extract_job_reports_progress_and_returns_document(tmp_path: Path) -> None:
+    reported = threading.Event()
+    release = threading.Event()
+
+    def extract(path, *, document_id, parser_name=None, on_progress=None):
+        on_progress(40, "Đang trích xuất 5/14 trang")
+        reported.set()
+        assert release.wait(3)
+        on_progress(95, "Đang nhúng đoạn 12/20")
+        return {**_item(document_id=document_id, file_name=Path(path).name), "indexed": True}
+
+    pipeline = FakePipeline(extract=extract)
+    manager = ParseJobManager(pipeline=pipeline, staging_root=tmp_path / "staging")
+
+    job = manager.enqueue_extract("doc-9", tmp_path / "sach.pdf", file_name="sach.pdf", parser_name="llamaparse:agentic")
+
+    assert job.kind == "extract"
+    assert job.status == "queued"
+    assert reported.wait(2)
+    running = manager.get(job.id)
+    assert running.status == "running"
+    assert running.progress == 40
+    assert running.progress_message == "Đang trích xuất 5/14 trang"
+
+    release.set()
+    done = _wait_for(manager, job.id, {"succeeded"})
+    assert done.document_id == "doc-9"
+    assert done.progress == 100
+    assert done.result["indexed"] is True
+    assert pipeline.extract_calls == [(tmp_path / "sach.pdf", "doc-9", "llamaparse:agentic")]
+
+
+def test_extract_job_rejects_a_second_run_for_same_document(tmp_path: Path) -> None:
+    release = threading.Event()
+
+    def extract(path, *, document_id, parser_name=None, on_progress=None):
+        assert release.wait(3)
+        return {**_item(document_id=document_id), "indexed": True}
+
+    manager = ParseJobManager(
+        pipeline=FakePipeline(extract=extract),
+        staging_root=tmp_path / "staging",
+    )
+
+    first = manager.enqueue_extract("doc-1", tmp_path / "a.pdf", file_name="a.pdf")
+    _wait_for(manager, first.id, {"running"})
+    with pytest.raises(ParseJobConflict):
+        manager.enqueue_extract("doc-1", tmp_path / "a.pdf", file_name="a.pdf")
+    # Chặn cả parse thường lẫn tải lên cùng tài liệu.
+    with pytest.raises(ParseJobConflict):
+        manager.enqueue_parse("doc-1", tmp_path / "a.pdf", file_name="a.pdf")
+
+    release.set()
+    _wait_for(manager, first.id, {"succeeded"})
+
+
+def test_extract_job_records_index_failure(tmp_path: Path) -> None:
+    def extract(path, *, document_id, parser_name=None, on_progress=None):
+        raise DocumentParseError("Mô hình nhúng chưa sẵn sàng")
+
+    manager = ParseJobManager(
+        pipeline=FakePipeline(extract=extract),
+        staging_root=tmp_path / "staging",
+    )
+
+    job = manager.enqueue_extract("doc-1", tmp_path / "a.pdf", file_name="a.pdf")
+
+    done = _wait_for(manager, job.id, {"failed"})
+    assert done.error == "Mô hình nhúng chưa sẵn sàng"
+    assert done.progress_message == "Trích xuất thất bại"
+    assert done.document_id == "doc-1"
 
 
 def test_upload_is_staged_then_cleaned_after_success(tmp_path: Path) -> None:
