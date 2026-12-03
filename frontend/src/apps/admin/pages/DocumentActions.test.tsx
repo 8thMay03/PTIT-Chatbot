@@ -15,6 +15,9 @@ const mockDocuments = {
   markdownFile: vi.fn(),
   fileBlob: vi.fn(),
   parsers: vi.fn().mockResolvedValue({ parsers: [] }),
+  documentParsers: vi.fn().mockResolvedValue({ parsers: [] }),
+  parse: vi.fn(),
+  jobs: vi.fn().mockResolvedValue({ jobs: [] }),
 };
 const mockGroups = { list: vi.fn() };
 const mockNotify = { success: vi.fn(), error: vi.fn(), info: vi.fn(), loading: vi.fn(), dismiss: vi.fn() };
@@ -367,6 +370,92 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
       return found!;
     });
     expect(item.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("tài liệu chưa trích xuất có nút Trích xuất tài liệu trong menu thao tác", async () => {
+    mockDocuments.list.mockResolvedValue({
+      documents: [baseDoc({ status: "processing", parsed_at: null, chunk_count: 0 })],
+    });
+    mockDocuments.documentParsers.mockResolvedValue({
+      parsers: [
+        { name: "docling", is_default: true },
+        {
+          name: "llamaparse",
+          is_default: false,
+          variants: ["fast", "cost_effective", "agentic", "agentic_plus"],
+          default_variant: "cost_effective",
+        },
+      ],
+    });
+    mockDocuments.parse.mockResolvedValue({ id: "job-1", status: "succeeded", document_id: "d1" });
+    mockDocuments.metadata.mockResolvedValue(metadata({ is_scanned: false, status: "needs_review" }));
+    mockDocuments.chunk.mockResolvedValue({ id: "d1", status: "active" });
+
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("chưa trích xuất"));
+    expect(container.textContent).toContain("Chưa trích xuất");
+    // Nút nằm trong menu thao tác của hàng, không đứng riêng cạnh menu.
+    expect(buttonByText(container, "Trích xuất tài liệu")).toBeUndefined();
+
+    await openRowMenu(container);
+    await clickMenuItem("Trích xuất tài liệu");
+    const picker = await vi.waitFor(() => document.body.querySelector('[aria-label="Bộ trích xuất"]')!);
+    expect(picker.textContent).toContain("Docling");
+    expect(mockDocuments.documentParsers).toHaveBeenCalledWith("d1", expect.anything());
+
+    await act(async () => {
+      buttonByText(document.body, "Bắt đầu trích xuất")!.click();
+    });
+
+    await vi.waitFor(() => expect(mockDocuments.parse).toHaveBeenCalledWith("d1", "docling"));
+    // Job chạy ở backend: hộp thoại đóng và danh sách bắt đầu theo dõi tiến trình.
+    await vi.waitFor(() =>
+      expect(mockNotify.info).toHaveBeenCalledWith(
+        "Đã bắt đầu trích xuất",
+        "Theo dõi tiến trình ở đầu danh sách tài liệu."
+      )
+    );
+    expect(document.body.querySelector('[aria-label="Bộ trích xuất"]')).toBeNull();
+    expect(mockDocuments.jobs).toHaveBeenCalledWith(expect.objectContaining({ dataset_id: "g1" }));
+  });
+
+  it("bộ trích xuất mặc định là LlamaParse thì gửi kèm chế độ đang chọn", async () => {
+    mockDocuments.list.mockResolvedValue({
+      documents: [baseDoc({ status: "processing", parsed_at: null, chunk_count: 0 })],
+    });
+    mockDocuments.documentParsers.mockResolvedValue({
+      parsers: [
+        {
+          name: "llamaparse",
+          is_default: true,
+          variants: ["fast", "cost_effective", "agentic", "agentic_plus"],
+          default_variant: "agentic",
+        },
+        { name: "docling", is_default: false },
+      ],
+    });
+    mockDocuments.parse.mockResolvedValue({ id: "job-2", status: "succeeded", document_id: "d1" });
+    mockDocuments.metadata.mockResolvedValue(metadata({ is_scanned: false }));
+    mockDocuments.chunk.mockResolvedValue({ id: "d1", status: "active" });
+
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    await openRowMenu(container);
+    await clickMenuItem("Trích xuất tài liệu");
+
+    const tier = await vi.waitFor(() => document.body.querySelector('[aria-label="Chế độ trích xuất"]')!);
+    expect(tier.textContent).toContain("Agentic");
+
+    await act(async () => {
+      buttonByText(document.body, "Bắt đầu trích xuất")!.click();
+    });
+
+    await vi.waitFor(() => expect(mockDocuments.parse).toHaveBeenCalledWith("d1", "llamaparse:agentic"));
   });
 
   it("tải lên từ trong nhóm mở form với nhóm được chọn sẵn", async () => {

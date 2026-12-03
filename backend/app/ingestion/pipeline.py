@@ -11,17 +11,18 @@ model that produced it.
 import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import undefer
 
 from app.core.config import PROJECT_ROOT, settings
-from app.db.models import Chunk as ChunkRow, Document
+from app.db.models import Audience, Chunk as ChunkRow, Document
 from app.db.repositories import (
     ChunkRecord,
     DatasetConflict,
@@ -63,6 +64,7 @@ from app.ingestion.cleaner import clean_text, is_toc_heading
 from app.ingestion.legal_units import legal_metadata
 from app.ingestion.loaders import SourceDocument, load_documents
 from app.ingestion.uploads import (
+    DocumentUploadError,
     delete_source_file,
     prepare_upload,
     publish_upload,
@@ -262,6 +264,100 @@ class IngestionPipeline:
         document = SourceDocument(path=path, text=text, parser_name=get_parser_name(staged_path, parser_name))
         return self._save_parsed(document, staged_path=staged_path, dataset_id=dataset_id)
 
+    def store_upload(
+        self,
+        filename: str,
+        content: bytes,
+        *,
+        dataset_id: str,
+        title: str,
+        issued_date: date,
+        source: str | None = None,
+        is_official: bool = True,
+        expiry_date: date | None = None,
+        audiences: list[dict] | None = None,
+        uploaded_by: str | None = None,
+    ) -> dict:
+        """Lưu tệp và thông tin văn bản, chưa trích xuất. Admin bấm Parse sau."""
+        init_db()
+        cleaned_title = title.strip()
+        if not cleaned_title:
+            raise DocumentUploadError("Nhập tên văn bản.")
+        if expiry_date is not None and expiry_date < issued_date:
+            raise DocumentUploadError(
+                "Ngày hết hạn phải sau hoặc bằng ngày ban hành.",
+                status_code=422,
+            )
+        cleaned_source = (source or "").strip() or None
+
+        with TemporaryDirectory(prefix="ptit-store-") as folder:
+            staged_path = prepare_upload(filename, content, Path(folder))
+            destination = dataset_dir(dataset_id) / staged_path.name
+            with SessionLocal() as session:
+                from app.db.models import Dataset as _Dataset
+
+                if session.get(_Dataset, dataset_id) is None:
+                    raise DatasetNotFound("Không tìm thấy dataset.")
+                if _same_name_document(session, dataset_id, staged_path.name) is not None:
+                    raise DocumentStateError(
+                        f"Nhóm đã có tài liệu “{staged_path.name}”. Hãy đổi tên tệp hoặc xóa bản cũ."
+                    )
+                size = _file_size(staged_path)
+                source_path = _source_path(destination)
+                record = Document(
+                    id=uuid4().hex,
+                    dataset_id=dataset_id,
+                    source_path=source_path,
+                    file_name=staged_path.name[:255],
+                    title=cleaned_title[:500],
+                    file_type=staged_path.suffix.lower().lstrip(".") or None,
+                    content_hash=sha256(staged_path.read_bytes()).hexdigest(),
+                    status="processing",
+                    parsed_text=None,
+                    parsed_at=None,
+                    document_metadata={
+                        "source": source_path,
+                        "file_name": staged_path.name,
+                        "size_bytes": size,
+                    },
+                    source=cleaned_source,
+                    is_official=is_official,
+                    issued_date=issued_date,
+                    expiry_date=expiry_date,
+                    uploaded_by=uploaded_by,
+                )
+                try:
+                    with publish_upload(staged_path, destination):
+                        session.add(record)
+                        session.flush()
+                        for item in audiences or []:
+                            cohort = item.get("cohort") or None
+                            major = item.get("major") or None
+                            if not cohort and not major:
+                                continue
+                            session.add(
+                                Audience(
+                                    id=str(uuid4()),
+                                    document_id=record.id,
+                                    cohort=cohort,
+                                    major=major,
+                                )
+                            )
+                        session.commit()
+                except IntegrityError as exc:
+                    session.rollback()
+                    raise DocumentStateError(
+                        f"Nhóm đã có tài liệu “{staged_path.name}”. Hãy đổi tên tệp hoặc xóa bản cũ."
+                    ) from exc
+                stored = session.get(Document, record.id)
+                payload = _serialize(session, stored, size)
+                payload["audiences"] = [
+                    {"cohort": item.get("cohort") or None, "major": item.get("major") or None}
+                    for item in (audiences or [])
+                    if item.get("cohort") or item.get("major")
+                ]
+                return payload
+
     def parse_path(
         self,
         path: Path,
@@ -372,8 +468,12 @@ class IngestionPipeline:
 
     # ---- Chunk step ----
 
-    def chunk_document(self, document_id: str) -> dict | None:
+    def chunk_document(self, document_id: str, *, on_progress: ProgressCallback | None = None) -> dict | None:
         """Split, embed and index one document from its stored Markdown."""
+        def report(value: float, message: str) -> None:
+            if on_progress is not None:
+                on_progress(max(0, min(99, int(value))), message)
+
         init_db()
         with SessionLocal() as session:
             document = session.get(Document, document_id)
@@ -383,8 +483,13 @@ class IngestionPipeline:
         if parsed.text is None:
             raise DocumentStateError("Tài liệu chưa có bản parse đã lưu; hãy parse lại trước khi chia đoạn.")
 
+        report(4, "Đang chia đoạn theo Chương, Điều, Khoản")
         chunk_records, chunks_payload = _chunk_records(parsed.id, parsed.source_path, parsed.title, parsed.text)
-        chunk_records, embeddings = self._embed(chunk_records, chunks_payload)
+        report(12, f"Đã chia {len(chunks_payload)} đoạn, đang nhúng vector")
+        chunk_records, embeddings = self._embed(
+            chunk_records, chunks_payload, on_progress=lambda p, m: report(12 + p * 0.8, m)
+        )
+        report(93, "Đang lưu chỉ mục")
 
         with SessionLocal() as session:
             document = _current_document(session, parsed)
@@ -395,7 +500,42 @@ class IngestionPipeline:
 
         self._replace_vectors(existing_ids, chunks_payload, embeddings)
         invalidate_bm25_cache()
+        report(99, "Đã lập chỉ mục")
         return item
+
+    def extract_document(
+        self,
+        path: Path,
+        *,
+        document_id: str,
+        parser_name: str | None = None,
+        on_progress: ProgressCallback | None = None,
+    ) -> dict:
+        """Parse a stored document, then chunk and index it unless it is a scan.
+
+        One background step so the client can follow a single progress bar: parsing
+        covers the first 70% and chunking the rest. A scan stops after parsing and
+        waits in "needs_review" for the admin, like the manual review flow.
+        """
+        def report(value: float, message: str) -> None:
+            if on_progress is not None:
+                on_progress(max(0, min(99, int(value))), message)
+
+        parsed = self.parse_path(
+            path,
+            document_id=document_id,
+            parser_name=parser_name,
+            on_progress=lambda p, m: report(p * 0.7, m),
+        )
+        if parsed.get("is_scanned"):
+            report(99, "Bản scan đang chờ kiểm tra nội dung")
+            return {**parsed, "indexed": False}
+        chunked = self.chunk_document(
+            document_id, on_progress=lambda p, m: report(70 + p * 0.3, m)
+        )
+        if chunked is None:
+            raise DocumentStateError("Tài liệu đã bị xóa trong lúc trích xuất.")
+        return {**chunked, "indexed": True}
 
     def chunk_documents(self, dataset_id: str | None = None) -> dict:
         """Re-chunk every parsed document from its stored Markdown, without parsing.
@@ -718,13 +858,28 @@ class IngestionPipeline:
     # ---- Helpers ----
 
     def _embed(
-        self, chunk_records: list[ChunkRecord], chunks_payload: list[dict]
+        self,
+        chunk_records: list[ChunkRecord],
+        chunks_payload: list[dict],
+        on_progress: ProgressCallback | None = None,
     ) -> tuple[list[ChunkRecord], list[list[float]]]:
+        """Embed in batches so a big document can report progress while it runs."""
         if not chunks_payload:
+            if on_progress is not None:
+                on_progress(100, "Không có đoạn nào để nhúng")
             return chunk_records, []
-        embeddings, signature = embed_signed(
-            self.embedding_model, [_embedding_input(item) for item in chunks_payload]
-        )
+        total = len(chunks_payload)
+        embeddings: list[list[float]] = []
+        signature: str | None = None
+        for start in range(0, total, EMBED_BATCH_SIZE):
+            batch = chunks_payload[start : start + EMBED_BATCH_SIZE]
+            batch_embeddings, signature = embed_signed(
+                self.embedding_model, [_embedding_input(item) for item in batch]
+            )
+            embeddings.extend(batch_embeddings)
+            if on_progress is not None:
+                done = start + len(batch)
+                on_progress(done * 100 // total, f"Đang nhúng đoạn {done}/{total}")
         return [
             replace(record, embedding=emb, embedding_signature=signature)
             for record, emb in zip(chunk_records, embeddings)

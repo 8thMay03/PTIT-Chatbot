@@ -41,7 +41,33 @@ export const documents = {
     if (parserName) form.append("parser_name", parserName);
     return api<ParseJob>("documents", { method: "POST", body: form, timeout: 120_000 });
   },
+  /** Lưu tệp và thông tin văn bản, chưa trích xuất. */
+  store: (file: File, groupId: string, metadata: DocumentMetadataUpdate) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("dataset_id", groupId);
+    form.append("title", metadata.title ?? "");
+    form.append("issued_date", metadata.issued_date ?? "");
+    if (metadata.source) form.append("source", metadata.source);
+    form.append("is_official", metadata.is_official === false ? "false" : "true");
+    if (metadata.expiry_date) form.append("expiry_date", metadata.expiry_date);
+    form.append("audiences", JSON.stringify(metadata.audiences ?? []));
+    return api<DocumentItem>("documents/store", { method: "POST", body: form, timeout: 120_000 });
+  },
+  documentParsers: (docId: string, signal?: AbortSignal) =>
+    api<{ parsers: ParserOption[] }>(`documents/${id(docId)}/parsers`, { signal }),
+  /** `parserName` trống = bộ trích xuất mặc định của tệp đã lưu. */
+  parse: (docId: string, parserName?: string) =>
+    api<ParseJob>(`documents/${id(docId)}/parse`, {
+      method: "POST",
+      query: parserName ? { parser_name: parserName } : undefined,
+    }),
   job: (jobId: string, signal?: AbortSignal) => api<ParseJob>(`parse-jobs/${id(jobId)}`, { signal }),
+  /** Job trích xuất/nhúng của một nhóm; `active_only` để chỉ lấy job đang chờ hoặc đang chạy. */
+  jobs: (
+    params: { dataset_id?: string; active_only?: boolean; limit?: number },
+    signal?: AbortSignal
+  ) => api<{ jobs: ParseJob[] }>("parse-jobs", { query: params, signal }),
   metadata: (docId: string, signal?: AbortSignal) => api<DocumentMetadata>(`documents/${id(docId)}/metadata`, { signal }),
   updateMetadata: (docId: string, payload: DocumentMetadataUpdate) =>
     api<DocumentMetadata>(`documents/${id(docId)}/metadata`, { method: "PATCH", body: payload }),

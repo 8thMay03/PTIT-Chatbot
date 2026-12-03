@@ -116,7 +116,7 @@ describe("N3 shared UI primitives", () => {
     const text = container.textContent ?? "";
     expect(text).toContain("Đang hiệu lực");
     expect(text).toContain("Chờ kiểm tra");
-    expect(text).toContain("Đang xử lý");
+    expect(text).toContain("Chưa trích xuất");
     expect(text).toContain("Đã bị thay thế");
     expect(text).toContain("Đã xóa");
     expect(text).toContain("Lỗi");

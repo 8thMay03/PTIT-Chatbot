@@ -37,6 +37,14 @@ ADMIN_ROUTE_TABLE = [
     ("POST", "/api/ingest/chunk", {}),
     ("GET", "/api/documents", {}),
     ("POST", "/api/documents", {"files": {"file": ("faq.md", b"# FAQ", "text/markdown")}}),
+    (
+        "POST",
+        "/api/documents/store",
+        {
+            "files": {"file": ("faq.md", b"# FAQ", "text/markdown")},
+            "data": {"dataset_id": "ds-test", "title": "FAQ", "issued_date": "2026-09-01"},
+        },
+    ),
     ("POST", "/api/documents/move", {"json": {"document_ids": ["doc-404"], "dataset_id": "default"}}),
     ("GET", "/api/documents/doc-404", {}),
     ("DELETE", "/api/documents/doc-404", {}),
@@ -129,6 +137,17 @@ def admin_route_mocks(monkeypatch):
         routes.parse_jobs,
         "enqueue_upload",
         lambda filename, content, **options: _fake_job(),
+    )
+    monkeypatch.setattr(
+        routes.ingestion_pipeline,
+        "store_upload",
+        lambda *args, **kwargs: {
+            "id": "doc-stored",
+            "title": "FAQ",
+            "file_name": "faq.md",
+            "source_path": "data/faq.md",
+            "status": "processing",
+        },
     )
     fake_provider = SimpleNamespace(
         is_configured=lambda: True, generate=lambda messages, **kwargs: "OK PTIT"

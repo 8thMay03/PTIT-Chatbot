@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { FileScan } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { ErrorAlert, GroupBadge, useMotionPresets } from "@/components/common";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { documents as documentsApi } from "@/api/admin";
@@ -9,7 +11,9 @@ import type { DocumentChunks, DocumentMetadata } from "@/api/types";
 import { ChunkRow } from "@/apps/admin/components/ChunkRow";
 import { Crumb } from "@/apps/admin/components/Crumb";
 import { DocumentMarkdownPane } from "@/apps/admin/components/DocumentMarkdownPane";
+import { ExtractJobsPanel } from "@/apps/admin/components/ExtractJobsPanel";
 import { OriginalDocumentViewer } from "@/apps/admin/components/OriginalDocumentViewer";
+import { ParseDocumentDialog } from "@/apps/admin/components/ParseDocumentDialog";
 import { StatusTag } from "@/apps/admin/components/StatusTag";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import { audienceText, formatDay } from "@/apps/admin/lib/format";
@@ -39,6 +43,8 @@ export function DocumentPage({ id }: { id: string }) {
   const [sourceView, setSourceView] = useState<SourceView>("original");
   const [hoveredChunkId, setHoveredChunkId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [parsing, setParsing] = useState(false);
+  const canParse = meta != null && meta.status !== "deleted" && meta.status !== "superseded";
 
   const load = useCallback(() => {
     const controller = new AbortController();
@@ -65,23 +71,33 @@ export function DocumentPage({ id }: { id: string }) {
     <motion.div {...presets.fade} className="space-y-6">
       <div className="space-y-3">
         <Crumb items={[{ label: "Tài liệu tri thức", path: paths.documents }, { label: "Chi tiết" }]} />
-        <div className="min-w-0 space-y-2">
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-            {meta?.title || meta?.file_name || "Đang tải tài liệu…"}
-          </h1>
-          {meta ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <StatusTag status={meta.status} />
-              {group ? <GroupBadge name={group.name} /> : null}
-              <span>
-                {meta.file_name} · v{meta.version}
-              </span>
-            </div>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-2">
+            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
+              {meta?.title || meta?.file_name || "Đang tải tài liệu…"}
+            </h1>
+            {meta ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <StatusTag status={meta.status} />
+                {group ? <GroupBadge name={group.name} /> : null}
+                <span>
+                  {meta.file_name} · v{meta.version}
+                </span>
+              </div>
+            ) : null}
+          </div>
+          {canParse && meta ? (
+            <Button type="button" variant="outline" onClick={() => setParsing(true)}>
+              <FileScan className="size-4" aria-hidden="true" />
+              Trích xuất tài liệu
+            </Button>
           ) : null}
         </div>
       </div>
 
       {error ? <ErrorAlert message={error} /> : null}
+
+      {meta ? <ExtractJobsPanel groupId={meta.group_id} onFinished={load} /> : null}
 
       {meta ? (
         <Card className="py-5">
@@ -166,6 +182,15 @@ export function DocumentPage({ id }: { id: string }) {
           </CardContent>
         </Card>
       </div>
+
+      <ParseDocumentDialog
+        doc={parsing && meta ? { id, title: meta.title, file_name: meta.file_name } : null}
+        onOpenChange={(next) => !next && setParsing(false)}
+        onStarted={() => {
+          setParsing(false);
+          load();
+        }}
+      />
     </motion.div>
   );
 }
