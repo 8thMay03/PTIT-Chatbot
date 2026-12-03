@@ -223,12 +223,74 @@ export function embeddingDimIssue(registry: ModelRegistry, dimension: number | n
   return null;
 }
 
+/** Hồ sơ đang được chọn cho một loại (chưa chắc là mô hình backend đang nạp). */
+function activeProfile(registry: ModelRegistry, kind: ModelKind): ModelProfile | undefined {
+  const activeId = registry.active[kind];
+  return activeId ? registry.profiles.find((item) => item.id === activeId) : undefined;
+}
+
 /** Tên hồ sơ đang dùng cho một loại, hoặc mặc định `.env`. */
 export function activeLabel(registry: ModelRegistry, kind: ModelKind): string {
-  const activeId = registry.active[kind];
-  const profile = activeId ? registry.profiles.find((item) => item.id === activeId) : undefined;
+  const profile = activeProfile(registry, kind);
   if (profile) return profile.name;
   if (kind === "reranker") return "Heuristic (mặc định)";
   const env = registry.env_defaults?.[kind];
   return env?.model ? `Mặc định .env · ${env.model}` : "Mặc định .env";
+}
+
+/** Mô hình backend đang dùng cho một loại, và nguồn cấu hình của nó. */
+export interface RunningModel {
+  provider: string;
+  model: string | null;
+  /** Hồ sơ đã cấu hình mô hình này, hoặc `.env` / heuristic khi không có hồ sơ. */
+  source: string;
+  /** Embedding: hồ sơ đã chọn khác mô hình đang nạp nên phải khởi động lại backend. */
+  pendingRestart: boolean;
+  /** Embedding: lý do mô hình đã chọn không nạp được, hoặc embedder đang lỗi. */
+  loadError: string | null;
+}
+
+/**
+ * Mô hình đang chạy của một loại, theo thứ tự: embedder đã nạp (`embedding_runtime`),
+ * hồ sơ đang chọn, rồi mặc định `.env` / heuristic. LLM và reranker áp cấu hình hồ sơ
+ * ngay khi chọn nên mô hình đang chạy chính là hồ sơ đang chọn.
+ */
+export function runningModel(registry: ModelRegistry, kind: ModelKind): RunningModel {
+  const runtime = kind === "embedding" ? registry.embedding_runtime : undefined;
+  if (runtime) {
+    // Hiện mô hình đã nạp, không hiện hồ sơ vừa chọn: đó mới là mô hình đang phục vụ.
+    const running = runtime.profile_id ? registry.profiles.find((item) => item.id === runtime.profile_id) : undefined;
+    return {
+      provider: runtime.provider,
+      model: runtime.model,
+      source: running ? `Hồ sơ “${running.name}”` : "Tệp .env",
+      pendingRestart: runtime.restart_required,
+      loadError: runtime.load_error,
+    };
+  }
+  const profile = activeProfile(registry, kind);
+  if (profile) {
+    return {
+      provider: profile.provider,
+      // Azure không có tên mô hình: tên deployment là thứ đang gọi.
+      model: profile.model ?? profile.deployment_name ?? null,
+      source: `Hồ sơ “${profile.name}”`,
+      pendingRestart: false,
+      loadError: null,
+    };
+  }
+  const env = registry.env_defaults?.[kind];
+  return {
+    provider: env?.provider ?? (kind === "reranker" ? "heuristic" : "openai"),
+    model: env?.model ?? null,
+    source: kind === "reranker" ? "Heuristic (mặc định)" : "Tệp .env",
+    pendingRestart: false,
+    loadError: null,
+  };
+}
+
+/** Nhãn nhà cung cấp của mô hình đang chạy; reranker mặc định chạy heuristic, không có hãng. */
+export function runningProviderLabel(kind: ModelKind, provider: string): string {
+  if (kind === "reranker" && provider === "heuristic") return "Heuristic";
+  return providerLabel(kind, provider);
 }
