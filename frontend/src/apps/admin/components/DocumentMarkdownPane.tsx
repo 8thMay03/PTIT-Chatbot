@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Download, Loader2 } from "lucide-react";
 import { renderMarkdownHtml } from "@/lib/markdown";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
@@ -72,9 +72,19 @@ export function DocumentMarkdownPane({ documentId }: { documentId: string }) {
           dangerouslySetInnerHTML={{ __html: html }}
         />
       </div>
-      <p className="border-t px-4 py-2 text-xs text-[var(--muted-foreground)]">
-        Markdown đã trích xuất từ tệp gốc — đây là nội dung bước chia đoạn đọc.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2">
+        <p className="text-xs text-[var(--muted-foreground)]">
+          Markdown đã trích xuất từ tệp gốc — đây là nội dung bước chia đoạn đọc.
+        </p>
+        <a
+          href={documentsApi.markdownDownloadUrl(documentId)}
+          download
+          className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-[var(--primary)] hover:underline"
+        >
+          <Download className="size-3.5" aria-hidden="true" />
+          Tải Markdown
+        </a>
+      </div>
     </div>
   );
 }

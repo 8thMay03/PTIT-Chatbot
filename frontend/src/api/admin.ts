@@ -54,6 +54,9 @@ export const documents = {
   fileUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file?inline=true`,
   /** URL tải xuống (Content-Disposition: attachment). */
   downloadUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file`,
+  /** URL tải bản Markdown đã lưu (kể cả bản sửa tay) dưới dạng file `.md`. */
+  markdownDownloadUrl: (docId: string) =>
+    `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/markdown/download`,
   softDelete: (docId: string) => api<DocumentMetadata>(`documents/${id(docId)}/soft-delete`, { method: "POST" }),
   // Tài liệu nạp lỗi trích xuất (UC07 3b) chưa được kích hoạt: xóa hẳn để tải lại.
   remove: (docId: string) => api<unknown>(`documents/${id(docId)}`, { method: "DELETE" }),
