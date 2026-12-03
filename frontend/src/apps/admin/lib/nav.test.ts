@@ -1,12 +1,42 @@
-import { describe, expect, it } from "vitest";
-import { parseRoute, paths } from "./nav";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { goBack, navigate, parseRoute, paths } from "./nav";
 
 describe("định tuyến tab Cấu hình", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/admin");
+  });
+
   it("mỗi tab một đường dẫn, đường dẫn lạ về tab Thực nghiệm", () => {
     expect(parseRoute("/admin/config")).toEqual({ page: "config", tab: "experiment" });
     expect(parseRoute("/admin/config/")).toEqual({ page: "config", tab: "experiment" });
     expect(parseRoute("/admin/config/models")).toEqual({ page: "config", tab: "models" });
     expect(parseRoute("/admin/config/khong-co")).toEqual({ page: "config", tab: "experiment" });
+  });
+
+  it("back từ nhóm về danh sách card, không về Phản hồi", async () => {
+    navigate(paths.feedback);
+    navigate(paths.documents);
+    navigate(paths.group("g1"), { view: "knowledge-group" });
+    expect(parseRoute(window.location.pathname, window.location.search)).toEqual({
+      page: "documents",
+      groupId: "g1",
+    });
+
+    goBack(paths.documents);
+
+    await vi.waitFor(() =>
+      expect(parseRoute(window.location.pathname, window.location.search)).toEqual({
+        page: "documents",
+        groupId: null,
+      })
+    );
+  });
+
+  it("mở nhóm tri thức rồi back về danh sách card", () => {
+    expect(parseRoute("/admin")).toEqual({ page: "documents", groupId: null });
+    expect(parseRoute("/admin/")).toEqual({ page: "documents", groupId: null });
+    expect(parseRoute(paths.group("hoc-vu"))).toEqual({ page: "documents", groupId: "hoc-vu" });
+    expect(parseRoute(paths.group("a/b"))).toEqual({ page: "documents", groupId: "a/b" });
   });
 
   it("paths.configTab dựng lại đúng đường dẫn đã parse", () => {
