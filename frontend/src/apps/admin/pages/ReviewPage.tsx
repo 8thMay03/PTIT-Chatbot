@@ -13,6 +13,7 @@ import type { DocumentMarkdown, DocumentMetadata } from "@/api/types";
 import { formatIndexFailure } from "@/apps/admin/lib/ingest";
 import { navigate, paths } from "@/apps/admin/lib/nav";
 import { Crumb } from "@/apps/admin/components/Crumb";
+import { OriginalDocumentViewer } from "@/apps/admin/components/OriginalDocumentViewer";
 import { StatusTag } from "@/apps/admin/components/StatusTag";
 
 /** A5: kiểm tra, sửa và xác nhận nội dung trích xuất trước khi chia đoạn (UC07 3a, bước C). */
@@ -124,14 +125,10 @@ export function ReviewPage({ id, replaces }: { id: string; replaces: string | nu
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="flex flex-col py-4">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">Bản scan</CardTitle>
+            <CardTitle className="text-sm font-medium">Bản gốc</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col">
-            <iframe
-              className="min-h-[500px] w-full flex-1 rounded-lg border bg-muted/20"
-              title="Bản scan của tài liệu"
-              src={documentsApi.fileUrl(id)}
-            />
+            {meta ? <OriginalDocumentViewer documentId={id} fileName={meta.file_name} /> : null}
           </CardContent>
         </Card>
 

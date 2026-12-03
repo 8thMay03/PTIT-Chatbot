@@ -1,20 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronLeft, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ChevronLeft, Loader2, Upload } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { ErrorAlert, useMotionPresets } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
-import type { DocumentItem, DocumentStatus } from "@/api/types";
-import { DocumentsTable } from "@/apps/admin/components/DocumentsTable";
+import { notify } from "@/lib/notify";
+import type { DocumentItem, DocumentMetadata, DocumentStatus } from "@/api/types";
+import { DeleteDocumentDialog } from "@/apps/admin/components/DeleteDocumentDialog";
+import { DocumentsTable, type InlineEdit } from "@/apps/admin/components/DocumentsTable";
+import { EditMetadataSheet } from "@/apps/admin/components/EditMetadataSheet";
 import { KnowledgeGroupCards } from "@/apps/admin/components/KnowledgeGroupCards";
+import { MoveDocumentDialog } from "@/apps/admin/components/MoveDocumentDialog";
+import { VersionDialog } from "@/apps/admin/components/VersionDialog";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import { goBack, navigate, paths, useRoute } from "@/apps/admin/lib/nav";
 
 type TabFilter = "all" | DocumentStatus;
 
-/** A3: lưới nhóm tri thức; mở một nhóm thì hiện tài liệu của nhóm đó (UC07, CN07). */
+/** A3: lưới nhóm tri thức; mở một nhóm thì quản lý tài liệu của nhóm đó (UC07, CN07). */
 export function DocumentsPage() {
   const groups = useGroups();
   const route = useRoute();
@@ -23,15 +28,25 @@ export function DocumentsPage() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState<TabFilter>("all");
   const presets = useMotionPresets();
+  const [acting, setActing] = useState<{ kind: "edit" | "version"; meta: DocumentMetadata | null } | null>(null);
+  const [deleting, setDeleting] = useState<DocumentItem | null>(null);
+  const [moving, setMoving] = useState<DocumentItem | null>(null);
+
+  const load = useCallback((signal?: AbortSignal) => {
+    return documentsApi
+      .list(signal)
+      .then((data) => {
+        setItems(data.documents);
+        setError("");
+      })
+      .catch((err) => !signal?.aborted && setError(errorMessage(err)));
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    documentsApi
-      .list(controller.signal)
-      .then((data) => setItems(data.documents))
-      .catch((err) => !controller.signal.aborted && setError(errorMessage(err)));
+    void load(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [load]);
 
   useEffect(() => {
     setStatus("all");
@@ -82,6 +97,26 @@ export function DocumentsPage() {
     goBack(paths.documents);
   };
 
+  // Sửa/xóa cần siêu dữ liệu đầy đủ (đối tượng áp dụng, bản thay thế), bảng chỉ có bản rút gọn.
+  const openWithMeta = async (kind: "edit" | "version", doc: DocumentItem) => {
+    setActing({ kind, meta: null });
+    try {
+      const meta = await documentsApi.metadata(doc.id);
+      setActing({ kind, meta });
+    } catch (err) {
+      setActing(null);
+      const msg = errorMessage(err);
+      setError(msg);
+      notify.error("Không mở được tài liệu", msg);
+    }
+  };
+
+  const saveInline = async (doc: DocumentItem, value: InlineEdit) => {
+    await documentsApi.updateMetadata(doc.id, { title: value.title, issued_date: value.issued });
+    notify.success("Đã lưu thay đổi");
+    await load();
+  };
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -108,7 +143,7 @@ export function DocumentsPage() {
         <motion.div whileTap={presets.reduced ? undefined : { scale: 0.98 }}>
           <Button
             type="button"
-            onClick={() => navigate(paths.upload)}
+            onClick={() => navigate(groupId ? paths.uploadToGroup(groupId) : paths.upload)}
             className="h-9 rounded-[var(--v2-radius)] bg-[var(--primary)] px-3.5 text-sm font-medium text-white hover:bg-[var(--primary-hover)]"
           >
             <Upload className="size-4" aria-hidden="true" />
@@ -157,6 +192,12 @@ export function DocumentsPage() {
             groupName={groupName}
             error={error}
             onOpen={open}
+            onEdit={(doc) => void openWithMeta("edit", doc)}
+            onVersion={(doc) => void openWithMeta("version", doc)}
+            onDelete={setDeleting}
+            onMove={groups.length > 1 ? setMoving : undefined}
+            onInlineSave={saveInline}
+            onUpload={() => navigate(paths.uploadToGroup(groupId))}
           />
 
           {counts.needs_review > 0 ? (
@@ -178,6 +219,59 @@ export function DocumentsPage() {
       ) : (
         <KnowledgeGroupCards groups={groups} documents={items} onOpen={openGroup} />
       )}
+
+      {acting && !acting.meta ? (
+        <p className="flex items-center gap-2 text-[13px] text-[var(--muted-foreground)]" role="status">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          Đang mở tài liệu…
+        </p>
+      ) : null}
+
+      {acting?.meta ? (
+        acting.kind === "edit" ? (
+          <EditMetadataSheet
+            open
+            meta={acting.meta}
+            groups={groups}
+            onOpenChange={(next) => !next && setActing(null)}
+            onSaved={() => {
+              setActing(null);
+              void load();
+            }}
+          />
+        ) : (
+          <VersionDialog
+            open
+            meta={acting.meta}
+            groups={groups}
+            onOpenChange={(next) => !next && setActing(null)}
+          />
+        )
+      ) : null}
+
+      {deleting ? (
+        <DeleteDocumentDialog
+          open
+          meta={deleting}
+          groupName={groupName.get(deleting.dataset_id ?? "") ?? ""}
+          onOpenChange={(next) => !next && setDeleting(null)}
+          onDone={() => {
+            setDeleting(null);
+            void load();
+          }}
+        />
+      ) : null}
+
+      <MoveDocumentDialog
+        doc={moving}
+        groups={groups}
+        onOpenChange={(next) => !next && setMoving(null)}
+        onMoved={(target) => {
+          setMoving(null);
+          notify.success(`Đã chuyển sang nhóm “${target.name}”`);
+          void load();
+        }}
+      />
     </div>
   );
 }

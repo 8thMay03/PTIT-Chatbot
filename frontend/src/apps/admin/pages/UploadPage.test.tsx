@@ -208,8 +208,7 @@ describe("UploadPage", () => {
     expect(mockDocuments.chunk).toHaveBeenCalledWith("doc-meta");
   });
 
-  it("có từ hai bộ trích xuất thì hiện ô chọn, tải lên gửi kèm bộ đang chọn (mặc định Docling)", async () => {
-    mockDocuments.parsers.mockResolvedValue({
+  it("có từ hai bộ trích xuất thì hiện ô chọn, tải lên gửi kèm bộ đang chọn (mặc định Docling)", async () => {    mockDocuments.parsers.mockResolvedValue({
       parsers: [
         { name: "docling", is_default: true },
         { name: "llamaparse", is_default: false, variants: ["fast", "cost_effective"], default_variant: "cost_effective" },
@@ -244,5 +243,35 @@ describe("UploadPage", () => {
       container.querySelector("form")!.requestSubmit();
     });
     await vi.waitFor(() => expect(mockDocuments.upload).toHaveBeenCalledWith(file, "g1", "docling"));
+  });
+
+  it("mở từ trong một nhóm thì chọn sẵn nhóm đó thay cho nhóm mặc định", async () => {
+    mockGroups.list.mockResolvedValue([
+      { id: "g1", name: "Đào tạo", department: "Phòng Đào tạo", contact: null, is_default: true, is_enabled: true },
+      { id: "g2", name: "Học phí", department: "Phòng Tài chính", contact: null, is_default: false, is_enabled: true },
+    ]);
+    mockDocuments.upload.mockResolvedValue({ id: "j1", status: "succeeded", document_id: "doc-g2" });
+    mockDocuments.updateMetadata.mockResolvedValue({});
+    mockDocuments.chunk.mockResolvedValue({ id: "doc-g2", status: "active" });
+
+    await act(async () => {
+      root.render(<UploadPage group="g2" />);
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector('[aria-label="Nhóm tri thức"]')?.textContent).toContain("Học phí")
+    );
+
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(["pdf"], "bieu-phi.pdf");
+    act(() => {
+      Object.defineProperty(fileInput, "files", { value: [file], configurable: true });
+      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await pickIssuedDate(container);
+    await act(async () => {
+      container.querySelector("form")!.requestSubmit();
+    });
+
+    await vi.waitFor(() => expect(mockDocuments.upload).toHaveBeenCalledWith(file, "g2", "docling"));
   });
 });

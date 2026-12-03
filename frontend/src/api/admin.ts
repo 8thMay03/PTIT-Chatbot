@@ -49,14 +49,28 @@ export const documents = {
   chunks: (docId: string, signal?: AbortSignal) =>
     api<DocumentChunks>(`documents/${id(docId)}/chunks`, { query: { limit: 200 }, signal }),
   markdown: (docId: string, signal?: AbortSignal) => api<DocumentMarkdown>(`documents/${id(docId)}/markdown`, { signal }),
+  /** Bản Markdown đã lưu dưới dạng tệp `.md` để tải về (blob). */
+  markdownFile: (docId: string) =>
+    api<Blob>(`documents/${id(docId)}/markdown/download`, { responseType: "blob", timeout: 120_000 }),
+  /** Tệp người dùng đã tải lên (Content-Disposition: attachment) dưới dạng blob. */
+  fileBlob: (docId: string) =>
+    api<Blob>(`documents/${id(docId)}/file`, { responseType: "blob", timeout: 120_000 }),
   saveMarkdown: (docId: string, text: string, baseHash: string) =>
     api<DocumentMarkdown>(`documents/${id(docId)}/markdown`, { method: "PUT", body: { text, base_hash: baseHash } }),
   fileUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file?inline=true`,
+  /** URL tải xuống (Content-Disposition: attachment). */
+  downloadUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file`,
   softDelete: (docId: string) => api<DocumentMetadata>(`documents/${id(docId)}/soft-delete`, { method: "POST" }),
   // Tài liệu nạp lỗi trích xuất (UC07 3b) chưa được kích hoạt: xóa hẳn để tải lại.
   remove: (docId: string) => api<unknown>(`documents/${id(docId)}`, { method: "DELETE" }),
   supersede: (oldId: string, newId: string) =>
     api<DocumentMetadata>(`documents/${id(oldId)}/supersede`, { method: "POST", body: { new_document_id: newId } }),
+  /** Chuyển tài liệu sang nhóm tri thức khác; giữ nguyên id, đoạn và vector đã nhúng. */
+  move: (docId: string, groupId: string) =>
+    api<{ moved: number; dataset_id: string }>("documents/move", {
+      method: "POST",
+      body: { document_ids: [docId], dataset_id: groupId },
+    }),
 };
 
 export const groups = {

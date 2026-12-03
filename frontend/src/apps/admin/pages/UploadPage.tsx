@@ -25,7 +25,7 @@ import {
 import { navigate, paths } from "@/apps/admin/lib/nav";
 
 /** A4: tải lên tài liệu và theo dõi xử lý (UC07 b1–7); lỗi định dạng (2a), trích xuất/lập chỉ mục lỗi (3b). */
-export function UploadPage() {
+export function UploadPage({ group }: { group?: string | null } = {}) {
   const groups = useGroups();
   const presets = useMotionPresets();
   const [file, setFile] = useState<File | null>(null);
@@ -33,7 +33,7 @@ export function UploadPage() {
   const [formatError, setFormatError] = useState(false);
   const [info, setInfo] = useState<DocumentInfoValue>({
     title: "",
-    groupId: "",
+    groupId: group ?? "",
     source: "",
     issued: "",
     expiry: "",

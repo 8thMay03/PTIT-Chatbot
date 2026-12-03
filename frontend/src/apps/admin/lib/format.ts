@@ -29,3 +29,14 @@ export function audienceText(items: AudienceItem[], withMajors = false): string 
   if (!withMajors) return cohortPart;
   return `${cohortPart} · ${majors.length ? majors.map(majorName).join(", ") : "tất cả ngành"}`;
 }
+
+/** Tên tệp `.md` khi tải Markdown: đổi đuôi tệp gốc, thiếu tên thì dùng tiêu đề. */
+export function markdownFileName(doc: {
+  file_name?: string | null;
+  title?: string | null;
+  id?: string | null;
+}): string {
+  const base = doc.file_name || doc.title || doc.id || "tai-lieu";
+  const dot = base.lastIndexOf(".");
+  return `${(dot > 0 ? base.slice(0, dot) : base) || "tai-lieu"}.md`;
+}

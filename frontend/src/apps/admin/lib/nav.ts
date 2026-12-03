@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 // Điều hướng trong /admin bằng History API (một bundle, không thêm thư viện router).
 export type Route =
   | { page: "documents"; groupId: string | null }
-  | { page: "upload" }
+  // `group`: nhóm được chọn sẵn khi mở form tải lên từ trong một nhóm.
+  | { page: "upload"; group: string | null }
   | { page: "document"; id: string }
   | { page: "review"; id: string; replaces: string | null }
   | { page: "feedback" }
@@ -18,8 +19,11 @@ export const CONFIG_TABS = [
 export type ConfigTab = (typeof CONFIG_TABS)[number]["tab"];
 
 export function parseRoute(pathname: string, search = ""): Route {
-  const parts = pathname.replace(/^\/admin\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  if (parts[0] === "documents" && parts[1] === "new") return { page: "upload" };
+  // Chấp nhận cả URL đầy đủ (có `?query`) để gọi thẳng trong test và từ chỗ dựng đường dẫn.
+  const [pathOnly, query = search] = pathname.split("?");
+  const parts = pathOnly.replace(/^\/admin\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === "documents" && parts[1] === "new")
+    return { page: "upload", group: new URLSearchParams(query).get("group") };
   if (parts[0] === "documents" && parts[1] && parts[2] === "review") {
     return { page: "review", id: parts[1], replaces: new URLSearchParams(search).get("replaces") };
   }
@@ -62,6 +66,8 @@ export const paths = {
   documents: "/admin",
   group: (id: string) => `/admin/groups/${encodeURIComponent(id)}`,
   upload: "/admin/documents/new",
+  /** Mở form tải lên với nhóm tri thức được chọn sẵn. */
+  uploadToGroup: (id: string) => `/admin/documents/new?group=${encodeURIComponent(id)}`,
   document: (id: string) => `/admin/documents/${encodeURIComponent(id)}`,
   review: (id: string, replaces?: string) =>
     `/admin/documents/${encodeURIComponent(id)}/review${replaces ? `?replaces=${encodeURIComponent(replaces)}` : ""}`,

@@ -1,18 +1,13 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/api/errors";
 
 const mockDocuments = {
   metadata: vi.fn(),
   chunks: vi.fn(),
-  parsers: vi.fn().mockResolvedValue({ parsers: [] }),
-  upload: vi.fn(),
-  job: vi.fn(),
-  updateMetadata: vi.fn(),
-  chunk: vi.fn(),
-  supersede: vi.fn(),
-  softDelete: vi.fn(),
+  markdown: vi.fn(),
+  fileUrl: (docId: string) => `/api/documents/${docId}/file?inline=true`,
+  downloadUrl: (docId: string) => `/api/documents/${docId}/file`,
 };
 const mockGroups = {
   list: vi.fn(),
@@ -27,23 +22,12 @@ const { DocumentPage } = await import("./DocumentPage");
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function buttonByText(scope: Element, text: string): HTMLButtonElement | undefined {
-  return [...scope.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === text);
-}
-
 describe("DocumentPage", () => {
   let container: HTMLDivElement;
   let root: Root;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    if (typeof globalThis.ResizeObserver === "undefined") {
-      globalThis.ResizeObserver = class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      };
-    }
     mockGroups.list.mockResolvedValue([
       { id: "g1", name: "Đào tạo", department: "Phòng Đào tạo", contact: null, is_default: true, is_enabled: true },
     ]);
@@ -76,7 +60,14 @@ describe("DocumentPage", () => {
       ],
       strategy_counts: { legal: 1, fixed: 0 },
     });
-    mockDocuments.updateMetadata.mockResolvedValue({});
+    mockDocuments.markdown.mockResolvedValue({
+      document_id: "doc1",
+      text: "# Quy chế đào tạo\n\nĐiều 1. **Phạm vi** áp dụng.",
+      content_hash: "h1",
+      status: "active",
+    });
+    // Khung "Bản gốc" tải tệp qua fetch: chặn mạng thật trong test.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -85,267 +76,220 @@ describe("DocumentPage", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/");
   });
 
-  it("hiển thị tên ngành ở metadata, render markdown trong đoạn và hộp thoại cập nhật phiên bản dùng SourceField và AudiencePicker compact", async () => {
+  it("chia màn chi tiết thành 2 phần: bản gốc bên trái, các đoạn render markdown bên phải", async () => {
     await act(async () => {
       root.render(<DocumentPage id="doc1" />);
     });
 
-    const updateBtn = await vi.waitFor(() => buttonByText(container, "Cập nhật phiên bản")!);
+    const panels = await vi.waitFor(() => {
+      const el = container.querySelector(".grid.xl\\:grid-cols-2");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const [rawPanel, chunkPanel] = [...panels.children];
+
+    // Nửa trái: bản gốc PDF nhúng bằng iframe tới URL inline của tài liệu.
+    expect(rawPanel.textContent).toContain("Bản gốc");
+    const frame = rawPanel.querySelector("iframe")!;
+    expect(frame.getAttribute("src")).toBe("/api/documents/doc1/file?inline=true");
+
+    // Nửa phải: danh sách đoạn, mỗi đoạn render markdown (không phải text thô).
+    expect(chunkPanel.textContent).toContain("Theo Điều, Khoản (1)");
+    expect(chunkPanel.querySelector("h5")?.textContent).toContain("Điều 1. Phạm vi");
+    expect(chunkPanel.querySelector("strong")?.textContent).toBe("sinh viên chính quy");
+    expect(chunkPanel.textContent).not.toContain("#####");
+  });
+
+  it("nửa trái chuyển giữa Bản gốc và Markdown, render markdown đã trích xuất", async () => {
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    const panel = await vi.waitFor(() => {
+      const el = container.querySelector(".grid.xl\\:grid-cols-2");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const rawPanel = panel.children[0];
+
+    // Mặc định xem bản gốc: có iframe, chưa gọi API markdown.
+    expect(rawPanel.querySelector("iframe")).not.toBeNull();
+    expect(mockDocuments.markdown).not.toHaveBeenCalled();
+
+    const markdownTab = [...rawPanel.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Markdown")!;
+    expect(markdownTab).toBeTruthy();
+    await act(async () => {
+      markdownTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+
+    await vi.waitFor(() => expect(rawPanel.querySelector('[data-testid="markdown-body"]')).not.toBeNull());
+    expect(mockDocuments.markdown).toHaveBeenCalledWith("doc1", expect.anything());
+    // Markdown render thành thẻ, không lộ cú pháp; iframe bản gốc đã bị gỡ.
+    const body = rawPanel.querySelector('[data-testid="markdown-body"]')!;
+    expect(body.querySelector("h1")?.textContent).toBe("Quy chế đào tạo");
+    expect(body.querySelector("strong")?.textContent).toBe("Phạm vi");
+    expect(body.textContent).not.toContain("# Quy chế");
+    expect(rawPanel.querySelector("iframe")).toBeNull();
+    expect(rawPanel.textContent).toContain("Markdown trích xuất");
+    expect(rawPanel.textContent).toContain("đây là nội dung bước chia đoạn đọc");
+    // Nút tải Markdown chỉ nằm ở menu hàng của danh sách, không có ở trang chi tiết.
+    expect(rawPanel.querySelector('a[href*="/markdown/download"]')).toBeNull();
+
+    // Quay lại bản gốc: iframe trở lại, không gọi lại API.
+    const originalTab = [...rawPanel.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Bản gốc")!;
+    await act(async () => {
+      originalTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await vi.waitFor(() => expect(rawPanel.querySelector("iframe")).not.toBeNull());
+    expect(mockDocuments.markdown).toHaveBeenCalledTimes(1);
+  });
+
+  it("tài liệu chưa có bản Markdown (409) hiện lỗi kèm hướng dẫn parse lại", async () => {
+    mockDocuments.markdown.mockRejectedValue(new Error("Tài liệu chưa có bản parse đã lưu; hãy parse lại trước khi sửa Markdown."));
+
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    const markdownTab = await vi.waitFor(() => {
+      const el = [...container.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Markdown");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await act(async () => {
+      markdownTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Không tải được bản Markdown"));
+    expect(container.textContent).toContain("hãy parse lại trước");
+  });
+
+  it("hiển thị siêu dữ liệu và tên ngành, không còn nút thao tác ghi", async () => {
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    await vi.waitFor(() => expect(container.querySelector(".meta-grid")).not.toBeNull());
     expect(container.querySelector(".meta-grid")?.textContent).toContain("D24 · Công nghệ thông tin");
-    expect(container.querySelector("h5")?.textContent).toContain("Điều 1. Phạm vi");
-    expect(container.textContent).not.toContain("#####");
-    act(() => updateBtn.click());
+    expect(container.querySelector(".meta-grid")?.textContent).toContain("Không thời hạn");
 
-    const dialog = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
-    expect(dialog.textContent).toContain("Nguồn ban hành");
-    expect(dialog.querySelector<HTMLSelectElement>("select")!.value).toBe("__other__");
-    expect(dialog.querySelector<HTMLInputElement>('input[aria-label="Nguồn ban hành khác"]')!.value).toBe("Nguồn ngoài danh mục");
-    expect(buttonByText(dialog, "+ chọn")).toBeUndefined();
-    expect(buttonByText(dialog, "Tất cả khóa")).toBeTruthy();
-    expect(buttonByText(dialog, "Công nghệ thông tin ×")).toBeTruthy();
-    expect(dialog.querySelector('button[aria-label="Thêm ngành"]')).toBeTruthy();
+    // Sửa thông tin / cập nhật phiên bản / xóa chỉ còn ở menu từng hàng trong danh sách.
+    const labels = [...container.querySelectorAll("button")].map((btn) => btn.getAttribute("aria-label") ?? btn.textContent?.trim());
+    expect(labels).not.toContain("Sửa thông tin");
+    expect(labels).not.toContain("Cập nhật phiên bản");
+    expect(labels).not.toContain("Xóa tài liệu");
   });
 
-  it("mở Sheet Sửa thông tin và gọi API cập nhật siêu dữ liệu", async () => {
+  it("chọn chiến lược chia cố định thì lọc đúng đoạn và đếm theo strategy_counts", async () => {
+    mockDocuments.chunks.mockResolvedValue({
+      total: 2,
+      chunks: [
+        { id: "ck1", chunk_index: 0, section_path: "Chương I > Điều 1", text: "Đoạn theo điều", chunk_strategy: "legal" },
+        { id: "ck2", chunk_index: 1, section_path: null, text: "Đoạn chia cố định", chunk_strategy: "fixed" },
+      ],
+      strategy_counts: { legal: 1, fixed: 1 },
+    });
+
     await act(async () => {
       root.render(<DocumentPage id="doc1" />);
     });
 
-    const editBtn = await vi.waitFor(() => buttonByText(container, "Sửa thông tin")!);
-    act(() => editBtn.click());
-
-    const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
-    expect(sheet.textContent).toContain("Sửa thông tin tài liệu");
-    const saveBtn = buttonByText(sheet, "Lưu thay đổi")!;
+    const fixedTab = await vi.waitFor(() => {
+      const el = [...container.querySelectorAll("button")].find((btn) => btn.textContent?.includes("Chia cố định"))!;
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(fixedTab.textContent).toContain("(1)");
+    // Radix TabsTrigger kích hoạt ở mousedown, không phải click.
     await act(async () => {
-      saveBtn.click();
+      fixedTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
     });
 
-    await vi.waitFor(() => expect(mockDocuments.updateMetadata).toHaveBeenCalledTimes(1));
-    expect(mockDocuments.updateMetadata).toHaveBeenCalledWith(
-      "doc1",
-      expect.objectContaining({
-        title: "Quy chế đào tạo",
-        source: "Nguồn ngoài danh mục",
-        is_official: true,
-        issued_date: "2025-09-01",
-      })
-    );
+    await vi.waitFor(() => expect(container.textContent).toContain("Đoạn chia cố định"));
+    expect(container.textContent).not.toContain("Đoạn theo điều");
   });
 
-  it("F2: xóa ngày hết hạn gửi clear_expiry=true và tải lại vẫn trống", async () => {
-    const withExpiry = {
-      id: "doc1",
-      group_id: "g1",
-      title: "Quy chế đào tạo",
-      file_name: "quy-che.pdf",
-      source: "Phòng Đào tạo",
-      is_official: true,
-      is_scanned: false,
-      issued_date: "2025-09-01",
-      expiry_date: "2027-01-15",
-      version: 1,
-      supersedes_id: null,
-      superseded_by_id: null,
+  it("trỏ vào đoạn thì tô đúng phần đó trong bản Markdown, rời chuột thì bỏ tô", async () => {
+    mockDocuments.markdown.mockResolvedValue({
+      document_id: "doc1",
+      text: [
+        "# Quy chế đào tạo",
+        "",
+        "Điều 1. Phạm vi áp dụng cho toàn Học viện.",
+        "",
+        "Điều 2. Học phí thu theo tín chỉ đã đăng ký.",
+        "",
+        "Điều 3. Miễn giảm học phí theo quy định hiện hành.",
+      ].join("\n"),
+      content_hash: "h2",
       status: "active",
-      audiences: [],
-    };
-    const withoutExpiry = { ...withExpiry, expiry_date: null };
-    mockDocuments.metadata.mockResolvedValueOnce(withExpiry).mockResolvedValueOnce(withoutExpiry);
+    });
+    mockDocuments.chunks.mockResolvedValue({
+      total: 2,
+      chunks: [
+        { id: "ck1", chunk_index: 0, section_path: "Điều 1", text: "Điều 1. Phạm vi áp dụng cho toàn Học viện.", chunk_strategy: "legal" },
+        { id: "ck2", chunk_index: 1, section_path: "Điều 2", text: "Điều 2. **Học phí** thu theo tín chỉ đã đăng ký.", chunk_strategy: "legal" },
+      ],
+      strategy_counts: { legal: 2, fixed: 0 },
+    });
 
     await act(async () => {
       root.render(<DocumentPage id="doc1" />);
     });
 
-    const editBtn = await vi.waitFor(() => buttonByText(container, "Sửa thông tin")!);
-    expect(container.querySelector(".meta-grid")?.textContent).toContain("15/01/2027");
-    act(() => editBtn.click());
-
-    const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
-    const expiryTrigger = sheet.querySelector<HTMLButtonElement>('button[aria-label="Ngày hết hạn"]')!;
-    await act(async () => {
-      expiryTrigger.click();
+    const panel = await vi.waitFor(() => {
+      const el = container.querySelector(".grid.xl\\:grid-cols-2");
+      expect(el).not.toBeNull();
+      return el!;
     });
-    const clearBtn = await vi.waitFor(() => buttonByText(document.body, "Xóa ngày")!);
-    await act(async () => {
-      clearBtn.click();
-    });
+    const [rawPanel, chunkPanel] = [...panel.children];
 
+    // Đang xem bản gốc: danh sách đoạn nhắc chuyển sang Markdown, không có dấu nào.
+    await vi.waitFor(() => expect(chunkPanel.textContent).toContain("Điều 2."));
+    expect(chunkPanel.textContent).toContain("tab Markdown");
+    const firstRow = chunkPanel.querySelector('[data-chunk-id="ck1"]')!;
     await act(async () => {
-      buttonByText(sheet, "Lưu thay đổi")!.click();
+      firstRow.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     });
+    expect(container.querySelector("mark.chunk-highlight-mark")).toBeNull();
 
-    await vi.waitFor(() => expect(mockDocuments.updateMetadata).toHaveBeenCalledTimes(1));
-    expect(mockDocuments.updateMetadata).toHaveBeenCalledWith(
-      "doc1",
-      expect.objectContaining({
-        clear_expiry: true,
-        expiry_date: undefined,
-      })
-    );
-    await vi.waitFor(() => expect(container.querySelector(".meta-grid")?.textContent).not.toContain("15/01/2027"));
+    const markdownTab = [...rawPanel.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Markdown")!;
+    await act(async () => {
+      markdownTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await vi.waitFor(() => expect(rawPanel.querySelector('[data-testid="markdown-body"]')).not.toBeNull());
+    expect(chunkPanel.textContent).not.toContain("tab Markdown");
+
+    // Trỏ vào đoạn thứ hai: tô đúng câu của đoạn đó, không tô đoạn khác.
+    const secondRow = chunkPanel.querySelector('[data-chunk-id="ck2"]')!;
+    await act(async () => {
+      secondRow.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    const marks = () => [...rawPanel.querySelectorAll("mark.chunk-highlight-mark")];
+    await vi.waitFor(() => expect(marks()).toHaveLength(1));
+    expect(marks()[0].textContent).toBe("Điều 2. Học phí thu theo tín chỉ đã đăng ký");
+    expect(secondRow.className).toContain("border-[#ecd3d1]");
+
+    // Rời chuột: dấu được gỡ, nội dung Markdown trở lại nguyên bản.
+    await act(async () => {
+      secondRow.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(marks()).toHaveLength(0));
+    expect(rawPanel.querySelector('[data-testid="markdown-body"]')?.textContent).toContain("Điều 2. Học phí thu theo tín chỉ đã đăng ký.");
   });
 
-  it("L2: để trống ô Nguồn thì báo lỗi dưới ô và không gửi cập nhật", async () => {
-    await act(async () => {
-      root.render(<DocumentPage id="doc1" />);
-    });
-
-    const editBtn = await vi.waitFor(() => buttonByText(container, "Sửa thông tin")!);
-    act(() => editBtn.click());
-
-    const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
-    const sourceInput = sheet.querySelector<HTMLInputElement>('input[aria-label="Nguồn ban hành khác"]')!;
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    await act(async () => {
-      setValue.call(sourceInput, "   ");
-      sourceInput.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => {
-      buttonByText(sheet, "Lưu thay đổi")!.click();
-    });
-
-    expect(sheet.querySelector('[role="alert"]')?.textContent).toBe("Nguồn không được để trống");
-    expect(mockDocuments.updateMetadata).not.toHaveBeenCalled();
-  });
-
-  it("F4: supersede lỗi trong cập nhật phiên bản giữ bản mới, Thử lại chỉ gọi supersede", async () => {
-    window.history.replaceState(null, "", "/admin/documents/doc1");
-    mockDocuments.metadata.mockImplementation((docId: string) =>
-      Promise.resolve(
-        docId === "doc-v2"
-          ? {
-              id: "doc-v2",
-              group_id: "g1",
-              title: "Quy chế đào tạo",
-              file_name: "quy-che-v2.pdf",
-              source: "Nguồn ngoài danh mục",
-              is_official: true,
-              is_scanned: false,
-              issued_date: "2026-09-01",
-              expiry_date: null,
-              version: 2,
-              supersedes_id: null,
-              superseded_by_id: null,
-              status: "active",
-              audiences: [{ cohort: "D24", major: "CN" }],
-            }
-          : {
-              id: "doc1",
-              group_id: "g1",
-              title: "Quy chế đào tạo",
-              file_name: "quy-che.pdf",
-              source: "Nguồn ngoài danh mục",
-              is_official: true,
-              is_scanned: false,
-              issued_date: "2025-09-01",
-              expiry_date: null,
-              version: 1,
-              supersedes_id: null,
-              superseded_by_id: null,
-              status: "active",
-              audiences: [{ cohort: "D24", major: "CN" }],
-            }
-      )
-    );
-    mockDocuments.upload.mockResolvedValue({ id: "j-v2", status: "succeeded", document_id: "doc-v2" });
-    mockDocuments.chunk.mockResolvedValue({ id: "doc-v2", status: "active" });
-    mockDocuments.supersede
-      .mockRejectedValueOnce(new ApiError({ status: 500, detail: "Lỗi thay thế phiên bản" }))
-      .mockResolvedValueOnce({ id: "doc-v2", status: "active" });
+  it("lỗi tải metadata hiện banner lỗi thay vì trang trắng", async () => {
+    mockDocuments.metadata.mockRejectedValue(new Error("Máy chủ không phản hồi"));
 
     await act(async () => {
       root.render(<DocumentPage id="doc1" />);
     });
 
-    const updateBtn = await vi.waitFor(() => buttonByText(container, "Cập nhật phiên bản")!);
-    act(() => updateBtn.click());
-
-    const dialog = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
-    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]')!;
-    await act(async () => {
-      Object.defineProperty(fileInput, "files", { value: [new File(["v2"], "quy-che-v2.pdf")], configurable: true });
-      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    const issuedTrigger = dialog.querySelector<HTMLButtonElement>('button[aria-label="Ngày ban hành"]')!;
-    await act(async () => {
-      issuedTrigger.click();
-    });
-    const dayBtn = await vi.waitFor(() => document.body.querySelector<HTMLButtonElement>('[data-slot="calendar"] button[data-day]')!);
-    await act(async () => {
-      dayBtn.click();
-    });
-
-    await act(async () => {
-      dialog.querySelector("form")!.requestSubmit();
-    });
-
-    const retryBtn = await vi.waitFor(() => buttonByText(dialog, "Thử lại")!);
-    expect(dialog.textContent).toContain("Lỗi thay thế phiên bản");
-
-    await act(async () => {
-      retryBtn.click();
-    });
-
-    await vi.waitFor(() => expect(window.location.pathname).toBe("/admin/documents/doc-v2"));
-    expect(mockDocuments.upload).toHaveBeenCalledTimes(1);
-    expect(mockDocuments.chunk).toHaveBeenCalledTimes(1);
-    expect(mockDocuments.supersede).toHaveBeenCalledTimes(2);
-    expect(mockDocuments.supersede).toHaveBeenLastCalledWith("doc1", "doc-v2");
-  });
-
-  it("F1: cập nhật phiên bản gặp bản scan chuyển sang trang kiểm tra kèm replaces", async () => {
-    window.history.replaceState(null, "", "/admin/documents/doc1");
-    mockDocuments.metadata.mockImplementation((docId: string) =>
-      Promise.resolve({
-        id: docId,
-        group_id: "g1",
-        title: "Quy chế đào tạo",
-        file_name: `${docId}.pdf`,
-        source: "Nguồn ngoài danh mục",
-        is_official: true,
-        is_scanned: docId === "doc-scan-v2",
-        issued_date: "2025-09-01",
-        expiry_date: null,
-        version: 1,
-        supersedes_id: null,
-        superseded_by_id: null,
-        status: docId === "doc-scan-v2" ? "needs_review" : "active",
-        audiences: [{ cohort: "D24", major: "CN" }],
-      })
-    );
-    mockDocuments.upload.mockResolvedValue({ id: "j-scan", status: "succeeded", document_id: "doc-scan-v2" });
-
-    await act(async () => {
-      root.render(<DocumentPage id="doc1" />);
-    });
-
-    const updateBtn = await vi.waitFor(() => buttonByText(container, "Cập nhật phiên bản")!);
-    act(() => updateBtn.click());
-
-    const dialog = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
-    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]')!;
-    await act(async () => {
-      Object.defineProperty(fileInput, "files", { value: [new File(["scan"], "scan-v2.pdf")], configurable: true });
-      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await act(async () => {
-      dialog.querySelector<HTMLButtonElement>('button[aria-label="Ngày ban hành"]')!.click();
-    });
-    const dayBtn = await vi.waitFor(() => document.body.querySelector<HTMLButtonElement>('[data-slot="calendar"] button[data-day]')!);
-    await act(async () => {
-      dayBtn.click();
-    });
-    await act(async () => {
-      dialog.querySelector("form")!.requestSubmit();
-    });
-
-    await vi.waitFor(() => expect(window.location.pathname).toBe("/admin/documents/doc-scan-v2/review"));
-    expect(window.location.search).toBe("?replaces=doc1");
-    expect(mockDocuments.chunk).not.toHaveBeenCalled();
-    expect(mockDocuments.supersede).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(container.textContent).toContain("Máy chủ không phản hồi"));
+    expect(container.querySelector(".meta-grid")).toBeNull();
   });
 });
