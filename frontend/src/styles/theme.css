@@ -204,6 +204,21 @@
   font-weight: 500;
 }
 
+/* Đoạn đang được trỏ ở danh sách bên phải, tô tương ứng trong bản Markdown (A6). */
+mark.chunk-highlight-mark {
+  background: var(--mark);
+  color: inherit;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px var(--mark);
+  transition: background-color 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  mark.chunk-highlight-mark {
+    transition: none;
+  }
+}
+
 .citation-chip {
   display: inline-flex;
   align-items: center;

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
+import { useMotionPresets } from "@/components/common";
 import { renderMarkdownHtml } from "@/lib/markdown";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import type { DocumentMarkdown } from "@/api/types";
+import { clearChunkHighlight, highlightChunkText, scrollMarkIntoView } from "@/apps/admin/lib/chunkHighlight";
 
 /** Skeleton tối thiểu của `documentsApi.markdown`: chỉ trường dùng ở đây để giữ nguyên hợp đồng API. */
 type MarkdownState = Pick<DocumentMarkdown, "text" | "content_hash">;
@@ -11,11 +13,24 @@ type MarkdownState = Pick<DocumentMarkdown, "text" | "content_hash">;
 /**
  * Bản Markdown đã trích xuất của tài liệu, render chứ không phải text thô.
  * Đây chính là nội dung bước chia đoạn đọc (`parsed_text`), nên dùng để đối chiếu với bản gốc.
+ *
+ * `highlightText` là văn bản của đoạn đang được trỏ ở nửa phải: pane tô vùng văn bản
+ * tương ứng trong bản render rồi cuộn tới đó. Bỏ trỏ hoặc đổi đoạn thì dấu cũ được gỡ.
  */
-export function DocumentMarkdownPane({ documentId }: { documentId: string }) {
+export function DocumentMarkdownPane({
+  documentId,
+  highlightText,
+}: {
+  documentId: string;
+  highlightText?: string | null;
+}) {
+  const presets = useMotionPresets();
   const [markdown, setMarkdown] = useState<MarkdownState | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
+  const [notFound, setNotFound] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -37,6 +52,23 @@ export function DocumentMarkdownPane({ documentId }: { documentId: string }) {
   }, [documentId]);
 
   const html = useMemo(() => renderMarkdownHtml(markdown?.text ?? ""), [markdown]);
+
+  // Chạy sau khi DOM đã có bản render mới và trước khi trình duyệt vẽ, nên không
+  // nháy vị trí cũ; cuộn là cuộn khung bên trong, không đẩy trang.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    clearChunkHighlight(body);
+    setNotFound(false);
+    if (!highlightText) return;
+
+    const mark = highlightChunkText(body, highlightText);
+    if (!mark) {
+      setNotFound(true);
+      return;
+    }
+    if (scrollRef.current) scrollMarkIntoView(scrollRef.current, mark, !presets.reduced);
+  }, [highlightText, html, presets.reduced]);
 
   if (status === "error") {
     return (
@@ -65,15 +97,18 @@ export function DocumentMarkdownPane({ documentId }: { documentId: string }) {
 
   return (
     <div className="flex min-h-[500px] flex-1 flex-col overflow-hidden rounded-lg border bg-muted/20">
-      <div className="max-h-[70vh] flex-1 overflow-auto px-4 py-3">
+      <div ref={scrollRef} className="max-h-[70vh] flex-1 overflow-auto px-4 py-3">
         <div
+          ref={bodyRef}
           className="prose text-[13px] leading-relaxed text-foreground/90"
           data-testid="markdown-body"
           dangerouslySetInnerHTML={{ __html: html }}
         />
       </div>
       <p className="border-t px-4 py-2 text-xs text-[var(--muted-foreground)]">
-        Markdown đã trích xuất từ tệp gốc — đây là nội dung bước chia đoạn đọc.
+        {notFound
+          ? "Không tìm thấy đoạn này trong bản trích xuất — tài liệu có thể đã đổi sau lần chia đoạn gần nhất."
+          : "Markdown đã trích xuất từ tệp gốc — đây là nội dung bước chia đoạn đọc."}
       </p>
     </div>
   );

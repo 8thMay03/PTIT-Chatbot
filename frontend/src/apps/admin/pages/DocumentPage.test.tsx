@@ -213,6 +213,75 @@ describe("DocumentPage", () => {
     expect(container.textContent).not.toContain("Đoạn theo điều");
   });
 
+  it("trỏ vào đoạn thì tô đúng phần đó trong bản Markdown, rời chuột thì bỏ tô", async () => {
+    mockDocuments.markdown.mockResolvedValue({
+      document_id: "doc1",
+      text: [
+        "# Quy chế đào tạo",
+        "",
+        "Điều 1. Phạm vi áp dụng cho toàn Học viện.",
+        "",
+        "Điều 2. Học phí thu theo tín chỉ đã đăng ký.",
+        "",
+        "Điều 3. Miễn giảm học phí theo quy định hiện hành.",
+      ].join("\n"),
+      content_hash: "h2",
+      status: "active",
+    });
+    mockDocuments.chunks.mockResolvedValue({
+      total: 2,
+      chunks: [
+        { id: "ck1", chunk_index: 0, section_path: "Điều 1", text: "Điều 1. Phạm vi áp dụng cho toàn Học viện.", chunk_strategy: "legal" },
+        { id: "ck2", chunk_index: 1, section_path: "Điều 2", text: "Điều 2. **Học phí** thu theo tín chỉ đã đăng ký.", chunk_strategy: "legal" },
+      ],
+      strategy_counts: { legal: 2, fixed: 0 },
+    });
+
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    const panel = await vi.waitFor(() => {
+      const el = container.querySelector(".grid.xl\\:grid-cols-2");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const [rawPanel, chunkPanel] = [...panel.children];
+
+    // Đang xem bản gốc: danh sách đoạn nhắc chuyển sang Markdown, không có dấu nào.
+    await vi.waitFor(() => expect(chunkPanel.textContent).toContain("Điều 2."));
+    expect(chunkPanel.textContent).toContain("tab Markdown");
+    const firstRow = chunkPanel.querySelector('[data-chunk-id="ck1"]')!;
+    await act(async () => {
+      firstRow.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(container.querySelector("mark.chunk-highlight-mark")).toBeNull();
+
+    const markdownTab = [...rawPanel.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Markdown")!;
+    await act(async () => {
+      markdownTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await vi.waitFor(() => expect(rawPanel.querySelector('[data-testid="markdown-body"]')).not.toBeNull());
+    expect(chunkPanel.textContent).not.toContain("tab Markdown");
+
+    // Trỏ vào đoạn thứ hai: tô đúng câu của đoạn đó, không tô đoạn khác.
+    const secondRow = chunkPanel.querySelector('[data-chunk-id="ck2"]')!;
+    await act(async () => {
+      secondRow.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    const marks = () => [...rawPanel.querySelectorAll("mark.chunk-highlight-mark")];
+    await vi.waitFor(() => expect(marks()).toHaveLength(1));
+    expect(marks()[0].textContent).toBe("Điều 2. Học phí thu theo tín chỉ đã đăng ký");
+    expect(secondRow.className).toContain("border-[#ecd3d1]");
+
+    // Rời chuột: dấu được gỡ, nội dung Markdown trở lại nguyên bản.
+    await act(async () => {
+      secondRow.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(marks()).toHaveLength(0));
+    expect(rawPanel.querySelector('[data-testid="markdown-body"]')?.textContent).toContain("Điều 2. Học phí thu theo tín chỉ đã đăng ký.");
+  });
+
   it("lỗi tải metadata hiện banner lỗi thay vì trang trắng", async () => {
     mockDocuments.metadata.mockRejectedValue(new Error("Máy chủ không phản hồi"));
 

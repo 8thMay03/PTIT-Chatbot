@@ -37,6 +37,7 @@ export function DocumentPage({ id }: { id: string }) {
   const [chunks, setChunks] = useState<DocumentChunks | null>(null);
   const [strategy, setStrategy] = useState<"legal" | "fixed">("legal");
   const [sourceView, setSourceView] = useState<SourceView>("original");
+  const [hoveredChunkId, setHoveredChunkId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -55,6 +56,10 @@ export function DocumentPage({ id }: { id: string }) {
   const group = groups.find((g) => g.id === meta?.group_id);
   const counts = chunks?.strategy_counts ?? {};
   const shown = (chunks?.chunks ?? []).filter((c) => (c.chunk_strategy ?? "legal") === strategy);
+  // Chỉ đánh dấu khi nửa trái đang hiện bản Markdown; đoạn đang trỏ không thuộc
+  // chiến lược đang xem (hoặc bị ẩn khi chuyển tab) thì bỏ dấu.
+  const hoveredChunk = shown.find((c) => c.id === hoveredChunkId) ?? null;
+  const highlightText = sourceView === "markdown" ? hoveredChunk?.text ?? null : null;
 
   return (
     <motion.div {...presets.fade} className="space-y-6">
@@ -92,7 +97,7 @@ export function DocumentPage({ id }: { id: string }) {
       ) : null}
 
       {/* Bản gốc/Markdown bên trái, các đoạn đã chia bên phải: đối chiếu nội dung trích xuất với tệp gốc. */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2" onMouseLeave={() => setHoveredChunkId(null)}>
         <Card className="flex min-h-0 flex-col py-4">
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -113,7 +118,7 @@ export function DocumentPage({ id }: { id: string }) {
                 Đang tải nội dung…
               </div>
             ) : sourceView === "markdown" ? (
-              <DocumentMarkdownPane documentId={id} />
+              <DocumentMarkdownPane documentId={id} highlightText={highlightText} />
             ) : (
               <OriginalDocumentViewer documentId={id} fileName={meta.file_name} />
             )}
@@ -130,6 +135,11 @@ export function DocumentPage({ id }: { id: string }) {
             </Tabs>
           </CardHeader>
           <CardContent className="min-h-0 max-h-[70vh] flex-1 overflow-y-auto">
+            {sourceView === "original" && shown.length > 0 ? (
+              <p className="mb-3 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                Chuyển nửa trái sang tab Markdown để trỏ vào một đoạn và thấy đoạn đó được tô trong bản trích xuất.
+              </p>
+            ) : null}
             <AnimatePresence mode="wait">
               <motion.div key={strategy} {...presets.fade} className="space-y-3">
                 {chunks === null ? (
@@ -141,7 +151,15 @@ export function DocumentPage({ id }: { id: string }) {
                     Chưa có đoạn nào theo chiến lược này.
                   </div>
                 ) : (
-                  shown.map((chunk, index) => <ChunkRow key={chunk.id} chunk={chunk} index={index} />)
+                  shown.map((chunk, index) => (
+                    <ChunkRow
+                      key={chunk.id}
+                      chunk={chunk}
+                      index={index}
+                      active={sourceView === "markdown" && chunk.id === hoveredChunkId}
+                      onHoverChange={setHoveredChunkId}
+                    />
+                  ))
                 )}
               </motion.div>
             </AnimatePresence>
