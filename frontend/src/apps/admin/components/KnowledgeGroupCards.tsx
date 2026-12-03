@@ -61,17 +61,29 @@ export function KnowledgeGroupCards({
             type="button"
             onClick={() => onOpen(group.id)}
             initial={presets.reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{
-              duration: presets.reduced ? 0.08 : 0.22,
-              delay: presets.reduced ? 0 : Math.min(index, 8) * 0.05,
+            animate={{
+              opacity: 1,
+              y: 0,
+              transition: {
+                duration: presets.reduced ? 0.08 : 0.22,
+                delay: presets.reduced ? 0 : Math.min(index, 8) * 0.05,
+              },
             }}
+            whileHover={presets.reduced ? undefined : { y: -3 }}
+            whileTap={presets.reduced ? undefined : { scale: 0.99 }}
+            transition={presets.spring}
             className={cn(
-              "flex flex-col overflow-hidden rounded-[var(--v2-radius-lg)] border border-[var(--ui-border)] bg-[var(--card)] p-0 text-left shadow-[var(--v2-shadow-xs)] transition-colors hover:border-[var(--foreground)]/15",
+              "group flex cursor-pointer flex-col overflow-hidden rounded-[var(--v2-radius-lg)] border border-[var(--ui-border)] bg-[var(--card)] p-0 text-left shadow-[var(--v2-shadow-xs)] transition-[box-shadow,border-color] duration-200 ease-out hover:border-[var(--foreground)]/18 hover:shadow-[var(--v2-shadow-md)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-ring)]",
               !group.is_enabled && "opacity-80"
             )}
           >
-            <span className={cn("h-1 w-full", TONE_BAR[tone])} aria-hidden="true" />
+            <span
+              className={cn(
+                "h-1 w-full origin-top transition-transform duration-200 ease-out group-hover:scale-y-150",
+                TONE_BAR[tone]
+              )}
+              aria-hidden="true"
+            />
             <span className="flex min-w-0 flex-1 flex-col gap-2 px-4 pt-3 pb-4">
               <span className="flex items-start justify-between gap-2">
                 <span className="text-[15px] font-semibold leading-5 text-[var(--foreground)]">{group.name}</span>
