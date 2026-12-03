@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
+  Download,
   Eye,
   FileDown,
   FilePen,
@@ -121,20 +122,23 @@ export function DocumentsTable({
   };
 
   /**
-   * Tải bản Markdown đã lưu (nội dung bước chia đoạn đọc) dưới dạng tệp `.md`.
-   * Tải bằng blob + object URL để lỗi 409/404 hiện thành thông báo thay vì mở tab trắng.
+   * Tải tệp của tài liệu về máy. Dùng blob + object URL thay vì link trực tiếp để lỗi 409/404
+   * hiện thành thông báo thay vì mở một tab trắng.
    */
-  const downloadMarkdown = async (doc: DocumentItem) => {
+  const downloadFile = async (doc: DocumentItem, kind: "original" | "markdown") => {
     try {
-      const blob = await documentsApi.markdownFile(doc.id);
+      const blob = kind === "markdown" ? await documentsApi.markdownFile(doc.id) : await documentsApi.fileBlob(doc.id);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = markdownFileName(doc);
+      link.download = kind === "markdown" ? markdownFileName(doc) : doc.file_name || `${doc.id}.bin`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      notify.error("Không tải được bản Markdown", errorMessage(err));
+      notify.error(
+        kind === "markdown" ? "Không tải được bản Markdown" : "Không tải được tệp gốc",
+        errorMessage(err)
+      );
     }
   };
 
@@ -320,10 +324,17 @@ export function DocumentsTable({
                                 <DropdownMenuItem
                                   disabled={!doc.parsed_at}
                                   title={doc.parsed_at ? "Tải bản Markdown đã trích xuất (.md)" : "Chưa có bản Markdown; hãy parse lại tài liệu trước."}
-                                  onClick={() => downloadMarkdown(doc)}
+                                  onClick={() => void downloadFile(doc, "markdown")}
                                 >
                                   <FileDown className="size-4" aria-hidden="true" />
                                   Tải Markdown
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  title="Tải tệp gốc đã tải lên"
+                                  onClick={() => void downloadFile(doc, "original")}
+                                >
+                                  <Download className="size-4" aria-hidden="true" />
+                                  Tải tài liệu gốc
                                 </DropdownMenuItem>
                                 {canEdit(doc) ? (
                                   <>

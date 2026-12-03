@@ -13,14 +13,17 @@ const mockDocuments = {
   job: vi.fn(),
   chunk: vi.fn(),
   markdownFile: vi.fn(),
+  fileBlob: vi.fn(),
   parsers: vi.fn().mockResolvedValue({ parsers: [] }),
 };
 const mockGroups = { list: vi.fn() };
+const mockNotify = { success: vi.fn(), error: vi.fn(), info: vi.fn(), loading: vi.fn(), dismiss: vi.fn() };
 
 vi.mock("@/api/admin", () => ({
   documents: mockDocuments,
   groups: mockGroups,
 }));
+vi.mock("@/lib/notify", () => ({ notify: mockNotify }));
 
 const { DocumentsPage } = await import("./DocumentsPage");
 
@@ -302,6 +305,49 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     await vi.waitFor(() => expect(mockDocuments.markdownFile).toHaveBeenCalledWith("d1"));
     expect(createSpy).toHaveBeenCalledWith(blob);
     expect(revokeSpy).toHaveBeenCalledWith("blob:md");
+  });
+
+  it("tải tệp gốc của một hàng qua menu, giữ nguyên tên tệp đã tải lên", async () => {
+    const blob = new Blob(["%PDF-1.4"], { type: "application/pdf" });
+    mockDocuments.fileBlob.mockResolvedValue(blob);
+    const createSpy = vi.fn(() => "blob:file");
+    const revokeSpy = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL: createSpy, revokeObjectURL: revokeSpy });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const downloads: string[] = [];
+    clickSpy.mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    await openRowMenu(container);
+    await clickMenuItem("Tải tài liệu gốc");
+
+    await vi.waitFor(() => expect(mockDocuments.fileBlob).toHaveBeenCalledWith("d1"));
+    expect(createSpy).toHaveBeenCalledWith(blob);
+    expect(downloads).toEqual(["quy-che.pdf"]);
+    expect(revokeSpy).toHaveBeenCalledWith("blob:file");
+    expect(mockDocuments.markdownFile).not.toHaveBeenCalled();
+  });
+
+  it("tải tệp gốc lỗi (404) hiện thông báo thay vì mở tab trắng", async () => {
+    mockDocuments.fileBlob.mockRejectedValue(new Error("Tệp nguồn không còn trên đĩa."));
+
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    await openRowMenu(container);
+    await clickMenuItem("Tải tài liệu gốc");
+
+    await vi.waitFor(() =>
+      expect(mockNotify.error).toHaveBeenCalledWith("Không tải được tệp gốc", "Tệp nguồn không còn trên đĩa.")
+    );
   });
 
   it("tài liệu chưa có bản Markdown thì mục tải bị vô hiệu và báo lỗi khi tải", async () => {
