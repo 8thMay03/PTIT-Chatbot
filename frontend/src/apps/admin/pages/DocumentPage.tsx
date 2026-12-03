@@ -8,11 +8,15 @@ import { errorMessage } from "@/api/errors";
 import type { DocumentChunks, DocumentMetadata } from "@/api/types";
 import { ChunkRow } from "@/apps/admin/components/ChunkRow";
 import { Crumb } from "@/apps/admin/components/Crumb";
+import { DocumentMarkdownPane } from "@/apps/admin/components/DocumentMarkdownPane";
 import { OriginalDocumentViewer } from "@/apps/admin/components/OriginalDocumentViewer";
 import { StatusTag } from "@/apps/admin/components/StatusTag";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import { audienceText, formatDay } from "@/apps/admin/lib/format";
 import { paths } from "@/apps/admin/lib/nav";
+
+/** Nội dung nửa trái: tệp gốc như trình duyệt hiển thị, hoặc bản Markdown đã trích xuất. */
+type SourceView = "original" | "markdown";
 
 function MetaItem({ label, value }: { label: string; value: string }) {
   return (
@@ -32,6 +36,7 @@ export function DocumentPage({ id }: { id: string }) {
   const [meta, setMeta] = useState<DocumentMetadata | null>(null);
   const [chunks, setChunks] = useState<DocumentChunks | null>(null);
   const [strategy, setStrategy] = useState<"legal" | "fixed">("legal");
+  const [sourceView, setSourceView] = useState<SourceView>("original");
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -86,19 +91,31 @@ export function DocumentPage({ id }: { id: string }) {
         </Card>
       ) : null}
 
-      {/* Bản gốc bên trái, các đoạn đã chia bên phải: đối chiếu nội dung trích xuất với tệp gốc. */}
+      {/* Bản gốc/Markdown bên trái, các đoạn đã chia bên phải: đối chiếu nội dung trích xuất với tệp gốc. */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card className="flex min-h-0 flex-col py-4">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">Bản gốc</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <CardTitle className="text-sm font-medium">
+                {sourceView === "original" ? "Bản gốc" : "Markdown trích xuất"}
+              </CardTitle>
+              <Tabs value={sourceView} onValueChange={(next) => setSourceView(next as SourceView)}>
+                <TabsList aria-label="Chọn cách xem nội dung nguồn">
+                  <TabsTrigger value="original">Bản gốc</TabsTrigger>
+                  <TabsTrigger value="markdown">Markdown</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
           </CardHeader>
           <CardContent className="flex min-h-0 flex-1 flex-col">
-            {meta ? (
-              <OriginalDocumentViewer documentId={id} fileName={meta.file_name} />
-            ) : (
+            {!meta ? (
               <div className="grid min-h-[500px] flex-1 place-items-center rounded-lg border border-dashed text-sm text-muted-foreground">
-                Đang tải bản gốc…
+                Đang tải nội dung…
               </div>
+            ) : sourceView === "markdown" ? (
+              <DocumentMarkdownPane documentId={id} />
+            ) : (
+              <OriginalDocumentViewer documentId={id} fileName={meta.file_name} />
             )}
           </CardContent>
         </Card>

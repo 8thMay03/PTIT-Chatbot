@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mockDocuments = {
   metadata: vi.fn(),
   chunks: vi.fn(),
+  markdown: vi.fn(),
   fileUrl: (docId: string) => `/api/documents/${docId}/file?inline=true`,
   downloadUrl: (docId: string) => `/api/documents/${docId}/file`,
 };
@@ -59,6 +60,12 @@ describe("DocumentPage", () => {
       ],
       strategy_counts: { legal: 1, fixed: 0 },
     });
+    mockDocuments.markdown.mockResolvedValue({
+      document_id: "doc1",
+      text: "# Quy chế đào tạo\n\nĐiều 1. **Phạm vi** áp dụng.",
+      content_hash: "h1",
+      status: "active",
+    });
     // Khung "Bản gốc" tải tệp qua fetch: chặn mạng thật trong test.
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
     container = document.createElement("div");
@@ -95,6 +102,67 @@ describe("DocumentPage", () => {
     expect(chunkPanel.querySelector("h5")?.textContent).toContain("Điều 1. Phạm vi");
     expect(chunkPanel.querySelector("strong")?.textContent).toBe("sinh viên chính quy");
     expect(chunkPanel.textContent).not.toContain("#####");
+  });
+
+  it("nửa trái chuyển giữa Bản gốc và Markdown, render markdown đã trích xuất", async () => {
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    const panel = await vi.waitFor(() => {
+      const el = container.querySelector(".grid.xl\\:grid-cols-2");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const rawPanel = panel.children[0];
+
+    // Mặc định xem bản gốc: có iframe, chưa gọi API markdown.
+    expect(rawPanel.querySelector("iframe")).not.toBeNull();
+    expect(mockDocuments.markdown).not.toHaveBeenCalled();
+
+    const markdownTab = [...rawPanel.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Markdown")!;
+    expect(markdownTab).toBeTruthy();
+    await act(async () => {
+      markdownTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+
+    await vi.waitFor(() => expect(rawPanel.querySelector('[data-testid="markdown-body"]')).not.toBeNull());
+    expect(mockDocuments.markdown).toHaveBeenCalledWith("doc1", expect.anything());
+    // Markdown render thành thẻ, không lộ cú pháp; iframe bản gốc đã bị gỡ.
+    const body = rawPanel.querySelector('[data-testid="markdown-body"]')!;
+    expect(body.querySelector("h1")?.textContent).toBe("Quy chế đào tạo");
+    expect(body.querySelector("strong")?.textContent).toBe("Phạm vi");
+    expect(body.textContent).not.toContain("# Quy chế");
+    expect(rawPanel.querySelector("iframe")).toBeNull();
+    expect(rawPanel.textContent).toContain("Markdown trích xuất");
+
+    // Quay lại bản gốc: iframe trở lại, không gọi lại API.
+    const originalTab = [...rawPanel.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Bản gốc")!;
+    await act(async () => {
+      originalTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await vi.waitFor(() => expect(rawPanel.querySelector("iframe")).not.toBeNull());
+    expect(mockDocuments.markdown).toHaveBeenCalledTimes(1);
+  });
+
+  it("tài liệu chưa có bản Markdown (409) hiện lỗi kèm hướng dẫn parse lại", async () => {
+    mockDocuments.markdown.mockRejectedValue(new Error("Tài liệu chưa có bản parse đã lưu; hãy parse lại trước khi sửa Markdown."));
+
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    const markdownTab = await vi.waitFor(() => {
+      const el = [...container.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Markdown");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await act(async () => {
+      markdownTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Không tải được bản Markdown"));
+    expect(container.textContent).toContain("hãy parse lại trước");
   });
 
   it("hiển thị siêu dữ liệu và tên ngành, không còn nút thao tác ghi", async () => {
