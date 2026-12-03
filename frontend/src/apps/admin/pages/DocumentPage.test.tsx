@@ -6,7 +6,6 @@ const mockDocuments = {
   metadata: vi.fn(),
   chunks: vi.fn(),
   markdown: vi.fn(),
-  markdownDownloadUrl: (docId: string) => `/api/documents/${docId}/markdown/download`,
   fileUrl: (docId: string) => `/api/documents/${docId}/file?inline=true`,
   downloadUrl: (docId: string) => `/api/documents/${docId}/file`,
 };
@@ -136,11 +135,9 @@ describe("DocumentPage", () => {
     expect(body.textContent).not.toContain("# Quy chế");
     expect(rawPanel.querySelector("iframe")).toBeNull();
     expect(rawPanel.textContent).toContain("Markdown trích xuất");
-    // Nút tải xuống dùng endpoint .md của backend, không phải URL tệp gốc.
-    const download = rawPanel.querySelector<HTMLAnchorElement>('a[href="/api/documents/doc1/markdown/download"]')!;
-    expect(download).not.toBeNull();
-    expect(download.textContent).toContain("Tải Markdown");
-    expect(download.hasAttribute("download")).toBe(true);
+    expect(rawPanel.textContent).toContain("đây là nội dung bước chia đoạn đọc");
+    // Nút tải Markdown chỉ nằm ở menu hàng của danh sách, không có ở trang chi tiết.
+    expect(rawPanel.querySelector('a[href*="/markdown/download"]')).toBeNull();
 
     // Quay lại bản gốc: iframe trở lại, không gọi lại API.
     const originalTab = [...rawPanel.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Bản gốc")!;
