@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import { notify } from "@/lib/notify";
-import type { DocumentItem, DocumentMetadata, DocumentStatus } from "@/api/types";
+import type { BulkDeleteResult, BulkDownloadKind, DocumentItem, DocumentMetadata, DocumentStatus } from "@/api/types";
+import { BulkDeleteDialog, BulkParseDialog } from "@/apps/admin/components/BulkActionDialogs";
+import { BulkToolbar } from "@/apps/admin/components/BulkToolbar";
 import { DeleteDocumentDialog } from "@/apps/admin/components/DeleteDocumentDialog";
 import { ExtractJobsPanel } from "@/apps/admin/components/ExtractJobsPanel";
 import { ParseDocumentDialog } from "@/apps/admin/components/ParseDocumentDialog";
@@ -17,6 +19,7 @@ import { KnowledgeGroupCards } from "@/apps/admin/components/KnowledgeGroupCards
 import { MoveDocumentDialog } from "@/apps/admin/components/MoveDocumentDialog";
 import { VersionDialog } from "@/apps/admin/components/VersionDialog";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
+import { useDocumentSelection } from "@/apps/admin/hooks/useDocumentSelection";
 import { goBack, navigate, paths, useRoute } from "@/apps/admin/lib/nav";
 
 type TabFilter = "all" | DocumentStatus;
@@ -34,6 +37,12 @@ export function DocumentsPage() {
   const [deleting, setDeleting] = useState<DocumentItem | null>(null);
   const [moving, setMoving] = useState<DocumentItem | null>(null);
   const [parsing, setParsing] = useState<DocumentItem | null>(null);
+  // Hàng loạt: docs giữ đúng bản chụp lúc bấm để hộp thoại không đổi nội dung giữa chừng.
+  const [bulkDeleting, setBulkDeleting] = useState<DocumentItem[] | null>(null);
+  const [bulkParsing, setBulkParsing] = useState<DocumentItem[] | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  // Tăng sau mỗi lần tải lại danh sách để lựa chọn hàng loạt không sống qua dữ liệu mới.
+  const [loadSeq, setLoadSeq] = useState(0);
 
   const load = useCallback((signal?: AbortSignal) => {
     return documentsApi
@@ -41,6 +50,7 @@ export function DocumentsPage() {
       .then((data) => {
         setItems(data.documents);
         setError("");
+        setLoadSeq((seq) => seq + 1);
       })
       .catch((err) => !signal?.aborted && setError(errorMessage(err)));
   }, []);
@@ -80,6 +90,9 @@ export function DocumentsPage() {
     [scoped, status]
   );
 
+  const selectedIds = useMemo(() => rows.map((doc) => doc.id), [rows]);
+  const selection = useDocumentSelection(selectedIds, `${groupId ?? ""}:${status}:${loadSeq}`);
+
   const tabs: Array<{ key: TabFilter; label: string; count: number }> = [
     { key: "all", label: "Tất cả", count: counts.all },
     { key: "active", label: "Đang hiệu lực", count: counts.active },
@@ -118,6 +131,80 @@ export function DocumentsPage() {
     await documentsApi.updateMetadata(doc.id, { title: value.title, issued_date: value.issued });
     notify.success("Đã lưu thay đổi");
     await load();
+  };
+
+  /** Tài liệu của các hàng đang tích chọn, theo đúng thứ tự bảng. */
+  const chosenDocs = () => rows.filter((doc) => selection.isSelected(doc.id));
+
+  const startBulkDelete = () => {
+    const docs = chosenDocs();
+    if (docs.length) setBulkDeleting(docs);
+  };
+
+  const finishBulkDelete = (result: BulkDeleteResult) => {
+    setBulkDeleting(null);
+    selection.clear();
+    const done = result.soft_deleted.length + result.purged.length;
+    notify.success(`Đã xóa ${done} tài liệu`, result.skipped.length ? `${result.skipped.length} tài liệu được giữ lại.` : undefined);
+    void load();
+  };
+
+  const startBulkParse = () => {
+    const docs = chosenDocs();
+    if (docs.length) setBulkParsing(docs);
+  };
+
+  const finishBulkParse = (started: number, skipped: number) => {
+    setBulkParsing(null);
+    selection.clear();
+    notify.info(
+      `Đã bắt đầu trích xuất ${started} tài liệu`,
+      skipped ? `${skipped} tài liệu bị bỏ qua. Theo dõi tiến trình ở đầu danh sách.` : "Theo dõi tiến trình ở đầu danh sách."
+    );
+    void load();
+  };
+
+  const bulkEmbed = async () => {
+    setBulkBusy(true);
+    try {
+      const { job, skipped } = await documentsApi.bulkEmbed(selection.selected);
+      notify.info(
+        "Đã bắt đầu nhúng lại",
+        [
+          job.file_name ? `${job.file_name}: theo dõi tiến trình ở đầu danh sách.` : "Theo dõi tiến trình ở đầu danh sách.",
+          skipped.length ? `${skipped.length} tài liệu bị bỏ qua.` : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      );
+      selection.clear();
+      void load();
+    } catch (err) {
+      notify.error("Không nhúng lại được", errorMessage(err));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const bulkDownload = async (kind: BulkDownloadKind) => {
+    setBulkBusy(true);
+    try {
+      const { blob, skipped } = await documentsApi.bulkDownload(selection.selected, kind);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = kind === "markdown" ? "tai-lieu-markdown.zip" : "tai-lieu-goc.zip";
+      link.click();
+      URL.revokeObjectURL(url);
+      notify.success(
+        kind === "markdown" ? "Đã tải bản Markdown" : "Đã tải tệp gốc",
+        skipped ? `${skipped} tài liệu bị bỏ qua vì thiếu tệp.` : undefined
+      );
+    } catch (err) {
+      notify.error("Không tải được tệp ZIP", errorMessage(err));
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   return (
@@ -189,6 +276,18 @@ export function DocumentsPage() {
 
           <ExtractJobsPanel groupId={groupId} onFinished={() => void load()} />
 
+          {selection.count > 0 ? (
+            <BulkToolbar
+              count={selection.count}
+              onClear={selection.clear}
+              onDelete={startBulkDelete}
+              onParse={startBulkParse}
+              onEmbed={() => void bulkEmbed()}
+              onDownload={(kind) => void bulkDownload(kind)}
+              busy={bulkBusy}
+            />
+          ) : null}
+
           <DocumentsTable
             items={items}
             rows={rows}
@@ -204,6 +303,7 @@ export function DocumentsPage() {
             onInlineSave={saveInline}
             onUpload={() => navigate(paths.uploadToGroup(groupId))}
             onParse={setParsing}
+            selection={selection}
           />
 
           {counts.needs_review > 0 ? (
@@ -287,6 +387,9 @@ export function DocumentsPage() {
           void load();
         }}
       />
+
+      <BulkDeleteDialog docs={bulkDeleting} onClose={() => setBulkDeleting(null)} onDone={finishBulkDelete} />
+      <BulkParseDialog docs={bulkParsing} onClose={() => setBulkParsing(null)} onDone={finishBulkParse} />
     </div>
   );
 }

@@ -11,7 +11,7 @@ model that produced it.
 import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,6 +39,7 @@ from app.db.repositories import (
     get_document_with_chunk_count,
     get_documents_by_ids,
     get_edited_markdown,
+    invalidate_cache_for_documents,
     list_dataset_filenames,
     replace_document_chunks,
     replace_knowledge_base,
@@ -596,15 +597,17 @@ class IngestionPipeline:
         *,
         dataset_id: str | None = None,
         document_id: str | None = None,
+        document_ids: list[str] | None = None,
         include_current: bool = False,
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Nhúng lại vector của các đoạn hiện có bằng mô hình đang chạy, không chia đoạn lại.
 
         Mặc định chỉ nhúng đoạn cần nhúng (chưa có vector, hoặc vector của mô hình khác);
-        ``include_current`` nhúng lại cả đoạn đã khớp. Phạm vi: một tài liệu, một dataset hoặc
-        toàn kho. Ghi theo từng lô; đoạn bị chia đoạn lại hoặc xoá trong lúc chạy (nội dung
-        khác lúc đọc) được bỏ qua để không gắn vector của văn bản cũ cho đoạn mới.
+        ``include_current`` nhúng lại cả đoạn đã khớp. Phạm vi: một tài liệu, một tập tài liệu
+        (``document_ids``), một dataset hoặc toàn kho. Ghi theo từng lô; đoạn bị chia đoạn lại
+        hoặc xoá trong lúc chạy (nội dung khác lúc đọc) được bỏ qua để không gắn vector của
+        văn bản cũ cho đoạn mới.
         """
         init_db()
         signature = _current_signature(self.embedding_model)
@@ -615,6 +618,9 @@ class IngestionPipeline:
             query = query.join(Document, ChunkRow.document_id == Document.id).where(Document.dataset_id == dataset_id)
         if document_id is not None:
             query = query.where(ChunkRow.document_id == document_id)
+        if document_ids is not None:
+            # Lô rỗng phải không nhúng gì, không rơi về "toàn kho".
+            query = query.where(ChunkRow.document_id.in_(document_ids))
         if not include_current:
             query = query.where(stale_chunk_condition(signature))
         with SessionLocal() as session:
@@ -671,6 +677,58 @@ class IngestionPipeline:
         delete_source_file(source_path)
         invalidate_bm25_cache()
         return {"id": document_id, "deleted": True}
+
+    def bulk_delete_documents(self, document_ids: list[str]) -> dict:
+        """Xóa hàng loạt: xóa mềm bản đang dùng, xóa hẳn bản đã xóa/chưa trích xuất.
+
+        Bản đã bị thay thế không xóa (giữ lịch sử phiên bản); tài liệu đang có job
+        cũng bị bỏ qua để job không ghi vào bản ghi vừa xóa. Lô không dừng khi một
+        tài liệu lỗi: trả về danh sách đã xóa và danh sách bỏ qua kèm lý do.
+        """
+        from app.ingestion.jobs import parse_jobs as _parse_jobs
+
+        init_db()
+        soft_deleted: list[str] = []
+        purged: list[str] = []
+        skipped: list[dict] = []
+        purge_paths: list[str] = []
+        purge_vector_ids: list[str] = []
+        with SessionLocal() as session:
+            documents = {item.id: item for item in get_documents_by_ids(session, list(dict.fromkeys(document_ids)))}
+            for doc_id in dict.fromkeys(document_ids):
+                document = documents.get(doc_id)
+                if document is None:
+                    skipped.append({"id": doc_id, "title": None, "reason": "Không tìm thấy tài liệu."})
+                    continue
+                title = document.title or Path(document.source_path).name
+                if document.status == "superseded":
+                    skipped.append(
+                        {"id": doc_id, "title": title, "reason": "Tài liệu đã bị thay thế; chỉ xem được."}
+                    )
+                    continue
+                if _parse_jobs.active_for_document(doc_id) is not None:
+                    skipped.append({"id": doc_id, "title": title, "reason": "Tài liệu đang trích xuất."})
+                    continue
+                if document.status in ("deleted", "processing"):
+                    purge_vector_ids.extend(get_document_vector_ids(session, doc_id))
+                    removed = delete_document(session, doc_id)
+                    if removed is not None:
+                        purge_paths.append(removed.source_path)
+                        purged.append(doc_id)
+                    continue
+                document.status = "deleted"
+                document.updated_at = datetime.now(timezone.utc)
+                invalidate_cache_for_documents(session, [doc_id])
+                soft_deleted.append(doc_id)
+            session.commit()
+
+        if self._uses_external_store() and purge_vector_ids:
+            self.vector_store.delete(purge_vector_ids)
+        for source_path in purge_paths:
+            delete_source_file(source_path)
+        if soft_deleted or purged:
+            invalidate_bm25_cache()
+        return {"soft_deleted": soft_deleted, "purged": purged, "skipped": skipped}
 
     def delete_dataset(self, dataset_id: str) -> dict:
         """Xóa dataset cùng tài liệu, chunk và file nguồn (sau commit)."""
@@ -854,6 +912,66 @@ class IngestionPipeline:
                 continue
             jobs.append(job)
         return {"jobs": jobs, "skipped_edited": skipped_edited, "skipped_busy": skipped_busy}
+
+    def bulk_parse_documents(self, document_ids: list[str], parser_name: str | None = None) -> dict:
+        """Xếp job trích xuất cho từng tài liệu được chọn, không dừng khi một tài liệu lỗi.
+
+        Bộ trích xuất chỉ định áp cho cả lô; để trống thì dùng bộ đã lưu của từng tài liệu
+        (hoặc mặc định của định dạng tệp). Tài liệu đã bị thay thế/đã xóa, đang có job,
+        mất tệp nguồn hoặc có Markdown sửa tay được trả trong ``skipped`` kèm lý do.
+        """
+        from app.ingestion.jobs import ParseJobConflict
+        from app.ingestion.jobs import parse_jobs as _parse_jobs
+
+        init_db()
+        jobs = []
+        skipped: list[dict] = []
+        with SessionLocal() as session:
+            documents = {item.id: item for item in get_documents_by_ids(session, list(dict.fromkeys(document_ids)))}
+        for doc_id in dict.fromkeys(document_ids):
+            document = documents.get(doc_id)
+            if document is None:
+                skipped.append({"id": doc_id, "title": None, "reason": "Không tìm thấy tài liệu."})
+                continue
+            title = document.title or Path(document.source_path).name
+            if document.status in INACTIVE_DOCUMENT_STATUSES:
+                skipped.append(
+                    {"id": doc_id, "title": title, "reason": "Tài liệu đã bị thay thế hoặc đã xóa."}
+                )
+                continue
+            metadata = document.document_metadata if isinstance(document.document_metadata, dict) else {}
+            if metadata.get("markdown_edited"):
+                skipped.append(
+                    {
+                        "id": doc_id,
+                        "title": title,
+                        "reason": "Markdown đã sửa tay; trích xuất lại sẽ ghi đè bản sửa.",
+                    }
+                )
+                continue
+            if _parse_jobs.active_for_document(doc_id) is not None:
+                skipped.append({"id": doc_id, "title": title, "reason": "Tài liệu đang trích xuất."})
+                continue
+            path = resolve_source_path(document.source_path)
+            if path is None or not path.is_file():
+                skipped.append({"id": doc_id, "title": title, "reason": "Không còn tệp nguồn."})
+                continue
+            stored_parser = metadata.get("parser")
+            resolved = parser_name or resolve_parser_name(
+                path, stored_parser if isinstance(stored_parser, str) else None
+            )
+            try:
+                jobs.append(
+                    _parse_jobs.enqueue_extract(
+                        doc_id,
+                        path,
+                        file_name=Path(document.source_path).name,
+                        **({"parser_name": resolved} if resolved else {}),
+                    )
+                )
+            except ParseJobConflict:
+                skipped.append({"id": doc_id, "title": title, "reason": "Tài liệu đang trích xuất."})
+        return {"jobs": jobs, "skipped": skipped}
 
     # ---- Helpers ----
 

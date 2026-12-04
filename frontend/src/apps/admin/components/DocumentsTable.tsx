@@ -36,6 +36,7 @@ import { errorMessage } from "@/api/errors";
 import type { DocumentItem } from "@/api/types";
 import { audienceText, formatDay, markdownFileName } from "@/apps/admin/lib/format";
 import { navigate, paths } from "@/apps/admin/lib/nav";
+import type { DocumentSelection } from "@/apps/admin/hooks/useDocumentSelection";
 
 export interface InlineEdit {
   title: string;
@@ -47,6 +48,37 @@ const canEdit = (doc: DocumentItem) => doc.status === "active" || doc.status ===
 
 /** Còn parse được: bản đã xóa hoặc đã bị thay thế thì không. */
 const canParse = (doc: DocumentItem) => doc.status !== "deleted" && doc.status !== "superseded";
+
+/** Ô tích của bảng; `mixed` vẽ dấu gạch ngang cho trạng thái chọn một phần. */
+function SelectionCheckbox({
+  checked,
+  mixed = false,
+  disabled = false,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  mixed?: boolean;
+  disabled?: boolean;
+  label: string;
+  onChange: () => void;
+}) {
+  return (
+    <input
+      type="checkbox"
+      aria-label={label}
+      aria-checked={mixed ? "mixed" : checked}
+      checked={checked}
+      disabled={disabled}
+      ref={(node) => {
+        if (node) node.indeterminate = mixed;
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onChange={onChange}
+      className="size-4 cursor-pointer rounded border-[var(--input)] accent-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50"
+    />
+  );
+}
 
 export function DocumentsTable({
   items,
@@ -63,6 +95,7 @@ export function DocumentsTable({
   onInlineSave,
   onUpload,
   onParse,
+  selection,
 }: {
   items: DocumentItem[] | null;
   rows: DocumentItem[];
@@ -83,6 +116,8 @@ export function DocumentsTable({
   onUpload?: () => void;
   /** Mở hộp thoại chọn bộ trích xuất cho tài liệu chưa parse. */
   onParse: (doc: DocumentItem) => void;
+  /** Lựa chọn hàng loạt theo các hàng đang hiển thị (đã lọc). */
+  selection: DocumentSelection;
 }) {
   const presets = useMotionPresets();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -161,6 +196,15 @@ export function DocumentsTable({
           <Table>
             <TableHeader className="bg-[var(--background)]">
               <TableRow className="border-[var(--ui-border)] hover:bg-transparent">
+                <TableHead className="w-10 px-4">
+                  <SelectionCheckbox
+                    label="Chọn tất cả tài liệu đang hiển thị"
+                    checked={selection.headerState === "all"}
+                    mixed={selection.headerState === "some"}
+                    disabled={!selection.canSelectAll}
+                    onChange={selection.toggleAll}
+                  />
+                </TableHead>
                 <TableHead className="w-[34%] px-4 text-xs font-medium text-[var(--muted-foreground)]">Tên văn bản</TableHead>
                 <TableHead className="px-4 text-xs font-medium text-[var(--muted-foreground)]">Nhóm</TableHead>
                 <TableHead className="px-4 text-xs font-medium text-[var(--muted-foreground)]">Ban hành</TableHead>
@@ -177,7 +221,7 @@ export function DocumentsTable({
               {items === null && !error ? (
                 Array.from({ length: 3 }).map((_, idx) => (
                   <TableRow key={idx}>
-                    <TableCell colSpan={8} className="px-4 py-3">
+                    <TableCell colSpan={9} className="px-4 py-3">
                       <Skeleton className="h-5 w-full" />
                     </TableCell>
                   </TableRow>
@@ -191,6 +235,7 @@ export function DocumentsTable({
                         ? `${doc.file_name} · chưa trích xuất`
                         : `${doc.file_name} · ${doc.chunk_count} đoạn`;
                   const editing = editingId === doc.id;
+                  const checked = selection.isSelected(doc.id);
                   return (
                     <motion.tr
                       key={doc.id}
@@ -204,9 +249,17 @@ export function DocumentsTable({
                       className={cn(
                         "border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--background)]",
                         !editing && "cursor-pointer",
+                        checked && "bg-[var(--muted)]/50",
                         doc.status === "superseded" && "opacity-75"
                       )}
                     >
+                      <TableCell className="px-4 py-3">
+                        <SelectionCheckbox
+                          label={`Chọn tài liệu ${doc.title || doc.file_name}`}
+                          checked={checked}
+                          onChange={() => selection.toggle(doc.id)}
+                        />
+                      </TableCell>
                       <TableCell className="px-4 py-3">
                         {editing ? (
                           <div className="space-y-1">

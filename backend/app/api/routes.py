@@ -1,9 +1,11 @@
 import json
+import io
 import logging
 import re
 import secrets
 import time
 import unicodedata
+import zipfile
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import aclosing
 from dataclasses import dataclass, field
@@ -27,6 +29,13 @@ from app.api.schemas import (
     AdminSessionResponse,
     AuthSessionResponse,
     AuthUser,
+    BulkDeleteResponse,
+    BulkDocumentsRequest,
+    BulkDownloadRequest,
+    BulkEmbedRequest,
+    BulkEmbedResponse,
+    BulkParseRequest,
+    BulkParseResponse,
     ChatRequest,
     ChatResponse,
     ChunkAllResponse,
@@ -1311,6 +1320,128 @@ def move_documents(request: MoveDocumentsRequest) -> MoveDocumentsResponse:
     except (PipelineDatasetConflict, DatasetConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return MoveDocumentsResponse(**result)
+
+
+# ==========================================
+# Thao tác hàng loạt trên bảng tài liệu của một nhóm
+# ==========================================
+@router.post("/documents/bulk-delete", response_model=BulkDeleteResponse, dependencies=[Depends(require_admin)])
+def bulk_delete_documents(request: BulkDocumentsRequest) -> BulkDeleteResponse:
+    """Xóa mềm bản đang dùng; xóa hẳn bản đã xóa/chưa trích xuất; bỏ qua bản đã bị thay thế."""
+    result = ingestion_pipeline.bulk_delete_documents(request.document_ids)
+    return BulkDeleteResponse(**result)
+
+
+@router.post(
+    "/documents/bulk-parse", response_model=BulkParseResponse, status_code=202, dependencies=[Depends(require_admin)]
+)
+def bulk_parse_documents(request: BulkParseRequest) -> BulkParseResponse:
+    """Xếp job trích xuất chạy nền cho từng tài liệu được chọn."""
+    result = ingestion_pipeline.bulk_parse_documents(request.document_ids, request.parser_name)
+    return BulkParseResponse(
+        jobs=[_parse_job_payload(job) for job in result["jobs"]],
+        skipped=result["skipped"],
+    )
+
+
+@router.post(
+    "/documents/bulk-embed", response_model=BulkEmbedResponse, status_code=202, dependencies=[Depends(require_admin)]
+)
+def bulk_embed_documents(request: BulkEmbedRequest, session: Session = Depends(get_session)) -> BulkEmbedResponse:
+    """Nhúng lại vector của các tài liệu được chọn trong một job nền."""
+    stale = count_stale_chunks_by_document(session, embedding_runtime.signature(), document_ids=request.document_ids)
+    with_chunks: list[str] = []
+    skipped: list[dict] = []
+    for doc_id in dict.fromkeys(request.document_ids):
+        row = get_document_with_chunk_count(session, doc_id)
+        if row is None:
+            skipped.append({"id": doc_id, "title": None, "reason": "Không tìm thấy tài liệu."})
+            continue
+        document, chunk_count = row
+        title = document.title or Path(document.source_path).name
+        if chunk_count == 0:
+            skipped.append({"id": doc_id, "title": title, "reason": "Chưa có đoạn nào để nhúng."})
+            continue
+        # Mặc định chỉ nhúng đoạn chưa khớp mô hình đang chạy; `all=true` nhúng lại mọi đoạn.
+        if doc_id in stale or request.include_current:
+            with_chunks.append(doc_id)
+    if not with_chunks:
+        raise HTTPException(
+            status_code=409, detail="Các tài liệu đã chọn chưa có đoạn nào cần nhúng lại."
+        )
+    _require_embedding()
+    try:
+        job = parse_jobs.enqueue_embed(
+            label=f"{len(with_chunks)} tài liệu đã chọn",
+            document_ids=with_chunks,
+            include_current=request.include_current,
+        )
+    except ParseJobConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return BulkEmbedResponse(job=_parse_job_payload(job), skipped=skipped)
+
+
+@router.post("/documents/download-zip", dependencies=[Depends(require_admin)])
+def download_documents_zip(request: BulkDownloadRequest, session: Session = Depends(get_session)) -> Response:
+    """Gom tệp của các tài liệu được chọn vào một ZIP; tài liệu thiếu tệp bị bỏ qua và đếm ở header."""
+    entries: list[tuple[str, bytes]] = []
+    used_names: set[str] = set()
+    skipped = 0
+    for doc_id in dict.fromkeys(request.document_ids):
+        row = get_document_with_chunk_count(session, doc_id)
+        if row is None:
+            skipped += 1
+            continue
+        document = row[0]
+        if request.kind == "markdown":
+            if document.parsed_text is None:
+                skipped += 1
+                continue
+            name = f"{Path(document.source_path or '').stem or document.id}.md"
+            content = document.parsed_text.encode("utf-8")
+        else:
+            path = resolve_source_path(document.source_path)
+            if path is None or not path.is_file():
+                skipped += 1
+                continue
+            name = path.name
+            try:
+                content = path.read_bytes()
+            except OSError:
+                skipped += 1
+                continue
+        entries.append((_unique_zip_name(name, used_names), content))
+
+    if not entries:
+        raise HTTPException(status_code=409, detail="Không có tệp nào để tải trong các tài liệu đã chọn.")
+    return Response(
+        content=_zip_bytes(entries),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{request.kind}-documents.zip"',
+            "X-Skipped-Documents": str(skipped),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def _unique_zip_name(name: str, used: set[str]) -> str:
+    """Hai tài liệu cùng tên tệp phải thành hai mục ZIP khác nhau."""
+    stem, suffix = Path(name).stem or "tai-lieu", Path(name).suffix
+    candidate, index = f"{stem}{suffix}", 1
+    while candidate.casefold() in used:
+        index += 1
+        candidate = f"{stem} ({index}){suffix}"
+    used.add(candidate.casefold())
+    return candidate
+
+
+def _zip_bytes(entries: list[tuple[str, bytes]]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in entries:
+            archive.writestr(name, content)
+    return buffer.getvalue()
 
 
 # ==========================================
