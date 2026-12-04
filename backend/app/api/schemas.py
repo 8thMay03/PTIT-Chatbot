@@ -308,6 +308,63 @@ class DatasetParseResponse(BaseModel):
 
 
 # ==========================================
+# Thao tác hàng loạt trên danh sách tài liệu (một nhóm tri thức)
+# ==========================================
+# Một lô lớn hơn chạy lâu và dễ vượt timeout proxy; admin chọn lại phần còn lại.
+MAX_BULK_DOCUMENTS = 200
+
+
+class BulkDocumentsRequest(BaseModel):
+    document_ids: list[str] = Field(min_length=1, max_length=MAX_BULK_DOCUMENTS)
+
+
+class SkippedDocument(BaseModel):
+    """Tài liệu không xử lý được trong lô, kèm lý do hiển thị cho admin."""
+
+    id: str
+    title: str | None = None
+    reason: str
+
+
+class BulkDeleteResponse(BaseModel):
+    """`soft_deleted` chuyển sang trạng thái đã xóa; `purged` bị xóa hẳn khỏi kho."""
+
+    soft_deleted: list[str] = Field(default_factory=list)
+    purged: list[str] = Field(default_factory=list)
+    skipped: list[SkippedDocument] = Field(default_factory=list)
+
+
+class BulkParseRequest(BulkDocumentsRequest):
+    """`parser_name` trống: dùng bộ trích xuất đã lưu của từng tài liệu, thiếu thì mặc định."""
+
+    parser_name: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class BulkParseResponse(BaseModel):
+    jobs: list[ParseJobItem] = Field(default_factory=list)
+    skipped: list[SkippedDocument] = Field(default_factory=list)
+
+
+class BulkEmbedRequest(BulkDocumentsRequest):
+    include_current: bool = Field(default=False, alias="all")
+
+    model_config = {"populate_by_name": True}
+
+
+class BulkEmbedResponse(BaseModel):
+    """Job nhúng chung cho lô; tài liệu chưa có đoạn hoặc không tồn tại nằm ở ``skipped``."""
+
+    job: ParseJobItem
+    skipped: list[SkippedDocument] = Field(default_factory=list)
+
+
+class BulkDownloadRequest(BulkDocumentsRequest):
+    """`markdown`: bản Markdown đã trích xuất; `original`: tệp người dùng đã tải lên."""
+
+    kind: Literal["markdown", "original"] = "markdown"
+
+
+# ==========================================
 # Configuration Schemas
 # ==========================================
 

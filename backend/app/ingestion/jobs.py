@@ -171,13 +171,17 @@ class ParseJobManager:
         label: str,
         dataset_id: str | None = None,
         document_id: str | None = None,
+        document_ids: list[str] | None = None,
         include_current: bool = False,
     ) -> ParseJob:
-        """Nhúng lại vector của một tài liệu, một dataset hoặc toàn kho (cả hai đều ``None``).
+        """Nhúng lại vector của một tài liệu, một tập tài liệu, một dataset hoặc toàn kho.
 
-        Mỗi phạm vi chỉ có một job đang chờ/chạy; các job nhúng chạy lần lượt.
+        ``document_ids`` (hàng loạt) tạo một job theo khóa riêng của tập tài liệu; mỗi phạm vi
+        một tài liệu/dataset chỉ có một job đang chờ/chạy. Các job nhúng chạy lần lượt.
         """
-        if document_id is not None:
+        if document_ids is not None:
+            key = f"embed:documents:{','.join(sorted(set(document_ids)))}"
+        elif document_id is not None:
             key = f"embed:document:{document_id}"
         elif dataset_id is not None:
             key = f"embed:dataset:{dataset_id}"
@@ -195,7 +199,10 @@ class ParseJobManager:
                 parser_name=None,
                 dataset_id=dataset_id,
             )
-        scope = {"dataset_id": None if document_id else dataset_id, "document_id": document_id}
+        if document_ids is not None:
+            scope = {"dataset_id": None, "document_id": None, "document_ids": list(document_ids)}
+        else:
+            scope = {"dataset_id": None if document_id else dataset_id, "document_id": document_id}
         self._embed_executor.submit(self._run_embed, job.id, key, include_current, scope)
         return job
 
@@ -327,7 +334,7 @@ class ParseJobManager:
             dataset_id=(result.get("dataset_id") if isinstance(result, dict) else None),
         )
 
-    def _run_embed(self, job_id: str, key: str, include_current: bool, scope: dict[str, str | None]) -> None:
+    def _run_embed(self, job_id: str, key: str, include_current: bool, scope: dict[str, object]) -> None:
         self._mark_running(job_id, "Đang chuẩn bị mô hình nhúng")
         try:
             result = self._pipeline.embed_chunks(
