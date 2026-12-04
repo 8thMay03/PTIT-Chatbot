@@ -2,6 +2,9 @@
 import { api } from "@/api/http";
 import type {
   AdminSession,
+  BulkDeleteResult,
+  BulkDownloadKind,
+  BulkParseResult,
   ConnectionTestPayload,
   ConnectionTestResult,
   DocumentChunks,
@@ -19,6 +22,7 @@ import type {
   ParserOption,
   ProviderModelList,
   Rating,
+  SkippedDocument,
 } from "./types";
 
 const id = encodeURIComponent;
@@ -31,6 +35,7 @@ export const adminAuth = {
 
 export const documents = {
   list: (signal?: AbortSignal) => api<{ documents: DocumentItem[] }>("documents", { signal }),
+  /** Chọn bộ trích xuất cho cả lô; danh sách đọc theo định dạng tệp đầu tiên. */
   parsers: (fileName: string, signal?: AbortSignal) =>
     api<{ parsers: ParserOption[] }>("parsers", { query: { file_name: fileName }, signal }),
   /** `parserName` trống = bộ trích xuất mặc định của backend (Docling cho PDF/DOCX). */
@@ -97,6 +102,32 @@ export const documents = {
       method: "POST",
       body: { document_ids: [docId], dataset_id: groupId },
     }),
+  /** Thao tác hàng loạt trên các tài liệu đã tích chọn trong một nhóm. */
+  bulkDelete: (docIds: string[]) =>
+    api<BulkDeleteResult>("documents/bulk-delete", { method: "POST", body: { document_ids: docIds }, timeout: 120_000 }),
+  bulkParse: (docIds: string[], parserName?: string) =>
+    api<BulkParseResult>("documents/bulk-parse", {
+      method: "POST",
+      body: { document_ids: docIds, ...(parserName ? { parser_name: parserName } : {}) },
+      timeout: 120_000,
+    }),
+  bulkEmbed: (docIds: string[]) =>
+    api<{ job: ParseJob; skipped: SkippedDocument[] }>("documents/bulk-embed", {
+      method: "POST",
+      body: { document_ids: docIds },
+      timeout: 120_000,
+    }),
+  /** Gom tệp của các tài liệu đã chọn vào một ZIP; số tài liệu bị bỏ qua nằm ở header. */
+  bulkDownload: async (docIds: string[], kind: BulkDownloadKind) => {
+    const response = await api<Response>("documents/download-zip", {
+      method: "POST",
+      body: { document_ids: docIds, kind },
+      responseType: "response",
+      timeout: 180_000,
+    });
+    const skipped = Number(response.headers.get("X-Skipped-Documents") ?? "");
+    return { blob: await response.blob(), skipped: Number.isFinite(skipped) ? skipped : 0 };
+  },
 };
 
 export const groups = {

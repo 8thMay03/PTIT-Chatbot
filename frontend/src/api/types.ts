@@ -208,6 +208,29 @@ export interface ParseJob {
   progress_message: string | null;
 }
 
+/** Tài liệu bị bỏ qua trong một thao tác hàng loạt, kèm lý do hiển thị cho admin. */
+export interface SkippedDocument {
+  id: string;
+  title: string | null;
+  reason: string;
+}
+
+/** Kết quả `POST /documents/bulk-delete`. */
+export interface BulkDeleteResult {
+  soft_deleted: string[];
+  purged: string[];
+  skipped: SkippedDocument[];
+}
+
+/** Kết quả `POST /documents/bulk-parse`. */
+export interface BulkParseResult {
+  jobs: ParseJob[];
+  skipped: SkippedDocument[];
+}
+
+/** Nội dung ZIP khi tải hàng loạt: bản Markdown đã trích xuất hoặc tệp gốc đã tải lên. */
+export type BulkDownloadKind = "markdown" | "original";
+
 export interface ChunkItem {
   id: string;
   chunk_index: number;
