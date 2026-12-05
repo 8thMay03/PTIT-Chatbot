@@ -763,3 +763,77 @@ def test_chunk_records_flag_toc_chunks_and_serialize_toc_rows():
     assert toc and all(record.metadata["heading"] == "MỤC LỤC" for record in toc)
     assert "Mục: Lịch sử phát triển" in toc[0].search_text
     assert not any(record.metadata["is_toc"] for record in records if record.metadata["heading"] == "LỜI NÓI ĐẦU")
+
+
+def _handbook_text(articles: int = 6) -> str:
+    sentences = " ".join(
+        f"Khoản {i}. Sinh viên thực hiện nghĩa vụ số {i} trong học kỳ chính theo quy định của Học viện." for i in range(8)
+    )
+    return "# QUY CHẾ\n\n" + "\n\n".join(f"## Điều {n}. Nội dung {n}\n\n{sentences}" for n in range(1, articles + 1))
+
+
+def test_chunk_document_stores_legal_and_fixed_sets_with_offsets(tmp_path: Path, monkeypatch) -> None:
+    engine = _memory_engine()
+    _patch_sessions(monkeypatch, engine)
+    store = RecordingVectorStore()
+    pipeline = IngestionPipeline(embedding_model=HashEmbeddingModel(), vector_store=store)
+    source = tmp_path / "quy-che.md"
+    source.write_text(_handbook_text(), encoding="utf-8")
+
+    item = _parse_and_chunk(pipeline, source)
+
+    with sessionmaker(bind=engine)() as session:
+        raw = session.scalar(select(Document.parsed_text).where(Document.id == item["id"]))
+        rows = session.scalars(select(Chunk).where(Chunk.document_id == item["id"])).all()
+    legal = [row for row in rows if row.chunk_strategy == "legal"]
+    fixed = sorted((row for row in rows if row.chunk_strategy == "fixed"), key=lambda row: row.chunk_index)
+    assert legal and fixed
+    assert len({row.id for row in rows}) == len(rows)
+    assert all("::fixed-" in row.id for row in fixed)
+    assert all(row.embedding is not None for row in rows)
+    for row in fixed:
+        assert raw[row.start_offset : row.end_offset] == row.text
+        assert len(row.text) <= settings.chunk_size
+        assert row.section_path is None
+        assert row.search_text == row.text
+        assert "parent_text" not in row.chunk_metadata
+    for row in legal:
+        assert 0 <= row.start_offset < row.end_offset <= len(raw)
+        assert row.section_path == row.chunk_metadata["section_path"]
+    # Bộ fixed phủ mọi ký tự không phải khoảng trắng của văn bản gốc.
+    covered = set()
+    for row in fixed:
+        covered.update(range(row.start_offset, row.end_offset))
+    assert all(index in covered or raw[index].isspace() for index in range(len(raw)))
+    assert sorted(store.added) == sorted(row.id for row in rows)
+
+
+def test_chunk_records_truncate_section_path_to_column_length() -> None:
+    long_heading = "Mục " + "rất dài " * 80
+    text = f"# {long_heading}\n\n## Điều 1\n\nNội dung điều một quy định về học phí của sinh viên."
+
+    records, _payload = _chunk_records("doc1", "data/a.md", "A", text)
+
+    assert len(records[0].metadata["section_path"]) > 500
+    with Session(_memory_engine()) as session:
+        session.add(Document(id="doc1", dataset_id=DATASET_ID, source_path="data/a.md", content_hash="h", parsed_text=text))
+        from app.db.repositories import _chunk_model
+
+        session.add_all(_chunk_model(record) for record in records)
+        session.commit()
+        stored = session.scalars(select(Chunk.section_path)).all()
+    assert stored and all(value is not None and len(value) == 500 for value in stored)
+
+
+def test_fixed_chunks_skip_table_coverage_check(caplog, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "chunk_size", 120)
+    rows = "\n".join(f"|{i}|Học phần số {i}|3|HK{i % 8 + 1}|" for i in range(40))
+    text = f"# Kế hoạch\n\n|TT|Học phần|TC|HK|\n|-|-|-|-|\n{rows}"
+
+    from app.ingestion.pipeline import _document_chunk_records
+
+    with caplog.at_level("WARNING", logger="app.ingestion.pipeline"):
+        records, _payload = _document_chunk_records("doc1", "data/k.md", "K", text)
+
+    assert any(record.chunk_strategy == "fixed" for record in records)
+    assert "vi phạm bất biến bảng" not in caplog.text

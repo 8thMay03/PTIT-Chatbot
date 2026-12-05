@@ -63,7 +63,10 @@ def plan_refresh(session: Session) -> LegalRefreshReport:
         select(Document).options(undefer(Document.parsed_text)).order_by(Document.id)
     ).all()
     for document in documents:
-        rows = session.scalars(select(Chunk).where(Chunk.document_id == document.id)).all()
+        # Bộ fixed không có Điều/Khoản/Điểm; chỉ so với bộ legal mà _chunk_records sinh lại.
+        rows = session.scalars(
+            select(Chunk).where(Chunk.document_id == document.id, Chunk.chunk_strategy == "legal")
+        ).all()
         item = DocumentLegalRefresh(document.id, document.title or "", len(rows))
         report.documents.append(item)
         records, item.skipped_reason = rechunk_matching_db(document, rows)

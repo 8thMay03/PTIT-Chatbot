@@ -55,6 +55,7 @@ from app.ingestion.chunker import (
     compose_search_text,
     count_recognized_tables,
     find_table_coverage_issues,
+    split_fixed,
     split_parent_child,
     split_text,
     table_row_search_index,
@@ -62,6 +63,7 @@ from app.ingestion.chunker import (
 )
 from app.ingestion.cleaner import clean_text, is_toc_heading
 from app.ingestion.legal_units import legal_metadata
+from app.ingestion.offsets import locate_chunks
 from app.ingestion.loaders import SourceDocument, load_documents
 from app.ingestion.uploads import (
     DocumentUploadError,
@@ -483,9 +485,9 @@ class IngestionPipeline:
         if parsed.text is None:
             raise DocumentStateError("Tài liệu chưa có bản parse đã lưu; hãy parse lại trước khi chia đoạn.")
 
-        report(4, "Đang chia đoạn theo Chương, Điều, Khoản")
-        chunk_records, chunks_payload = _chunk_records(parsed.id, parsed.source_path, parsed.title, parsed.text)
-        report(12, f"Đã chia {len(chunks_payload)} đoạn, đang nhúng vector")
+        report(4, "Đang chia đoạn theo Chương, Điều, Khoản và theo cửa sổ cố định")
+        chunk_records, chunks_payload = _document_chunk_records(parsed.id, parsed.source_path, parsed.title, parsed.text)
+        report(12, f"Đã chia {_strategy_summary(chunk_records)}, đang nhúng vector")
         chunk_records, embeddings = self._embed(
             chunk_records, chunks_payload, on_progress=lambda p, m: report(12 + p * 0.8, m)
         )
@@ -564,7 +566,7 @@ class IngestionPipeline:
         chunk_records: list[ChunkRecord] = []
         chunks_payload: list[dict] = []
         for item in parsed:
-            records, payload = _chunk_records(item.id, item.source_path, item.title, item.text)
+            records, payload = _document_chunk_records(item.id, item.source_path, item.title, item.text)
             chunk_records.extend(records)
             chunks_payload.extend(payload)
         chunk_records, embeddings = self._embed(chunk_records, chunks_payload)
@@ -1137,7 +1139,7 @@ def _records_for_document(
         return None
     document_id, dataset_id = resolved
     document_record = _document_record(document, document_id=document_id, dataset_id=dataset_id)
-    chunk_records, chunks_payload = _chunk_records(
+    chunk_records, chunks_payload = _document_chunk_records(
         document_record.id,
         document_record.source_path,
         document_record.title or document.path.stem,
@@ -1179,15 +1181,45 @@ def _document_record(
     )
 
 
+def _document_chunk_records(
+    document_id: str, source_path: str, document_title: str, text: str
+) -> tuple[list[ChunkRecord], list[dict]]:
+    """Cả hai bộ đoạn của một tài liệu: ``legal`` (theo cấu trúc) rồi ``fixed`` (cửa sổ cố định)."""
+    legal_records, legal_payload = _chunk_records(document_id, source_path, document_title, text)
+    fixed_records, fixed_payload = _fixed_chunk_records(document_id, source_path, text)
+    return legal_records + fixed_records, legal_payload + fixed_payload
+
+
+def _strategy_summary(chunk_records: list[ChunkRecord]) -> str:
+    legal = sum(1 for record in chunk_records if record.chunk_strategy == "legal")
+    return f"{legal} đoạn theo cấu trúc và {len(chunk_records) - legal} đoạn cố định"
+
+
 def _chunk_records(
     document_id: str, source_path: str, document_title: str, text: str
 ) -> tuple[list[ChunkRecord], list[dict]]:
+    """Bộ đoạn ``legal``; offset trỏ vào ``text`` (``documents.extracted_text``)."""
     chunk_records: list[ChunkRecord] = []
     chunks_payload: list[dict] = []
     source_name = Path(source_path).name
     cleaned = clean_text(text)
     row_index = table_row_search_index(cleaned)
-    for chunk in _split_document(text):
+    chunks = _split_document(text)
+    spans = locate_chunks(
+        text,
+        [chunk.text for chunk in chunks],
+        lookback=max(settings.chunk_overlap, settings.child_chunk_overlap),
+    )
+    unlocated = [chunk.index for chunk, span in zip(chunks, spans) if span is None]
+    if unlocated:
+        logger.warning(
+            "Tài liệu %s: %d/%d đoạn không định vị được trong văn bản gốc (offset NULL), vd. đoạn %s.",
+            document_id,
+            len(unlocated),
+            len(chunks),
+            unlocated[:5],
+        )
+    for chunk, span in zip(chunks, spans):
         if isinstance(chunk, ParentChildChunk):
             parent_index = chunk.parent_index
             child_index = chunk.child_index
@@ -1230,6 +1262,10 @@ def _chunk_records(
                 token_count=_estimate_token_count(chunk.text),
                 vector_id=chunk_id,
                 metadata=metadata,
+                chunk_strategy="legal",
+                start_offset=span[0] if span else None,
+                end_offset=span[1] if span else None,
+                section_path=chunk.section_path,
             )
         )
         chunks_payload.append(
@@ -1241,7 +1277,49 @@ def _chunk_records(
             }
         )
 
+    # Chỉ bộ legal: bộ fixed cố ý cắt ngang bảng và sẽ báo vi phạm giả.
     _log_table_coverage(document_id, cleaned, [record.text for record in chunk_records])
+    return chunk_records, chunks_payload
+
+
+def _fixed_chunk_records(document_id: str, source_path: str, text: str) -> tuple[list[ChunkRecord], list[dict]]:
+    """Bộ đoạn ``fixed`` (RAG cơ bản): cửa sổ ký tự trên văn bản gốc, không theo cấu trúc.
+
+    Không chép heading, không parent-child, không Điều/Khoản; ``search_text`` là chính
+    nội dung đoạn và offset khớp tuyệt đối (``text[start:end] == content``).
+    """
+    chunk_records: list[ChunkRecord] = []
+    chunks_payload: list[dict] = []
+    source_name = Path(source_path).name
+    for chunk in split_fixed(text, settings.chunk_size, settings.chunk_overlap):
+        chunk_id = _fixed_chunk_id(document_id, chunk.index)
+        # Không ghi parent_text: mọi chỗ đọc đã lấy chính nội dung đoạn khi thiếu.
+        metadata = {
+            "source": source_path,
+            "source_name": source_name,
+            "document_id": document_id,
+            "chunk_id": chunk_id,
+            "heading": "",
+            "chunk_index": chunk.index,
+            "parent_id": chunk_id,
+            "chunk_type": "child",
+        }
+        chunk_records.append(
+            ChunkRecord(
+                id=chunk_id,
+                document_id=document_id,
+                chunk_index=chunk.index,
+                text=chunk.text,
+                search_text=chunk.text,
+                token_count=_estimate_token_count(chunk.text),
+                vector_id=chunk_id,
+                metadata=metadata,
+                chunk_strategy="fixed",
+                start_offset=chunk.start,
+                end_offset=chunk.end,
+            )
+        )
+        chunks_payload.append({"id": chunk_id, "text": chunk.text, "search_text": chunk.text, "metadata": metadata})
     return chunk_records, chunks_payload
 
 
@@ -1314,6 +1392,10 @@ def _estimate_token_count(text: str) -> int:
 
 def _chunk_id(document_id: str, chunk_index: int) -> str:
     return f"{document_id}::chunk-{chunk_index}"
+
+
+def _fixed_chunk_id(document_id: str, chunk_index: int) -> str:
+    return f"{document_id}::fixed-{chunk_index}"
 
 
 def _parent_id(document_id: str, parent_index: int) -> str:

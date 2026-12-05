@@ -14,6 +14,9 @@ from app.ingestion.pipeline import IngestionPipeline
 from scripts import refresh_legal_metadata
 from tests.test_search_text import NullVectorStore, _memory_engine, _patch_pipeline_sessions
 
+# Script chỉ làm việc với bộ legal; bộ fixed sinh song song không có Điều/Khoản hay header ngữ cảnh.
+_LEGAL_CHUNKS = select(Chunk).where(Chunk.chunk_strategy == "legal")
+
 _LEGAL_DOC = (
     "# Quy chế\n\n## Thủ tục\n\n1. Nộp đơn.\n\n2. Nhận kết quả.\n\n"
     "## Điều 5. Học phí\n\n1. Học phí thu theo học kỳ.\n\n"
@@ -32,7 +35,7 @@ def _indexed_without_legal_metadata(tmp_path: Path, monkeypatch):
 
     factory = sessionmaker(bind=engine, future=True)
     with factory() as session:
-        for chunk in session.scalars(select(Chunk)):
+        for chunk in session.scalars(_LEGAL_CHUNKS):
             chunk.chunk_metadata = {
                 key: value for key, value in chunk.chunk_metadata.items() if key not in LEGAL_METADATA_KEYS
             }
@@ -44,7 +47,7 @@ def _snapshot(factory) -> dict[str, tuple[str, str, list[float], dict]]:
     with factory() as session:
         return {
             chunk.id: (chunk.text, chunk.search_text, list(chunk.embedding), dict(chunk.chunk_metadata))
-            for chunk in session.scalars(select(Chunk))
+            for chunk in session.scalars(_LEGAL_CHUNKS)
         }
 
 
@@ -88,7 +91,7 @@ def test_apply_merges_only_legal_keys(tmp_path: Path, monkeypatch) -> None:
 def test_document_with_drifted_text_is_skipped(tmp_path: Path, monkeypatch) -> None:
     factory = _indexed_without_legal_metadata(tmp_path, monkeypatch)
     with factory() as session:
-        chunk = session.scalars(select(Chunk)).first()
+        chunk = session.scalars(_LEGAL_CHUNKS).first()
         chunk.text = chunk.text + " (đã sửa tay)"
         session.commit()
     before = _snapshot(factory)

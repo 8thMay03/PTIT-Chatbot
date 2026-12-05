@@ -297,6 +297,20 @@ class ChunkRecord:
     metadata: dict | None = None
     embedding: list[float] | None = None
     embedding_signature: str | None = None
+    chunk_strategy: str = "legal"
+    # Vị trí [start, end) trong documents.extracted_text; None khi chưa định vị được.
+    start_offset: int | None = None
+    end_offset: int | None = None
+    section_path: str | None = None
+
+
+# Độ dài cột chunks.section_path (VARCHAR(500)); Postgres từ chối chuỗi dài hơn.
+SECTION_PATH_MAX_LENGTH = 500
+
+
+def chunk_section_path(section_path: str | None) -> str | None:
+    """Giá trị cột ``section_path``: cắt theo độ dài cột, chuỗi rỗng lưu NULL."""
+    return (section_path or "")[:SECTION_PATH_MAX_LENGTH] or None
 
 
 def replace_knowledge_base(
@@ -482,6 +496,10 @@ def _chunk_model(chunk: ChunkRecord) -> Chunk:
         embedding=chunk.embedding,
         embedding_signature=chunk.embedding_signature if chunk.embedding is not None else None,
         chunk_metadata=chunk.metadata,
+        chunk_strategy=chunk.chunk_strategy,
+        start_offset=chunk.start_offset,
+        end_offset=chunk.end_offset,
+        section_path=chunk_section_path(chunk.section_path),
     )
 
 

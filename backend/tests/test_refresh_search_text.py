@@ -15,6 +15,9 @@ from app.ingestion.pipeline import IngestionPipeline
 from scripts import refresh_search_text
 from tests.test_search_text import NullVectorStore, _memory_engine, _patch_pipeline_sessions
 
+# Script chỉ làm việc với bộ legal; bộ fixed sinh song song không có Điều/Khoản hay header ngữ cảnh.
+_LEGAL_CHUNKS = select(Chunk).where(Chunk.chunk_strategy == "legal")
+
 _TABLE_DOC = (
     "# Liên hệ\n\nLãnh đạo khoa và các bộ môn.\n\n"
     "|ĐƠN VỊ|HỌ VÀ TÊN|CHỨC VỤ|\n|-|-|-|\n"
@@ -34,7 +37,7 @@ def _indexed_with_old_search_text(tmp_path: Path, monkeypatch):
 
     factory = sessionmaker(bind=engine, future=True)
     with factory() as session:
-        for chunk in session.scalars(select(Chunk)):
+        for chunk in session.scalars(_LEGAL_CHUNKS):
             chunk.search_text = compose_search_text(
                 "lien-he", chunk.chunk_metadata["section_path"], chunk.text
             )
@@ -46,7 +49,7 @@ def _snapshot(factory) -> dict[str, tuple[str, str, list[float]]]:
     with factory() as session:
         return {
             chunk.id: (chunk.text, chunk.search_text, list(chunk.embedding))
-            for chunk in session.scalars(select(Chunk))
+            for chunk in session.scalars(_LEGAL_CHUNKS)
         }
 
 
@@ -86,7 +89,7 @@ def test_apply_updates_only_search_text(tmp_path: Path, monkeypatch) -> None:
 def test_document_with_drifted_text_is_skipped(tmp_path: Path, monkeypatch) -> None:
     factory = _indexed_with_old_search_text(tmp_path, monkeypatch)
     with factory() as session:
-        chunk = session.scalars(select(Chunk)).first()
+        chunk = session.scalars(_LEGAL_CHUNKS).first()
         chunk.text = chunk.text + " (đã sửa tay)"
         session.commit()
     before = _snapshot(factory)
