@@ -7,6 +7,7 @@ from threading import RLock
 from rank_bm25 import BM25Okapi
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.db.models import Chunk
 from app.db.session import SessionLocal
 from app.guardrails.normalization import strip_accents
@@ -43,6 +44,8 @@ class BM25Search:
     def __init__(self) -> None:
         self._lock = RLock()
         self._generation = -1
+        # Chiến lược chia đoạn của snapshot; đổi CHUNK_STRATEGY lúc chạy thì dựng lại.
+        self._strategy: str | None = None
         self._chunks: list[dict] = []
         self._scorer: BM25Okapi | None = None
         self._folded_scorer: BM25Okapi | None = None
@@ -116,16 +119,17 @@ class BM25Search:
         return by_id, _score_upper_bound(scorer, query_terms)
 
     def _ensure_index(self) -> None:
-        """Build once and rebuild only after ingestion invalidates the cache."""
+        """Build once; rebuild after ingestion invalidates the cache or the chunk strategy changes."""
+        strategy = settings.chunk_strategy
         with _generation_lock:
             current_generation = _cache_generation
-        if self._generation == current_generation:
+        if self._generation == current_generation and self._strategy == strategy:
             return
 
         with self._lock:
             with _generation_lock:
                 current_generation = _cache_generation
-            if self._generation == current_generation:
+            if self._generation == current_generation and self._strategy == strategy:
                 return
 
             chunks = self._load_chunks()
@@ -136,10 +140,15 @@ class BM25Search:
                 BM25Okapi([_tokenize_folded(text) for text in documents]) if documents else None
             )
             self._generation = current_generation
+            self._strategy = strategy
 
     @staticmethod
-    def _load_chunks() -> list[dict]:
-        """Load detached chunk snapshots so the cache does not retain a DB session."""
+    def _load_chunks(strategy: str | None = None) -> list[dict]:
+        """Load detached snapshots of one chunk strategy so the cache does not retain a DB session.
+
+        ``strategy`` mặc định là ``CHUNK_STRATEGY`` đang chạy.
+        """
+        strategy = strategy or settings.chunk_strategy
         with SessionLocal() as session:
             from app.db.models import Dataset, Document
 
@@ -149,6 +158,7 @@ class BM25Search:
                 .join(Dataset, Document.dataset_id == Dataset.id)
                 .where(Dataset.enabled.is_(True))
                 .where(Document.status.not_in(INACTIVE_DOCUMENT_STATUSES))
+                .where(Chunk.chunk_strategy == strategy)
                 .order_by(Chunk.chunk_index)
             ).all()
 
@@ -173,6 +183,9 @@ class BM25Search:
                 "child_index": metadata.get("child_index", 0),
                 "parent_text": metadata.get("parent_text", chunk.text),
                 "chunk_type": metadata.get("chunk_type", "child"),
+                "chunk_strategy": chunk.chunk_strategy,
+                "start_offset": chunk.start_offset,
+                "end_offset": chunk.end_offset,
             }
             snapshots.append(copy_legal_metadata(metadata, snapshot))
         return snapshots

@@ -1768,6 +1768,8 @@ class _ChatTurn:
     def cacheable(self) -> bool:
         return (
             settings.cache_enabled
+            # Đệm chỉ chứa câu sinh từ bộ legal; chế độ thực nghiệm fixed không đọc/ghi đệm.
+            and settings.chunk_strategy == "legal"
             and not self.history
             and self.user_context is not None
             and self.user_context.complete

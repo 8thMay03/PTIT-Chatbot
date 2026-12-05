@@ -49,6 +49,9 @@ def collapse_parent_results(results: list[dict], top_k: int) -> list[dict]:
             entry["chunk_index"] = result.get("chunk_index")
             entry["child_index"] = result.get("child_index")
             entry["evidence_text"] = str(result.get("text") or "")
+            # Vị trí trong văn bản gốc là của child bằng chứng, không phải của parent_text.
+            entry["start_offset"] = result.get("start_offset")
+            entry["end_offset"] = result.get("end_offset")
             # Điều/Khoản/Điểm đi theo child bằng chứng, cùng lúc với evidence_text.
             for key in LEGAL_METADATA_KEYS:
                 entry.pop(key, None)

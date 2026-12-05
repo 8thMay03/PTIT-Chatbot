@@ -821,9 +821,12 @@ def update_runtime_config(payload: dict) -> dict:
     for key in ("normalization_enabled", "follow_up_rewrite_enabled", "reranker_enabled", "cache_enabled"):
         if experiment.get(key) is not None:
             setattr(settings, key, bool(experiment[key]))
+    previous_strategy = settings.chunk_strategy
     for key in EXPERIMENT_CHOICES:
         if experiment.get(key) is not None:
             setattr(settings, key, experiment[key])
+    if settings.chunk_strategy != previous_strategy:
+        _invalidate_keyword_index()
 
     # Guardrails
     guardrails = payload.get("guardrails") or {}
@@ -869,4 +872,13 @@ def reset_runtime_config() -> dict:
             continue
         if hasattr(settings, field_name) and hasattr(fresh, field_name):
             setattr(settings, field_name, getattr(fresh, field_name))
+    # CHUNK_STRATEGY có thể đã quay về mặc định: chỉ mục BM25 phải dựng lại theo bộ đoạn mới.
+    _invalidate_keyword_index()
     return get_runtime_config_dict()
+
+
+def _invalidate_keyword_index() -> None:
+    # Import muộn: app.retrieval.bm25 import settings từ module này.
+    from app.retrieval.bm25 import invalidate_bm25_cache
+
+    invalidate_bm25_cache()

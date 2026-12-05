@@ -6,6 +6,7 @@ from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.models import Chunk
 from app.db.session import SessionLocal
 from app.ingestion.legal_units import copy_legal_metadata
@@ -73,6 +74,7 @@ class PgVectorStore:
 
         ``embedding_signature``: chữ ký mô hình đã nhúng câu hỏi; chỉ so với vector cùng chữ ký
         (vector của mô hình khác nằm trong không gian khác). ``None`` thì không lọc.
+        Chỉ tìm trong bộ đoạn của ``CHUNK_STRATEGY`` đang chạy (``legal`` hoặc ``fixed``).
         """
         if top_k <= 0 or not query_embedding:
             return []
@@ -83,7 +85,10 @@ class PgVectorStore:
             bind = session.get_bind()
             is_postgres = bind.dialect.name == "postgresql" if bind else False
 
-            filter_signature = embedding_signature is not None and _has_foreign_vectors(session, embedding_signature)
+            strategy = settings.chunk_strategy
+            filter_signature = embedding_signature is not None and _has_foreign_vectors(
+                session, embedding_signature, strategy
+            )
             today = today_vn()
             needs_filter = (
                 dataset_ids is not None
@@ -101,14 +106,24 @@ class PgVectorStore:
                             (1.0 - cosine_distance).label("score"),
                         )
                         .where(Chunk.embedding.is_not(None))
+                        .where(Chunk.chunk_strategy == strategy)
                         .order_by(cosine_distance.asc())
                         .limit(top_k)
                     )
+                    # Hai bộ đoạn chung một chỉ mục HNSW: lọc chiến lược sau khi duyệt đồ thị
+                    # (ef_search mặc định 40) sẽ trả thiếu top_k nếu không bật iterative scan.
+                    _enable_iterative_scan(session)
                     rows = session.execute(query).all()
                     return [_format_chunk_context(chunk, float(score)) for chunk, score in rows]
                 else:
                     # SQLite fallback for in-memory unit tests
-                    chunks = list(session.scalars(select(Chunk).where(Chunk.embedding.is_not(None))))
+                    chunks = list(
+                        session.scalars(
+                            select(Chunk)
+                            .where(Chunk.embedding.is_not(None))
+                            .where(Chunk.chunk_strategy == strategy)
+                        )
+                    )
                     if not chunks:
                         return []
 
@@ -142,6 +157,7 @@ class PgVectorStore:
                 base.join(Document, Chunk.document_id == Document.id)
                 .join(Dataset, Document.dataset_id == Dataset.id)
                 .where(Chunk.embedding.is_not(None))
+                .where(Chunk.chunk_strategy == strategy)
                 .where(Dataset.enabled.is_(True))
                 .where(Document.dataset_id.in_(allowed))
                 # QT3: bỏ bản đã bị thay, đã xóa hoặc quá hạn.
@@ -189,14 +205,16 @@ def _enable_iterative_scan(session: Session) -> bool:
     return True
 
 
-def _has_foreign_vectors(session, signature: str) -> bool:
-    """Còn vector không thuộc mô hình ``signature`` (đổi mô hình nhúng mà chưa nhúng lại hết)?
+def _has_foreign_vectors(session, signature: str, strategy: str) -> bool:
+    """Bộ đoạn ``strategy`` còn vector không thuộc mô hình ``signature`` (đổi mô hình nhúng mà chưa nhúng lại hết)?
 
-    Không có thì giữ đường truy vấn nhanh (không join, query plan HNSW như cũ).
+    Không có thì giữ đường truy vấn nhanh (không join, query plan HNSW như cũ). Vector cũ
+    ở bộ đoạn kia không ảnh hưởng truy vấn nên không xét.
     """
     foreign = session.scalar(
         select(Chunk.id)
         .where(Chunk.embedding.is_not(None))
+        .where(Chunk.chunk_strategy == strategy)
         .where(or_(Chunk.embedding_signature.is_(None), Chunk.embedding_signature != signature))
         .limit(1)
     )
@@ -251,6 +269,9 @@ def _format_chunk_context(chunk: Chunk, score: float) -> dict[str, Any]:
         "text": chunk.text,
         "search_text": chunk.search_text or chunk.text,
         "score": max(0.0, min(1.0, score)),
+        "chunk_strategy": chunk.chunk_strategy,
+        "start_offset": chunk.start_offset,
+        "end_offset": chunk.end_offset,
     }
     if metadata.get("parent_id"):
         context.update(
