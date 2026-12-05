@@ -1,12 +1,12 @@
 import type { DocumentItem } from "@/api/types";
 
-/** Chia lô tài liệu theo cách xóa, khớp với `POST /documents/bulk-delete`. */
+/**
+ * Chia tài liệu được chọn theo cách `POST /documents/bulk-delete` xử lý.
+ * Xóa là xóa hẳn, nên chỉ còn hai nhóm: xóa được và giữ lại để xem lịch sử phiên bản.
+ */
 export function deletePlan(docs: DocumentItem[]) {
-  /** Xóa mềm: giữ đoạn cho lịch sử trích dẫn. */
-  const soft = docs.filter((doc) => doc.status === "active" || doc.status === "needs_review");
-  /** Xóa hẳn: bản đã xóa hoặc chưa trích xuất xong. */
-  const purge = docs.filter((doc) => doc.status === "deleted" || doc.status === "processing");
   /** Đã bị thay thế: giữ lại để xem lịch sử phiên bản. */
   const locked = docs.filter((doc) => doc.status === "superseded");
-  return { soft, purge, locked };
+  const removable = docs.filter((doc) => doc.status !== "superseded");
+  return { removable, locked };
 }

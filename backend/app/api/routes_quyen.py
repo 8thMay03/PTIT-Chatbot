@@ -530,7 +530,7 @@ class DocumentMetadataResponse(BaseModel):
 def _metadata_payload(session: Session, document: Document) -> DocumentMetadataResponse:
     audiences = session.scalars(select(Audience).where(Audience.document_id == document.id)).all()
     superseded_by = session.scalar(
-        select(Document.id).where(Document.supersedes_id == document.id, Document.status != "deleted")
+        select(Document.id).where(Document.supersedes_id == document.id)
     )
     return DocumentMetadataResponse(
         id=document.id,
@@ -605,14 +605,21 @@ def update_document_metadata(
 
 @router.post("/documents/{document_id}/soft-delete", response_model=DocumentMetadataResponse, dependencies=[Depends(require_admin)])
 def soft_delete_document(document_id: str, session: Session = Depends(get_session)) -> DocumentMetadataResponse:
-    """Xóa mềm: giữ đoạn cho lịch sử hội thoại, không còn được truy xuất (QT3), hủy đệm (QT6)."""
+    """Tương thích client cũ: xóa hẳn tài liệu thay vì giữ trạng thái `deleted`."""
+    from app.ingestion import ingestion_pipeline
+    from app.ingestion.pipeline import DocumentStateError
+
     document = _get_document(session, document_id)
-    document.status = "deleted"
-    document.updated_at = datetime.now(timezone.utc)
-    answer_cache.invalidate_documents(session, [document.id])
-    session.commit()
-    invalidate_bm25_cache()
-    return _metadata_payload(session, document)
+    snapshot = _metadata_payload(session, document)
+    # Đóng phiên đọc trước khi pipeline mở phiên xóa mới (tránh khóa SQLite).
+    session.close()
+    try:
+        result = ingestion_pipeline.delete_ingested_document(document_id)
+    except DocumentStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài liệu.")
+    return snapshot
 
 
 class SupersedeRequest(BaseModel):
@@ -628,8 +635,8 @@ def supersede_document(
     new = _get_document(session, payload.new_document_id)
     if old.id == new.id:
         raise HTTPException(status_code=422, detail="Tài liệu không thể thay chính nó.")
-    if old.status in ("superseded", "deleted"):
-        raise HTTPException(status_code=409, detail="Tài liệu cũ đã bị thay hoặc đã xóa.")
+    if old.status == "superseded":
+        raise HTTPException(status_code=409, detail="Tài liệu cũ đã bị thay.")
     if new.status != "active":
         raise HTTPException(status_code=409, detail="Tài liệu mới phải được chia đoạn (đang hoạt động) trước khi thay bản cũ.")
     if new.supersedes_id is not None:

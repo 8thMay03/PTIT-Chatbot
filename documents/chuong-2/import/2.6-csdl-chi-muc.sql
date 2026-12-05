@@ -38,8 +38,8 @@ CREATE INDEX ix_feedback_rating_time ON feedback (rating, created_at);
 CREATE INDEX ix_feedback_user ON feedback (user_id);
 
 -- Khóa ngoại còn lại.
--- Một bản cũ chỉ có một bản thay chưa bị xóa; bản mới lỗi thì xóa mềm và tạo bản thay khác (CN08).
+-- Một bản cũ chỉ có một bản thay; xóa tài liệu là xóa hẳn nên không cần loại trừ trạng thái (CN08).
 CREATE UNIQUE INDEX uq_documents_supersedes ON documents (supersedes_id)
-    WHERE supersedes_id IS NOT NULL AND status <> 'deleted';
+    WHERE supersedes_id IS NOT NULL;
 CREATE INDEX ix_documents_uploaded_by ON documents (uploaded_by);
 CREATE INDEX ix_suggested_questions_group ON suggested_questions (group_id) WHERE is_active;

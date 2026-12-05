@@ -10,6 +10,7 @@ from app.db.repositories import (
     apply_document_move,
     create_dataset,
     delete_dataset_records,
+    delete_document,
     get_dataset_with_stats,
     list_datasets,
     list_datasets_with_stats,
@@ -164,12 +165,14 @@ def test_pending_count_only_counts_needs_review():
     session.commit()
     pending_doc = save_parsed_document(session, _doc("d-pending", ds.id, "data/p.md"))
     superseded_doc = save_parsed_document(session, _doc("d-sup", ds.id, "data/s.md"))
-    deleted_doc = save_parsed_document(session, _doc("d-del", ds.id, "data/d.md"))
     superseded_doc.status = "superseded"
-    deleted_doc.status = "deleted"
     session.commit()
 
     stats = get_dataset_with_stats(session, ds.id)
     assert pending_doc.status == "needs_review"
     assert stats is not None
     assert stats["pending_count"] == 1
+    # Xóa là xóa hẳn: số tài liệu của nhóm giảm theo, không còn dòng "đã xóa" nằm lại.
+    delete_document(session, "d-sup")
+    session.commit()
+    assert get_dataset_with_stats(session, ds.id)["document_count"] == 1

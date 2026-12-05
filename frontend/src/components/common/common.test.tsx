@@ -106,7 +106,6 @@ describe("N3 shared UI primitives", () => {
           <StatusBadge status="needs_review" />
           <StatusBadge status="processing" />
           <StatusBadge status="superseded" />
-          <StatusBadge status="deleted" />
           <StatusBadge status="error" />
           <StatusBadge status="expired" />
         </div>
@@ -118,7 +117,6 @@ describe("N3 shared UI primitives", () => {
     expect(text).toContain("Chờ kiểm tra");
     expect(text).toContain("Chưa trích xuất");
     expect(text).toContain("Đã bị thay thế");
-    expect(text).toContain("Đã xóa");
     expect(text).toContain("Lỗi");
     expect(text).toContain("Hết hạn");
   });

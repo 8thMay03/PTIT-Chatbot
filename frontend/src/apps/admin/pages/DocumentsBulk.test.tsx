@@ -6,7 +6,6 @@ const mockDocuments = {
   list: vi.fn(),
   metadata: vi.fn(),
   updateMetadata: vi.fn(),
-  softDelete: vi.fn(),
   remove: vi.fn(),
   move: vi.fn(),
   upload: vi.fn(),
@@ -90,7 +89,7 @@ describe("DocumentsPage — chọn và thao tác hàng loạt", () => {
     mockGroups.list.mockResolvedValue(GROUPS);
     mockDocuments.list.mockResolvedValue({ documents: [doc("d1"), doc("d2"), doc("d3")] });
     mockDocuments.updateMetadata.mockResolvedValue({});
-    mockDocuments.bulkDelete.mockResolvedValue({ soft_deleted: ["d1"], purged: ["d3"], skipped: [] });
+    mockDocuments.bulkDelete.mockResolvedValue({ deleted: ["d1"], skipped: [] });
     mockDocuments.bulkParse.mockResolvedValue({ jobs: [{ id: "job-1" }], skipped: [] });
     mockDocuments.bulkEmbed.mockResolvedValue({
       job: { id: "job-embed", kind: "embed", status: "queued", file_name: "2 tài liệu đã chọn" },
@@ -210,13 +209,13 @@ describe("DocumentsPage — chọn và thao tác hàng loạt", () => {
     await vi.waitFor(() => expect(container.querySelector('[aria-label="Thao tác hàng loạt"]')).toBeNull());
   });
 
-  it("xóa hàng loạt nêu số xóa mềm, xóa vĩnh viễn, bỏ qua rồi gọi bulk-delete", async () => {
-    mockDocuments.bulkDelete.mockResolvedValue({ soft_deleted: ["d1", "d4"], purged: ["d3"], skipped: [] });
+  it("xóa hàng loạt nêu số tài liệu xóa, số giữ lại rồi gọi bulk-delete", async () => {
+    mockDocuments.bulkDelete.mockResolvedValue({ deleted: ["d1", "d3", "d4"], skipped: [] });
     mockDocuments.list.mockResolvedValue({
       documents: [
         doc("d1"),
         doc("d2", { status: "superseded" }),
-        doc("d3", { status: "deleted", parsed_at: null, chunk_count: 0 }),
+        doc("d3", { status: "processing", parsed_at: null, chunk_count: 0 }),
         doc("d4", { status: "needs_review" }),
       ],
     });
@@ -230,8 +229,6 @@ describe("DocumentsPage — chọn và thao tác hàng loạt", () => {
       return found!;
     });
     expect(dialog.textContent).toContain("Xóa 3 tài liệu đã chọn?");
-    expect(dialog.textContent).toContain("2 tài liệu đang dùng");
-    expect(dialog.textContent).toContain("1 tài liệu đã xóa/chưa trích xuất");
     expect(dialog.textContent).toContain("1 tài liệu đã bị thay thế");
 
     await click(buttonByText(dialog, "Xóa tài liệu")!);

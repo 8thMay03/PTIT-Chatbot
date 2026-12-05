@@ -205,6 +205,61 @@ def test_supersede_invalidates_cache_and_old_version(api_db, admin_client) -> No
     assert again.status_code == 409
 
 
+def test_soft_delete_endpoint_hard_deletes_and_returns_snapshot(api_db, admin_client, monkeypatch) -> None:
+    import app.ingestion.pipeline as pipeline_module
+
+    _seed_documents(api_db)
+    monkeypatch.setattr(pipeline_module, "SessionLocal", api_db)
+    monkeypatch.setattr(pipeline_module, "invalidate_bm25_cache", lambda: None)
+
+    missing = admin_client.post("/api/documents/missing/soft-delete")
+    assert missing.status_code == 404
+
+    response = admin_client.post("/api/documents/d-new/soft-delete")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["id"] == "d-new"
+    assert payload["status"] == "active"
+
+    with api_db() as session:
+        assert session.get(Document, "d-new") is None
+        assert session.scalars(select(Chunk).where(Chunk.document_id == "d-new")).all() == []
+
+
+def test_delete_replacement_restores_previous_version_for_supersede(api_db, admin_client, monkeypatch) -> None:
+    import app.ingestion.pipeline as pipeline_module
+
+    _seed_documents(api_db)
+    monkeypatch.setattr(pipeline_module, "SessionLocal", api_db)
+    monkeypatch.setattr(pipeline_module, "invalidate_bm25_cache", lambda: None)
+
+    with api_db() as session:
+        session.add(
+            Document(id="d-v3", dataset_id="g1", source_path="d-v3.md", content_hash="d-v3", status="active", title="d-v3")
+        )
+        session.commit()
+
+    assert admin_client.post("/api/documents/d-old/supersede", json={"new_document_id": "d-new"}).status_code == 200
+    assert admin_client.delete("/api/documents/d-old").status_code == 409
+    assert admin_client.post("/api/documents/d-old/soft-delete").status_code == 409
+
+    with api_db() as session:
+        epoch_before = session.get(Dataset, "g1").cache_epoch
+
+    removed = admin_client.delete("/api/documents/d-new")
+    assert removed.status_code == 200, removed.text
+    with api_db() as session:
+        old_doc = session.get(Document, "d-old")
+        assert old_doc is not None and old_doc.status == "active"
+        assert session.get(Dataset, "g1").cache_epoch == epoch_before + 1
+
+    # Bản cũ có thể tạo bản thay khác sau khi bản thay cũ bị xóa (spec 2.6).
+    resupersede = admin_client.post("/api/documents/d-old/supersede", json={"new_document_id": "d-v3"})
+    assert resupersede.status_code == 200, resupersede.text
+    assert resupersede.json()["supersedes_id"] == "d-old"
+    assert resupersede.json()["version"] == 2
+
+
 def test_cache_store_skips_when_epoch_changed_and_lookup_rebuilds_sources(api_db) -> None:
     _seed_documents(api_db)
     source = [{"citation_id": 1, "chunk_id": "d-new::chunk-0", "excerpt": "Học phí theo d-new."}]

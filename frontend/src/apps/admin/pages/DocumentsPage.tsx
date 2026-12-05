@@ -80,7 +80,6 @@ export function DocumentsPage() {
       needs_review: scoped.filter((d) => d.status === "needs_review").length,
       superseded: scoped.filter((d) => d.status === "superseded").length,
       processing: scoped.filter((d) => d.status === "processing").length,
-      deleted: scoped.filter((d) => d.status === "deleted").length,
     }),
     [scoped]
   );
@@ -99,7 +98,6 @@ export function DocumentsPage() {
     { key: "needs_review", label: "Chờ kiểm tra", count: counts.needs_review },
     { key: "superseded", label: "Đã bị thay thế", count: counts.superseded },
     ...(counts.processing > 0 ? [{ key: "processing" as const, label: "Chưa trích xuất", count: counts.processing }] : []),
-    ...(counts.deleted > 0 ? [{ key: "deleted" as const, label: "Đã xóa", count: counts.deleted }] : []),
   ];
 
   const open = (doc: DocumentItem) =>
@@ -144,8 +142,10 @@ export function DocumentsPage() {
   const finishBulkDelete = (result: BulkDeleteResult) => {
     setBulkDeleting(null);
     selection.clear();
-    const done = result.soft_deleted.length + result.purged.length;
-    notify.success(`Đã xóa ${done} tài liệu`, result.skipped.length ? `${result.skipped.length} tài liệu được giữ lại.` : undefined);
+    notify.success(
+      `Đã xóa ${result.deleted.length} tài liệu`,
+      result.skipped.length ? `${result.skipped.length} tài liệu được giữ lại.` : undefined
+    );
     void load();
   };
 

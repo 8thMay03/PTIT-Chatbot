@@ -2,7 +2,7 @@
 
 export type AnswerStatus = "answered" | "out_of_scope" | "injection" | "no_context" | "error";
 export type Rating = "helpful" | "not_helpful";
-export type DocumentStatus = "processing" | "needs_review" | "active" | "superseded" | "deleted";
+export type DocumentStatus = "processing" | "needs_review" | "active" | "superseded";
 
 export interface StudentProfile {
   id: string;
@@ -215,10 +215,9 @@ export interface SkippedDocument {
   reason: string;
 }
 
-/** Kết quả `POST /documents/bulk-delete`. */
+/** Kết quả `POST /documents/bulk-delete`: xóa hẳn khỏi kho, tài liệu bị giữ lại nêu lý do. */
 export interface BulkDeleteResult {
-  soft_deleted: string[];
-  purged: string[];
+  deleted: string[];
   skipped: SkippedDocument[];
 }
 

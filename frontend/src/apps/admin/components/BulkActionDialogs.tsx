@@ -18,8 +18,8 @@ import { deletePlan } from "@/apps/admin/lib/bulkDocuments";
 import { firstSelection, isParserSelection } from "@/apps/admin/lib/parsers";
 
 /**
- * Xác nhận xóa hàng loạt. Nêu rõ số tài liệu xóa mềm, số xóa vĩnh viễn và số bị bỏ qua,
- * vì hai chế độ xóa có hậu quả khác nhau và không thể hoàn tác.
+ * Xác nhận xóa hàng loạt. Xóa là xóa hẳn khỏi kho (đoạn, vector, tệp nguồn) nên
+ * hộp thoại nêu rõ số tài liệu bị xóa và số giữ lại để xem lịch sử phiên bản.
  */
 export function BulkDeleteDialog({
   docs,
@@ -38,9 +38,8 @@ export function BulkDeleteDialog({
   }, [docs]);
 
   if (!docs) return null;
-  const { soft, purge, locked } = deletePlan(docs);
-  const target = [...soft, ...purge];
-  if (target.length === 0) return null;
+  const { removable, locked } = deletePlan(docs);
+  if (removable.length === 0) return null;
 
   const run = async () => {
     setBusy(true);
@@ -61,24 +60,17 @@ export function BulkDeleteDialog({
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
               <Trash2 size={18} aria-hidden="true" />
             </span>
-            <DialogTitle>Xóa {target.length} tài liệu đã chọn?</DialogTitle>
+            <DialogTitle>Xóa {removable.length} tài liệu đã chọn?</DialogTitle>
           </div>
           <DialogDescription>
-            {soft.length > 0
-              ? `${soft.length} tài liệu đang dùng chuyển sang trạng thái đã xóa và thôi được dùng để trả lời.`
-              : ""}
-            {soft.length > 0 && purge.length > 0 ? " " : ""}
-            {purge.length > 0
-              ? `${purge.length} tài liệu đã xóa/chưa trích xuất bị xóa vĩnh viễn cùng đoạn và tệp nguồn.`
-              : ""}
+            {removable.length} tài liệu sẽ bị xóa khỏi kho cùng toàn bộ đoạn đã chia và tệp nguồn.
           </DialogDescription>
         </DialogHeader>
         <p className="rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
           {locked.length > 0
             ? `${locked.length} tài liệu đã bị thay thế sẽ được giữ lại để xem lịch sử phiên bản. `
             : ""}
-          {soft.length > 0 ? "Các đoạn của tài liệu xóa mềm vẫn giữ để mở lại hội thoại cũ. " : ""}
-          Xóa vĩnh viễn không hoàn tác được.
+          Hội thoại cũ đã dẫn tới tài liệu này sẽ mất liên kết trích dẫn. Xóa không hoàn tác được.
         </p>
         {error ? <ErrorAlert message={error} /> : null}
         <DialogFooter>

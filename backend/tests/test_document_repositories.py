@@ -146,24 +146,23 @@ def test_delete_document_removes_chunks() -> None:
     assert session.scalars(select(Chunk)).all() == []
 
 
-def test_inactive_document_statuses_are_not_overwritten_on_reparse_or_rechunk() -> None:
+def test_inactive_document_status_is_not_overwritten_on_reparse_or_rechunk() -> None:
     session = _session()
-    for doc_id, inactive_status in (("doc-sup", "superseded"), ("doc-del", "deleted")):
-        record, chunks = _document(doc_id)
-        record = replace(record, source_path=f"data/{doc_id}.md")
-        doc = _index(session, record, chunks)
-        doc.status = inactive_status
-        session.commit()
+    record, chunks = _document("doc-sup")
+    record = replace(record, source_path="data/doc-sup.md")
+    doc = _index(session, record, chunks)
+    doc.status = "superseded"
+    session.commit()
 
-        reparsed = save_parsed_document(
-            session, replace(record, content_hash=f"changed-{doc_id}", parsed_text="# Sửa lại")
-        )
-        session.commit()
-        assert reparsed.status == inactive_status
+    reparsed = save_parsed_document(
+        session, replace(record, content_hash="changed-doc-sup", parsed_text="# Sửa lại")
+    )
+    session.commit()
+    assert reparsed.status == "superseded"
 
-        replace_document_chunks(session, reparsed, chunks)
-        session.commit()
-        assert session.get(Document, doc_id).status == inactive_status
+    replace_document_chunks(session, reparsed, chunks)
+    session.commit()
+    assert session.get(Document, "doc-sup").status == "superseded"
 
 
 def test_add_message_sources_shares_citation_no_for_same_section() -> None:
@@ -222,3 +221,57 @@ def test_add_message_sources_shares_citation_no_for_same_section() -> None:
         )
     )
     assert [row.citation_no for row in rows] == [1, 1, 2]
+
+
+def test_delete_document_clears_supersedes_link_on_replacement() -> None:
+    session = _session()
+    old_rec, old_chunks = _document("doc-old", "Bản 1")
+    new_rec, new_chunks = _document("doc-new", "Bản 2")
+    new_rec = replace(new_rec, source_path="data/handbook-v2.md")
+    old_doc = _index(session, old_rec, old_chunks)
+    new_doc = _index(session, new_rec, new_chunks)
+    old_doc.status = "superseded"
+    new_doc.supersedes_id = old_doc.id
+    session.commit()
+
+    # Xóa trực tiếp bản cũ ở tầng repo: bản mới phải mất supersedes_id thay vì lỗi FK.
+    assert delete_document(session, "doc-old") is not None
+    session.commit()
+    refreshed = session.get(Document, "doc-new")
+    assert refreshed is not None
+    assert refreshed.supersedes_id is None
+
+
+def test_delete_document_restores_replaced_document_when_active_replacement_deleted() -> None:
+    session = _session()
+    v1_rec, v1_chunks = _document("doc-v1", "V1")
+    v2_rec, v2_chunks = _document("doc-v2", "V2")
+    v3_rec, v3_chunks = _document("doc-v3", "V3")
+    v2_rec = replace(v2_rec, source_path="data/v2.md")
+    v3_rec = replace(v3_rec, source_path="data/v3.md")
+    v1 = _index(session, v1_rec, v1_chunks)
+    v2 = _index(session, v2_rec, v2_chunks)
+    v3 = _index(session, v3_rec, v3_chunks)
+    v1.status = "superseded"
+    v2.status = "superseded"
+    v2.supersedes_id = v1.id
+    v3.supersedes_id = v2.id
+    session.commit()
+
+    # Xóa bản thay hiện hành v3 -> v2 trở lại active, v1 vẫn superseded.
+    delete_document(session, "doc-v3")
+    session.commit()
+    assert session.get(Document, "doc-v2").status == "active"
+    assert session.get(Document, "doc-v1").status == "superseded"
+
+    # Nếu xóa một bản đã bị thay thế (v2 khi v3 vẫn tồn tại), không được bật lại v1.
+    v4_rec, v4_chunks = _document("doc-v4", "V4")
+    v4_rec = replace(v4_rec, source_path="data/v4.md")
+    v4 = _index(session, v4_rec, v4_chunks)
+    v2.status = "superseded"
+    v4.supersedes_id = v2.id
+    session.commit()
+    delete_document(session, "doc-v2")
+    session.commit()
+    assert session.get(Document, "doc-v1").status == "superseded"
+    assert session.get(Document, "doc-v4").supersedes_id is None

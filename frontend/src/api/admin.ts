@@ -91,8 +91,7 @@ export const documents = {
   fileUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file?inline=true`,
   /** URL tải xuống (Content-Disposition: attachment). */
   downloadUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file`,
-  softDelete: (docId: string) => api<DocumentMetadata>(`documents/${id(docId)}/soft-delete`, { method: "POST" }),
-  // Tài liệu nạp lỗi trích xuất (UC07 3b) chưa được kích hoạt: xóa hẳn để tải lại.
+  /** Xóa hẳn tài liệu khỏi kho (đoạn, vector, tệp nguồn). */
   remove: (docId: string) => api<unknown>(`documents/${id(docId)}`, { method: "DELETE" }),
   supersede: (oldId: string, newId: string) =>
     api<DocumentMetadata>(`documents/${id(oldId)}/supersede`, { method: "POST", body: { new_document_id: newId } }),
