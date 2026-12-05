@@ -1,4 +1,4 @@
-"""Đánh giá retrieval offline: hit@k, MRR trên bộ câu hỏi có bằng chứng (schema v1 hoặc v2).
+"""Đánh giá retrieval offline: hit@k, MRR trên bộ câu hỏi có bằng chứng (schema v2).
 
 Chỉ chạy phần truy xuất, không sinh câu trả lời và không gọi LLM judge. Các chế độ:
 
@@ -19,8 +19,7 @@ Chỉ số:
   phát hiện section quá lớn chiếm chỗ đáp án đúng.
 
 Dataset nạp qua ``scripts.eval_dataset`` (đặc tả: documents/rag-eval/dataset-schema-v2.md).
-File v1: mỗi `expected_terms` là một nhóm, nên câu trúng khi một term xuất hiện trong
-text của context sau khi chuẩn hóa NFKC + bỏ thẻ HTML + casefold — như trước. Câu không
+Term so khớp trên text của context sau khi chuẩn hóa NFKC + bỏ thẻ HTML + casefold. Câu không
 có bằng chứng (không có đáp án, câu global chỉ chấm bằng claim) bị bỏ qua và ghi vào
 ``dataset.skipped_no_evidence``. Nhãn không phụ thuộc chunk ID nên dùng được khi thay
 đổi chunking. Embedding câu hỏi được cache theo khóa
@@ -35,7 +34,7 @@ Ví dụ::
 
 ``--perturb strip_all|strip_partial|typo`` đo trên biến thể câu hỏi sinh lúc chạy
 (``scripts.typo_variants``, seed cố định) mà không ghi fixture mới. ``--split dev|test``
-chỉ chạy các câu v2 thuộc split đó.
+chỉ chạy các câu thuộc split đó.
 """
 
 from __future__ import annotations
@@ -58,7 +57,6 @@ from scripts.eval_dataset import (
     all_groups_rank,
     first_hit,
     group_ranks,
-    groups_from_terms,
     load_cases,
     normalize_text,  # noqa: F401 — giữ API cũ, các test vẫn import normalize_text từ module này
 )
@@ -66,7 +64,7 @@ from scripts.eval_dataset import coverage_by_k as group_coverage_by_k
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
-DEFAULT_DATASET = BACKEND_DIR / "tests" / "fixtures" / "ptit_ragas_100.json"
+DEFAULT_DATASET = BACKEND_DIR / "tests" / "fixtures" / "eval_schema_v2_example.json"
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "documents" / "rag-eval"
 DEFAULT_CACHE_FILE = BACKEND_DIR / "storage" / "eval" / "embedding_cache.json"
 MODES = ("bm25", "vector", "hybrid", "full")
@@ -121,19 +119,6 @@ CONFIG_FIELDS = (
 # ---------------------------------------------------------------------------
 
 
-def first_hit_rank(
-    contexts: list[dict],
-    expected_terms: list[str],
-    text_field: str = "text",
-) -> tuple[int | None, str | None]:
-    """Tìm rank context đầu tiên chứa một term kỳ vọng (mỗi term là một nhóm bằng chứng).
-
-    Trả về ``(rank_bắt_đầu_từ_1, term_gốc)``; ``(None, None)`` nếu không trúng.
-    """
-
-    return first_hit(group_ranks(contexts, groups_from_terms(expected_terms), text_field))
-
-
 def compute_metrics(ranks: list[int | None], ks: tuple[int, ...] = METRIC_KS) -> dict:
     """Tính hit@k và MRR từ danh sách rank trúng đầu tiên (None = trượt)."""
 
@@ -159,22 +144,6 @@ def compute_all_groups_metrics(ranks: list[int | None], ks: tuple[int, ...] = ME
         f"all_groups@{k}": round(sum(1 for rank in ranks if rank is not None and rank <= k) / total, 6)
         for k in ks
     }
-
-
-def coverage_by_k(
-    contexts: list[dict],
-    expected_terms: list[str],
-    ks: tuple[int, ...] = METRIC_KS,
-    text_field: str = "text",
-) -> dict[str, float]:
-    """Tỉ lệ `expected_terms` được phủ bởi top-k context, cho từng k.
-
-    coverage@k = số term xuất hiện trong ít nhất một context của top-k /
-    tổng số term. Đây là recall theo term: câu hỏi cần nhiều thông tin thì
-    đòi hỏi phủ đủ mọi term, không chỉ trúng một.
-    """
-
-    return group_coverage_by_k(group_ranks(contexts, groups_from_terms(expected_terms), text_field), ks)
 
 
 def compute_coverage_metrics(
@@ -393,16 +362,13 @@ def git_info() -> dict:
 
 
 def load_dataset(path: Path, split: str | None = None) -> list[dict]:
-    """Nạp dataset v1/v2 (``scripts.eval_dataset``), chỉ giữ câu có bằng chứng."""
+    """Nạp dataset v2 (``scripts.eval_dataset``), chỉ giữ câu có bằng chứng."""
 
     return select_cases(load_cases(path), split)[0]
 
 
 def select_cases(dataset: Dataset, split: str | None = None) -> tuple[list[dict], list[str]]:
-    """Câu dùng để đo retrieval và id các câu bị bỏ vì không có bằng chứng.
-
-    v1: mỗi `expected_terms` là một nhóm bằng chứng (trúng khi một term xuất hiện).
-    """
+    """Câu dùng để đo retrieval và id các câu bị bỏ vì không có bằng chứng."""
 
     cases: list[dict] = []
     skipped: list[str] = []

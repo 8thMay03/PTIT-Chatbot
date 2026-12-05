@@ -406,11 +406,9 @@ def test_rewriter_falls_back_to_original_when_correction_rejected(correction_on)
 
 
 def _fixture_questions() -> list[str]:
-    questions = []
-    for name in ("ptit_rag_300", "ptit_faq", "ptit_no_answer_56"):
-        payload = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
-        questions.extend(str(item["question"]) for item in payload)
-    return questions
+    faq = json.loads((FIXTURES / "ptit_faq.json").read_text(encoding="utf-8"))
+    example = json.loads((FIXTURES / "eval_schema_v2_example.json").read_text(encoding="utf-8"))
+    return [str(item["question"]) for item in faq] + [str(case["query"]) for case in example["cases"]]
 
 
 def test_fixture_rewrites_identical_when_flag_off(correction_off) -> None:
@@ -418,7 +416,7 @@ def test_fixture_rewrites_identical_when_flag_off(correction_off) -> None:
     rewriter = VietnameseQueryRewriter(query_corrector=QueryCorrector(llm))
     questions = _fixture_questions()
 
-    assert len(questions) == 376
+    assert len(questions) == 26
     for question in questions:
         assert rewriter.rewrite(question) == rule_based_rewrite(question)
     assert llm.calls == []

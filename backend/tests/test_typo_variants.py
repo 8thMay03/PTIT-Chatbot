@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import random
 import unicodedata
-from collections import Counter
-from pathlib import Path
 
 import pytest
 
@@ -24,8 +21,6 @@ from scripts.typo_variants import (
     to_telex,
     wrong_tone,
 )
-
-FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def _has_loose_marks(text: str) -> bool:
@@ -131,29 +126,3 @@ def test_perturb_question_strip_partial_mode() -> None:
     assert perturb_question(question, "strip_partial", 42, "case-1") == (variant, applied)
     # Dưới hai chữ có dấu: không bỏ dấu một phần được, giữ nguyên câu.
     assert perturb_question("GPA la bao nhiêu", "strip_partial", 42, "case-2") == ("GPA la bao nhiêu", [])
-
-
-def test_strip_partial_set_on_golden_fixture_keeps_mixed_accents() -> None:
-    cases = json.loads((FIXTURES / "ptit_rag_300.json").read_text(encoding="utf-8"))
-    applied_count = 0
-    for case in cases:
-        variant, applied = perturb_question(case["question"], "strip_partial", 20261121, case["id"])
-        assert strip_accents(variant) == strip_accents(case["question"])
-        if applied:
-            applied_count += 1
-            assert variant != case["question"] and variant != strip_accents(case["question"])
-
-    assert applied_count >= 290
-
-
-def test_typo_set_on_golden_fixture_covers_every_type() -> None:
-    cases = json.loads((FIXTURES / "ptit_rag_300.json").read_text(encoding="utf-8"))
-    counts: Counter[str] = Counter()
-    for case in cases:
-        variant, applied = perturb_question(case["question"], "typo", 20261121, case["id"])
-        assert variant != case["question"]
-        assert not _has_loose_marks(variant)
-        counts.update(applied)
-
-    assert set(counts) == set(TYPO_TYPES)
-    assert min(counts.values()) >= 50

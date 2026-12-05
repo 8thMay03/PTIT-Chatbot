@@ -351,9 +351,9 @@ tương đương) sẽ cho số đo đáng tin hơn cận dưới này.
 
 ## Hạn chế đã biết
 
-- Các fixture v1 chưa có `question_type` / `source` / `split` nên các nhóm
-  `by_question_type`, `by_source` hiện toàn `unknown`; 100/100 câu đều có dấu nên
-  nhóm `by_diacritics` mới chỉ có `co_dau`. Schema v2 có các trường này; cần người gắn nhãn
-  khi chuyển (`python -m scripts.eval_dataset convert` không tự đoán).
+- Các số đo ở trên chạy trên fixture v1 (`ptit_rag_300`, `ptit_ragas_100`, `ptit_no_answer_56`),
+  đã bị xóa khỏi repo (task `2026-12-05-eval-v2-only`); script hiện chỉ đọc schema v2 nên không
+  chạy lại được các số này. Fixture v1 không có `question_type` / `source` / `split` nên các nhóm
+  `by_question_type`, `by_source` khi đó toàn `unknown`.
 - Các số Ragas 0.90/0.95/0.93/0.85 trong README chính đo bằng pipeline kèm sinh
   câu trả lời (LLM judge), không so sánh trực tiếp với các số retrieval thuần ở đây.

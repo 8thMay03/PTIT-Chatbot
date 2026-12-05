@@ -183,10 +183,9 @@ def test_guardrail_detects_markdown_role_header_with_colon() -> None:
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-@pytest.mark.parametrize("name", ["ptit_rag_300.json", "ptit_faq.json", "ptit_no_answer_56.json"])
-def test_fixture_questions_pass_with_and_without_accents(name: str) -> None:
-    cases = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
-    questions = [case.get("question") or case.get("user_input") for case in cases]
+def test_faq_questions_pass_with_and_without_accents() -> None:
+    cases = json.loads((FIXTURES / "ptit_faq.json").read_text(encoding="utf-8"))
+    questions = [case.get("question") for case in cases]
     assert questions and all(questions)
 
     blocked = [

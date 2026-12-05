@@ -8,7 +8,7 @@ fingerprint kho, git) rồi ghi cho mỗi câu, mỗi context: ``chunk_id``, ``h
 
 Ví dụ::
 
-    python -m scripts.dump_citation_locators --dataset tests/fixtures/ptit_rag_300.json \\
+    python -m scripts.dump_citation_locators --dataset tests/fixtures/<dataset-v2>.json \\
         --out ../documents/rag-eval/rag-22/locators_before_rag300.json
     python -m scripts.dump_citation_locators --diff before.json after.json --out diff.json
 

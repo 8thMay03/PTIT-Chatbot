@@ -12,7 +12,7 @@ from app.generation.rag_chain import RagChain, rag_chain
 from scripts.eval_dataset import EvalCase, all_groups_rank, group_ranks, load_cases, slot_coverage
 
 
-DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "ptit_faq.json"
+DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "eval_schema_v2_example.json"
 
 
 @dataclass(frozen=True)
@@ -31,15 +31,14 @@ class CaseResult:
 
 
 def load_faq_cases(path: Path) -> list[EvalCase]:
-    """Load answerable cases whose evidence has keyword terms (schema v1 or v2).
+    """Load answerable schema v2 cases whose evidence has keyword terms.
 
-    v1 `expected_terms` form a single evidence group, so a retrieval hit still means one
-    context contains every term. v2 cases hit once the top-k covers every evidence group.
-    Cases without terms (anchor-only or claim-only) would score a free keyword recall of 1.0,
-    so they are left to `eval_retrieval` / `evaluate_ragas`.
+    A case hits once the top-k covers every evidence group. Cases without terms (anchor-only
+    or claim-only) would score a free keyword recall of 1.0, so they are left to
+    `eval_retrieval` / `evaluate_ragas`.
     """
 
-    dataset = load_cases(path, v1_evidence="single_group")
+    dataset = load_cases(path)
     cases = [case for case in dataset.cases if case.answerable and case.evidence and case.answer_slots]
     skipped = len(dataset.cases) - len(cases)
     if skipped:

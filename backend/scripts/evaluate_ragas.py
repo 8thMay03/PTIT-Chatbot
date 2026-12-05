@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import json
 import math
-import re
 import sys
 import time
 from collections.abc import Callable
@@ -15,43 +14,11 @@ from typing import Any
 
 from app.core.config import settings
 from app.generation.rag_chain import RagChain, rag_chain
-from scripts.eval_dataset import UNKNOWN, parse_payload
+from scripts.eval_dataset import SPLITS, DatasetError, EvalCase, load_cases
 
 
-DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "data.json"
+DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "eval_schema_v2_example.json"
 DEFAULT_REPORT = Path(__file__).parents[1] / "report.json"
-RAGAS_SCHEMA_VERSION = "ragas-1.0"
-SAMPLE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$")
-ALLOWED_ROOT_KEYS = frozenset({"schema_version", "name", "description", "corpus", "samples"})
-ALLOWED_CORPUS_KEYS = frozenset({"documents", "version"})
-ALLOWED_SAMPLE_KEYS = frozenset(
-    {
-        "id",
-        "user_input",
-        "reference",
-        "reference_contexts",
-        "question_type",
-        "difficulty",
-        "split",
-        "metadata",
-    }
-)
-ALLOWED_QUESTION_TYPES = frozenset(
-    {
-        "factual",
-        "definition",
-        "procedure",
-        "comparison",
-        "conditional",
-        "multi_hop",
-        "reasoning",
-        "paraphrased",
-        "tabular",
-    }
-)
-ALLOWED_DIFFICULTIES = frozenset({"easy", "medium", "hard"})
-ALLOWED_SPLITS = frozenset({"dev", "test"})
-ALLOWED_CREATED_BY = frozenset({"human", "synthetic", "hybrid"})
 METRIC_NAMES = (
     "context_precision",
     "context_recall",
@@ -131,25 +98,18 @@ def _format_duration(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes:02d}:{seconds:02d}"
 
 
-def _extract_reference_contexts(case: dict) -> tuple[list[str], str]:
-    """Return both list and legacy string forms of reference contexts."""
-
+def _reference_contexts(case: dict) -> list[str]:
     raw_list = case.get("reference_contexts")
-    if isinstance(raw_list, list):
-        contexts = [str(item).strip() for item in raw_list if str(item).strip()]
-        return contexts, "\n\n".join(contexts)
-
-    raw_single = str(case.get("reference_context", "")).strip()
-    if raw_single:
-        return [raw_single], raw_single
-    return [], ""
+    if not isinstance(raw_list, list):
+        return []
+    return [str(item).strip() for item in raw_list if str(item).strip()]
 
 
 def normalize_case(case: dict, case_number: int | None = None) -> dict:
-    """Normalize both the legacy fixture format and the ragas-1.0 dataset format."""
+    """Check one sample produced by :func:`load_dataset` and fill the report-only fields."""
 
-    user_input = str(case.get("user_input") or case.get("question") or "").strip()
-    reference = str(case.get("reference") or case.get("reference_answer") or "").strip()
+    user_input = str(case.get("user_input") or "").strip()
+    reference = str(case.get("reference") or "").strip()
     case_id = str(case.get("id") or f"case_{case_number or 1:04d}")
 
     if not user_input:
@@ -157,12 +117,12 @@ def normalize_case(case: dict, case_number: int | None = None) -> dict:
     if not reference:
         raise ValueError(f"Case {case_id!r} has no reference")
 
-    reference_contexts, reference_context = _extract_reference_contexts(case)
+    reference_contexts = _reference_contexts(case)
     return {
         "id": case_id,
         "user_input": user_input,
         "reference": reference,
-        "reference_context": reference_context,
+        "reference_context": "\n\n".join(reference_contexts),
         "reference_contexts": reference_contexts,
         "question_type": str(case.get("question_type", "")).strip(),
         "difficulty": str(case.get("difficulty", "")).strip(),
@@ -455,12 +415,12 @@ async def evaluate_ragas(
                     parallel_metrics=parallel_metrics,
                 )
             except Exception as exc:
-                reference_contexts, reference_context = _extract_reference_contexts(case)
+                reference_contexts = _reference_contexts(case)
                 normalized = {
                     "id": case_id,
-                    "user_input": str(case.get("user_input") or case.get("question") or ""),
-                    "reference": str(case.get("reference") or case.get("reference_answer") or ""),
-                    "reference_context": reference_context,
+                    "user_input": str(case.get("user_input") or ""),
+                    "reference": str(case.get("reference") or ""),
+                    "reference_context": "\n\n".join(reference_contexts),
                     "reference_contexts": reference_contexts,
                     "question_type": str(case.get("question_type", "")),
                     "difficulty": str(case.get("difficulty", "")),
@@ -543,7 +503,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     parser.add_argument(
         "--split",
-        choices=sorted(ALLOWED_SPLITS),
+        choices=SPLITS,
         default=None,
         help="Optional dataset split filter (dev or test).",
     )
@@ -625,162 +585,35 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def validate_ragas_dataset(payload: Any) -> list[str]:
-    """Validate a ragas-1.0 dataset object and return all schema/integrity errors."""
+def sample_from_case(case: EvalCase) -> dict:
+    """Map a schema v2 case to the Ragas SingleTurnSample fields used by this script."""
 
-    if not isinstance(payload, dict):
-        return ["root: must be a JSON object"]
-
-    errors: list[str] = []
-    unknown_root = sorted(set(payload.keys()) - ALLOWED_ROOT_KEYS)
-    if unknown_root:
-        errors.append(f"root: unknown keys {unknown_root}")
-
-    if payload.get("schema_version") != RAGAS_SCHEMA_VERSION:
-        errors.append(f"schema_version: must be {RAGAS_SCHEMA_VERSION!r}")
-
-    name = payload.get("name")
-    if not isinstance(name, str) or not name.strip():
-        errors.append("name: must be a non-empty string")
-
-    if "description" in payload and not isinstance(payload["description"], str):
-        errors.append("description: must be a string")
-
-    if "corpus" in payload:
-        corpus = payload["corpus"]
-        if not isinstance(corpus, dict):
-            errors.append("corpus: must be an object")
-        else:
-            unknown_corpus = sorted(set(corpus.keys()) - ALLOWED_CORPUS_KEYS)
-            if unknown_corpus:
-                errors.append(f"corpus: unknown keys {unknown_corpus}")
-            if "documents" in corpus:
-                docs = corpus["documents"]
-                if (
-                    not isinstance(docs, list)
-                    or not docs
-                    or not all(isinstance(item, str) and item.strip() for item in docs)
-                ):
-                    errors.append("corpus.documents: must be a non-empty array of non-empty strings")
-            if "version" in corpus and not isinstance(corpus["version"], str):
-                errors.append("corpus.version: must be a string")
-
-    samples = payload.get("samples")
-    if not isinstance(samples, list) or not samples:
-        errors.append("samples: must be a non-empty array")
-        return errors
-
-    seen_ids: set[str] = set()
-    for index, sample in enumerate(samples):
-        loc = f"samples[{index}]"
-        if not isinstance(sample, dict):
-            errors.append(f"{loc}: must be an object")
-            continue
-
-        sample_id = sample.get("id")
-        label = f"{loc} ({sample_id})" if isinstance(sample_id, str) and sample_id else loc
-
-        unknown_keys = sorted(set(sample.keys()) - ALLOWED_SAMPLE_KEYS)
-        if unknown_keys:
-            errors.append(f"{label}: unknown keys {unknown_keys}")
-
-        if not isinstance(sample_id, str) or not SAMPLE_ID_PATTERN.match(sample_id):
-            errors.append(f"{loc}.id: must match {SAMPLE_ID_PATTERN.pattern!r}")
-        elif sample_id in seen_ids:
-            errors.append(f"{label}.id: duplicate id {sample_id!r}")
-        else:
-            seen_ids.add(sample_id)
-
-        user_input = sample.get("user_input")
-        if not isinstance(user_input, str) or len(user_input.strip()) < 3:
-            errors.append(f"{label}.user_input: must be a string with at least 3 characters")
-
-        reference = sample.get("reference")
-        if not isinstance(reference, str) or not reference.strip():
-            errors.append(f"{label}.reference: must be a non-empty string")
-
-        if "reference_contexts" in sample:
-            contexts = sample["reference_contexts"]
-            if (
-                not isinstance(contexts, list)
-                or not contexts
-                or not all(isinstance(item, str) and item.strip() for item in contexts)
-            ):
-                errors.append(
-                    f"{label}.reference_contexts: must be a non-empty array of non-empty strings"
-                )
-
-        if "question_type" in sample and sample["question_type"] not in ALLOWED_QUESTION_TYPES:
-            errors.append(
-                f"{label}.question_type: must be one of {sorted(ALLOWED_QUESTION_TYPES)}"
-            )
-
-        if "difficulty" in sample and sample["difficulty"] not in ALLOWED_DIFFICULTIES:
-            errors.append(f"{label}.difficulty: must be one of {sorted(ALLOWED_DIFFICULTIES)}")
-
-        if "split" in sample and sample["split"] not in ALLOWED_SPLITS:
-            errors.append(f"{label}.split: must be one of {sorted(ALLOWED_SPLITS)}")
-
-        if "metadata" in sample:
-            metadata = sample["metadata"]
-            if not isinstance(metadata, dict):
-                errors.append(f"{label}.metadata: must be an object")
-            else:
-                for key in ("source_doc", "section", "reviewed_by", "notes"):
-                    if key in metadata and not isinstance(metadata[key], str):
-                        errors.append(f"{label}.metadata.{key}: must be a string")
-                if "created_by" in metadata and metadata["created_by"] not in ALLOWED_CREATED_BY:
-                    errors.append(
-                        f"{label}.metadata.created_by: must be one of {sorted(ALLOWED_CREATED_BY)}"
-                    )
-
-    return errors
+    return {
+        "id": case.id,
+        "user_input": case.query,
+        "reference": case.ground_truth,
+        "reference_contexts": [str(item["content"]) for item in case.reference_contexts],
+        "question_type": case.query_type,
+        "difficulty": case.difficulty,
+        "split": case.split,
+    }
 
 
 def load_dataset(path: Path, *, split: str | None = None) -> list[dict]:
-    """Load a ragas-1.0 dataset or a legacy JSON array/wrapped object/Markdown block."""
+    """Load a schema v2 dataset (``scripts.eval_dataset``) as Ragas samples.
 
-    raw = path.read_text(encoding="utf-8").strip()
+    Ragas metrics need a reference answer, so cases with ``answerable: false`` are skipped.
+    """
+
     try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError:
-        start = raw.find("```json")
-        if start == -1:
-            start = raw.find("```")
-        if start == -1:
-            raise ValueError(f"{path} is not valid JSON")
-        start = raw.find("\n", start) + 1
-        end = raw.find("```", start)
-        if start == 0 or end == -1:
-            raise ValueError(f"{path} contains an incomplete JSON code block")
-        payload = json.loads(raw[start:end].strip())
-
-    if isinstance(payload, dict) and "schema_version" in payload:
-        errors = validate_ragas_dataset(payload)
-        if errors:
-            details = "\n  - ".join(errors)
-            raise ValueError(f"{path} failed ragas-1.0 schema validation:\n  - {details}")
-        samples = [
-            {"split": "test", **sample}
-            for sample in payload["samples"]
-        ]
-    else:
-        if isinstance(payload, dict):
-            for key in ("data", "samples", "cases", "questions"):
-                if isinstance(payload.get(key), list):
-                    payload = payload[key]
-                    break
-
-        if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
-            raise ValueError(
-                f"{path} must contain a JSON array of objects "
-                "(or an object with data/samples/cases/questions)."
-            )
-        samples = payload
-
-    if split is not None:
-        samples = [item for item in samples if item.get("split") == split]
-    return samples
+        dataset = load_cases(path)
+    except DatasetError as exc:
+        raise ValueError(str(exc)) from exc
+    return [
+        sample_from_case(case)
+        for case in dataset.cases
+        if case.answerable and (split is None or case.split == split)
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -599,17 +599,17 @@ python scripts/evaluate_ragas.py
 
 Mặc định:
 
-- Dataset: `backend/tests/fixtures/data.json`
+- Dataset: `backend/tests/fixtures/eval_schema_v2_example.json` (schema v2, xem `documents/rag-eval/dataset-schema-v2.md`; câu `answerable: false` được bỏ qua)
 - Số context lấy về: `top_k=4`
 - Judge model: giá trị `RAGAS_JUDGE_MODEL` trong `.env`
 - Embedding model: giá trị `RAGAS_EMBEDDING_MODEL` trong `.env`
 - Báo cáo chi tiết: `backend/report.json`
 
-Đánh giá trên dataset khác:
+Đánh giá trên dataset khác (phải là file schema v2):
 
 ```powershell
 python scripts/evaluate_ragas.py `
-  --dataset tests/fixtures/ptit_ragas_100.json `
+  --dataset tests/fixtures/<dataset-v2>.json `
   --top-k 4 `
   --output report-100.json
 ```
