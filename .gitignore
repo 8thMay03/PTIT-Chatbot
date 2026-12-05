@@ -14,7 +14,10 @@ frontend/dist/
 !.agents/
 !.agents/**
 .agents/skills
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/eval-testcase-v2/
 .agents/tasks/*
 !.agents/tasks/_template/
 /agent-workspace/

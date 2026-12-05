@@ -85,7 +85,9 @@ V1_CONSUMED_KEYS = frozenset(
     }
 )
 
-HTML_TAG_RE = re.compile(r"<[^>]+>")
+# Chỉ thẻ thật (<br/>, </td>, <u>…): dấu "<" trong văn bản như "A1 (<225)" không được nuốt
+# phần chữ phía sau cho tới dấu ">" kế tiếp.
+HTML_TAG_RE = re.compile(r"</?[A-Za-z][^<>]*>")
 WHITESPACE_RE = re.compile(r"\s+")
 ANCHOR_ARTICLE_RE = re.compile(r"^(?:điều\s+)?(\d+[a-z]?)\s*(?:[.:]\s*(.*))?$", re.IGNORECASE)
 CONTEXT_ARTICLE_RE = re.compile(r"điều\s+(\d+[a-z]?)\b")

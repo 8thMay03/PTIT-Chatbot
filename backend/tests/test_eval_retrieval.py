@@ -38,6 +38,15 @@ def test_normalize_text_strips_html_and_folds_case() -> None:
     assert normalize_text("") == ""
 
 
+def test_normalize_text_keeps_text_after_literal_less_than() -> None:
+    from scripts.eval_retrieval import normalize_text
+
+    # Ô bảng TOEIC trong Sổ tay D26: "<225" không phải thẻ HTML, không được nuốt phần sau.
+    cell = "|A1 (<225)\\*|A2 (225)\\*|\n|Course 3 Plus<br/>(2 tín chỉ)|"
+    assert "course 3 plus (2 tín chỉ)" in normalize_text(cell)
+    assert normalize_text("điểm < 4,0 là F") == "điểm < 4,0 là f"
+
+
 def test_normalize_text_applies_nfkc_compatibility() -> None:
     from scripts.eval_retrieval import normalize_text
 
