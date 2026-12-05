@@ -190,6 +190,21 @@ def format_report(report: BackfillReport, *, apply: bool) -> str:
     return "\n".join(lines)
 
 
+def _load_runtime_like_backend() -> None:
+    """Áp cấu hình admin đã lưu và mô hình nhúng đã chọn như lifespan của backend.
+
+    Nhờ vậy ``CHUNK_SIZE``/``CHUNK_OVERLAP`` của bộ fixed và chữ ký vector khớp với server;
+    lệch chữ ký thì vector mới bị coi là của mô hình khác và bị loại khỏi tìm kiếm.
+    """
+    from app.core.config_store import load_persisted_config
+    from app.core.model_profiles import load_selected_embedding_at_startup
+    from app.embeddings import embedding_runtime
+
+    load_persisted_config()
+    load_selected_embedding_at_startup()
+    embedding_runtime.warm_up()
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Ghi offset/section_path cho bộ legal và tạo bộ fixed (không nhúng lại bộ legal)."
@@ -210,6 +225,8 @@ def main(
         from app.db.session import SessionLocal
 
         session_factory = SessionLocal
+    if embedding_model is None:
+        _load_runtime_like_backend()
     from app.vectordb.pgvector_store import PgVectorStore
 
     pipeline = IngestionPipeline(embedding_model=embedding_model, vector_store=PgVectorStore(session_factory))
