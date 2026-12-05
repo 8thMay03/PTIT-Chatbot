@@ -6,7 +6,6 @@ const mockDocuments = {
   list: vi.fn(),
   metadata: vi.fn(),
   updateMetadata: vi.fn(),
-  softDelete: vi.fn(),
   remove: vi.fn(),
   move: vi.fn(),
   upload: vi.fn(),

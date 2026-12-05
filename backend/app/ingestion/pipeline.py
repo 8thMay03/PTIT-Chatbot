@@ -660,9 +660,25 @@ class IngestionPipeline:
 
     # ---- Removal ----
 
+    @staticmethod
+    def _deletion_block_reason(document_id: str, status: str) -> str | None:
+        from app.ingestion.jobs import parse_jobs as _parse_jobs
+
+        if status == "superseded":
+            return "Tài liệu đã bị thay thế; chỉ xem được."
+        if _parse_jobs.active_for_document(document_id) is not None:
+            return "Tài liệu đang trích xuất."
+        return None
+
     def delete_ingested_document(self, document_id: str) -> dict | None:
         init_db()
         with SessionLocal() as session:
+            existing = session.get(Document, document_id)
+            if existing is None:
+                return None
+            reason = self._deletion_block_reason(document_id, existing.status)
+            if reason is not None:
+                raise DocumentStateError(reason)
             vector_ids = get_document_vector_ids(session, document_id)
             document = delete_document(session, document_id)
             if document is None:
@@ -684,8 +700,6 @@ class IngestionPipeline:
         cũng bị bỏ qua để job không ghi vào bản ghi vừa xóa. Lô không dừng khi một
         tài liệu lỗi: trả về danh sách đã xóa và danh sách bỏ qua kèm lý do.
         """
-        from app.ingestion.jobs import parse_jobs as _parse_jobs
-
         init_db()
         deleted: list[str] = []
         skipped: list[dict] = []
@@ -693,19 +707,18 @@ class IngestionPipeline:
         purge_vector_ids: list[str] = []
         with SessionLocal() as session:
             documents = {item.id: item for item in get_documents_by_ids(session, list(dict.fromkeys(document_ids)))}
+            # Chặn theo trạng thái lúc chọn: xóa bản thay sẽ đưa bản cũ về active, bản cũ
+            # cùng lô vẫn phải được giữ dù đứng trước hay sau bản thay.
+            blocked = {doc_id: self._deletion_block_reason(doc_id, item.status) for doc_id, item in documents.items()}
             for doc_id in dict.fromkeys(document_ids):
                 document = documents.get(doc_id)
                 if document is None:
                     skipped.append({"id": doc_id, "title": None, "reason": "Không tìm thấy tài liệu."})
                     continue
                 title = document.title or Path(document.source_path).name
-                if document.status == "superseded":
-                    skipped.append(
-                        {"id": doc_id, "title": title, "reason": "Tài liệu đã bị thay thế; chỉ xem được."}
-                    )
-                    continue
-                if _parse_jobs.active_for_document(doc_id) is not None:
-                    skipped.append({"id": doc_id, "title": title, "reason": "Tài liệu đang trích xuất."})
+                reason = blocked[doc_id]
+                if reason is not None:
+                    skipped.append({"id": doc_id, "title": title, "reason": reason})
                     continue
                 purge_vector_ids.extend(get_document_vector_ids(session, doc_id))
                 removed = delete_document(session, doc_id)

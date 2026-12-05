@@ -603,6 +603,25 @@ def update_document_metadata(
     return _metadata_payload(session, document)
 
 
+@router.post("/documents/{document_id}/soft-delete", response_model=DocumentMetadataResponse, dependencies=[Depends(require_admin)])
+def soft_delete_document(document_id: str, session: Session = Depends(get_session)) -> DocumentMetadataResponse:
+    """Tương thích client cũ: xóa hẳn tài liệu thay vì giữ trạng thái `deleted`."""
+    from app.ingestion import ingestion_pipeline
+    from app.ingestion.pipeline import DocumentStateError
+
+    document = _get_document(session, document_id)
+    snapshot = _metadata_payload(session, document)
+    # Đóng phiên đọc trước khi pipeline mở phiên xóa mới (tránh khóa SQLite).
+    session.close()
+    try:
+        result = ingestion_pipeline.delete_ingested_document(document_id)
+    except DocumentStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài liệu.")
+    return snapshot
+
+
 class SupersedeRequest(BaseModel):
     new_document_id: str
 

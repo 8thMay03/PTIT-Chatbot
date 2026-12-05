@@ -9,6 +9,7 @@ import io
 import zipfile
 from datetime import datetime, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -94,6 +95,33 @@ def test_bulk_delete_removes_documents_and_skips_superseded(login_admin, api_db,
         assert _status(api_db, "d-gone") is None
         assert _status(api_db, "d-super") == "superseded"
         assert [row["id"] for row in client.get("/api/documents").json()["documents"]] == ["d-super"]
+    finally:
+        client.cookies.clear()
+
+
+@pytest.mark.parametrize("order", [["d-new", "d-old"], ["d-old", "d-new"]])
+def test_bulk_delete_keeps_superseded_version_selected_with_its_replacement(login_admin, api_db, monkeypatch, order):
+    """Xóa bản thay đưa bản cũ về dùng lại; bản cũ cùng lô vẫn được giữ dù đứng trước hay sau."""
+    login_admin(client)
+    _use_test_db(monkeypatch, api_db)
+    try:
+        ds = client.post("/api/datasets", json={"name": f"Phiên bản {order[0]}"}).json()["id"]
+        _seed(api_db, dataset_id=ds, documents=[("d-old", "Bản cũ", "cũ", None), ("d-new", "Bản mới", "mới", None)])
+        from app.db.models import Document
+
+        with api_db() as session:
+            session.get(Document, "d-old").status = "superseded"
+            session.get(Document, "d-new").supersedes_id = "d-old"
+            session.commit()
+
+        response = client.post("/api/documents/bulk-delete", json={"document_ids": order})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["deleted"] == ["d-new"]
+        assert [item["id"] for item in body["skipped"]] == ["d-old"]
+        # Bản cũ còn trong kho và không còn kẹt ở superseded (chưa có đoạn nên chờ kiểm tra).
+        assert _status(api_db, "d-new") is None
+        assert _status(api_db, "d-old") == "needs_review"
     finally:
         client.cookies.clear()
 

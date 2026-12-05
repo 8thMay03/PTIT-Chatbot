@@ -130,6 +130,38 @@ def test_delete_ingested_document_removes_db_file_and_vectors(tmp_path: Path, mo
         assert session.get(Document, item["id"]) is None
 
 
+def test_delete_ingested_document_blocks_superseded_and_active_parse_job(tmp_path: Path, monkeypatch) -> None:
+    from app.ingestion.jobs import parse_jobs
+    from app.ingestion.pipeline import DocumentStateError
+
+    engine = _memory_engine()
+    _patch_sessions(monkeypatch, engine)
+    monkeypatch.setattr("app.core.config.settings.documents_path", tmp_path)
+    monkeypatch.setattr("app.ingestion.uploads.settings.documents_path", tmp_path)
+    monkeypatch.setattr("app.ingestion.uploads.PROJECT_ROOT", tmp_path)
+    pipeline = IngestionPipeline(embedding_model=HashEmbeddingModel(), vector_store=RecordingVectorStore())
+    source = tmp_path / "faq.md"
+    source.write_text("Nội dung hợp lệ.", encoding="utf-8")
+    item = _parse_and_chunk(pipeline, source)
+
+    with sessionmaker(bind=engine)() as session:
+        doc = session.get(Document, item["id"])
+        doc.status = "superseded"
+        session.commit()
+
+    with pytest.raises(DocumentStateError, match="thay thế"):
+        pipeline.delete_ingested_document(item["id"])
+
+    with sessionmaker(bind=engine)() as session:
+        doc = session.get(Document, item["id"])
+        doc.status = "active"
+        session.commit()
+
+    monkeypatch.setattr(parse_jobs, "active_for_document", lambda doc_id: object() if doc_id == item["id"] else None)
+    with pytest.raises(DocumentStateError, match="trích xuất"):
+        pipeline.delete_ingested_document(item["id"])
+
+
 @pytest.mark.parametrize(
     ("sync_source_path", "explicit_id"),
     [(False, True), (True, True), (True, False)],

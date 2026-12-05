@@ -229,6 +229,20 @@ def test_delete_document_returns_404_when_missing(monkeypatch) -> None:
     assert response.status_code == 404
 
 
+def test_delete_document_returns_409_when_blocked(monkeypatch) -> None:
+    from app.ingestion.pipeline import DocumentStateError
+
+    def block(_document_id: str) -> dict | None:
+        raise DocumentStateError("Tài liệu đã bị thay thế; chỉ xem được.")
+
+    monkeypatch.setattr(routes.ingestion_pipeline, "delete_ingested_document", block)
+
+    response = client.delete("/api/documents/d-sup")
+
+    assert response.status_code == 409
+    assert "thay thế" in response.json()["detail"]
+
+
 def test_parse_single_document_returns_404_when_missing(monkeypatch) -> None:
     monkeypatch.setattr(routes, "get_document_with_chunk_count", lambda session, doc_id: None)
 

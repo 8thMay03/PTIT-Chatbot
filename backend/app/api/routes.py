@@ -1305,7 +1305,10 @@ def update_document_markdown(document_id: str, request: UpdateMarkdownRequest) -
 
 @router.delete("/documents/{document_id}", response_model=DocumentDeleteResponse, dependencies=[Depends(require_admin)])
 def remove_document(document_id: str) -> DocumentDeleteResponse:
-    result = ingestion_pipeline.delete_ingested_document(document_id)
+    try:
+        result = ingestion_pipeline.delete_ingested_document(document_id)
+    except DocumentStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy tài liệu.")
     return DocumentDeleteResponse(**result)

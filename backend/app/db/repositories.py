@@ -486,18 +486,35 @@ def _chunk_model(chunk: ChunkRecord) -> Chunk:
 
 
 def delete_document(session: Session, document_id: str) -> Document | None:
-    """Xóa hẳn một tài liệu (đoạn, đối tượng áp dụng đi kèm) và gỡ liên kết phiên bản.
+    """Xóa hẳn một tài liệu (đoạn, đối tượng áp dụng đi kèm) và cập nhật chuỗi phiên bản.
 
-    Bản mới hơn trỏ `supersedes_id` vào tài liệu này phải mất liên kết trước, vì khóa
-    ngoại không có ON DELETE; nếu không, xóa hẳn sẽ vi phạm ràng buộc.
+    - Bản mới hơn trỏ `supersedes_id` vào tài liệu này phải mất liên kết trước, vì khóa
+      ngoại không có ON DELETE; nếu không, xóa hẳn sẽ vi phạm ràng buộc.
+    - Nếu bản bị xóa là bản thay thế hiện hành (chưa bị thay thế bởi bản khác) thì
+      khôi phục trạng thái bản cũ tương ứng để không bị kẹt ở `superseded` vĩnh viễn.
     """
     document = session.get(Document, document_id)
     if document is None:
         return None
-    invalidate_cache_for_documents(session, [document.id])
+    cache_doc_ids = [document.id]
+    replaced: Document | None = None
+    if document.supersedes_id is not None and document.status != "superseded":
+        replaced = session.get(Document, document.supersedes_id)
+        if replaced is not None and replaced.status == "superseded":
+            cache_doc_ids.append(replaced.id)
+        else:
+            replaced = None
+    invalidate_cache_for_documents(session, cache_doc_ids)
     session.execute(
         update(Document).where(Document.supersedes_id == document.id).values(supersedes_id=None)
     )
+    if replaced is not None:
+        has_chunks = (
+            session.scalar(select(Chunk.id).where(Chunk.document_id == replaced.id).limit(1))
+            is not None
+        )
+        replaced.status = "active" if has_chunks else "needs_review"
+        replaced.updated_at = datetime.now(timezone.utc)
     session.delete(document)
     session.flush()
     return document
