@@ -1,22 +1,18 @@
-"""Schema test case v2 dùng chung cho các script đánh giá RAG, kèm bộ đọc định dạng v1.
+"""Schema test case v2 dùng chung cho các script đánh giá RAG.
 
 Đặc tả đầy đủ: ``documents/rag-eval/dataset-schema-v2.md``. Tóm tắt:
 
-- File v2 là object ``{"schema_version": 2, "name", "corpus", "cases": [...]}``; mỗi câu có
+- File là object ``{"schema_version": 2, "name", "corpus", "cases": [...]}``; mỗi câu có
   ``query``, ``query_type``, ``answerable``, ``split``, ``ground_truth``, ``required_claims``,
   ``evidence``, ``reference_contexts``, ``unanswerable``, ``metadata``. Khóa lạ bị từ chối.
 - ``evidence`` là danh sách **nhóm bằng chứng**; mỗi bước suy luận một nhóm. Một context thỏa
   nhóm khi khớp ``doc_id`` (nếu có), neo Điều/Khoản (nếu có) **và** mọi slot trong ``terms``;
   mỗi slot là danh sách cách viết tương đương, khớp một là đủ.
-- File v1 (mảng câu, hoặc object bọc ``data/samples/cases/questions``) được đọc như trước:
-  ``expected_terms`` thành nhóm bằng chứng theo ngữ nghĩa của script gọi (``per_term``: mỗi term
-  một nhóm — trúng khi một term xuất hiện, như ``eval_retrieval``; ``single_group``: mọi term là
-  slot của một nhóm — một context phải chứa đủ, như ``evaluate.py``).
+- Chỉ đọc schema v2; file không có ``schema_version: 2`` bị từ chối.
 
 CLI::
 
     python -m scripts.eval_dataset validate tests/fixtures/*.json
-    python -m scripts.eval_dataset convert tests/fixtures/ptit_faq.json --out ptit_faq.v2.json
 """
 
 from __future__ import annotations
@@ -39,8 +35,6 @@ QUERY_TYPES = ("single_hop", "multi_hop", "comparison", "conditional", "aggregat
 MULTI_GROUP_QUERY_TYPES = ("multi_hop", "comparison")
 SPLITS = ("dev", "test")
 UNKNOWN = "unknown"
-V1_EVIDENCE_MODES = ("per_term", "single_group")
-V1_WRAPPER_KEYS = ("data", "samples", "cases", "questions")
 MAX_REPORTED_ERRORS = 50
 
 HEADER_KEYS = frozenset({"schema_version", "name", "description", "corpus", "cases"})
@@ -63,27 +57,6 @@ GROUP_KEYS = frozenset({"doc_id", "anchor", "terms", "note"})
 ANCHOR_KEYS = frozenset({"article", "clause"})
 UNANSWERABLE_KEYS = frozenset({"category", "reason", "probe_terms"})
 REFERENCE_CONTEXT_KEYS = frozenset({"doc_id", "page", "chunk_id", "content"})
-# Khóa v1 đã được ánh xạ sang trường v2; khóa còn lại giữ trong `metadata` khi convert.
-V1_CONSUMED_KEYS = frozenset(
-    {
-        "id",
-        "question",
-        "user_input",
-        "expected_terms",
-        "answerable",
-        "category",
-        "why_unanswerable",
-        "probe_terms",
-        "reference_answer",
-        "reference",
-        "reference_context",
-        "question_type",
-        "difficulty",
-        "source",
-        "source_document",
-        "document",
-    }
-)
 
 # Chỉ thẻ thật (<br/>, </td>, <u>…): dấu "<" trong văn bản như "A1 (<225)" không được nuốt
 # phần chữ phía sau cho tới dấu ">" kế tiếp.
@@ -143,16 +116,12 @@ class EvalCase:
     unanswerable_reason: str = ""
     probe_terms: tuple[str, ...] = ()
     difficulty: str = ""
-    # v1: `answer_terms` riêng của evaluate.py; v2 dùng các slot của `evidence`.
-    answer_terms: tuple[str, ...] = ()
     metadata: dict = field(default_factory=dict)
 
     @property
     def answer_slots(self) -> tuple[tuple[str, ...], ...]:
         """Các slot từ khóa phải có trong câu trả lời (mỗi slot khớp một cách viết là đủ)."""
 
-        if self.answer_terms:
-            return tuple((term,) for term in self.answer_terms)
         return tuple(slot for group in self.evidence for slot in group.terms)
 
 
@@ -339,117 +308,31 @@ def slot_coverage(text: str, slots: tuple[tuple[str, ...], ...]) -> float:
     return matched / len(slots)
 
 
-def groups_from_terms(terms: list[str], mode: str = "per_term") -> tuple[EvidenceGroup, ...]:
-    """``expected_terms`` v1 → nhóm bằng chứng; term rỗng sau chuẩn hóa bị bỏ."""
-
-    if mode not in V1_EVIDENCE_MODES:
-        raise ValueError(f"v1_evidence phải là một trong {V1_EVIDENCE_MODES}")
-    kept = [str(term) for term in terms if normalize_text(str(term))]
-    if not kept:
-        return ()
-    if mode == "per_term":
-        return tuple(EvidenceGroup(terms=((term,),)) for term in kept)
-    return (EvidenceGroup(terms=tuple((term,) for term in kept)),)
-
-
 # ---------------------------------------------------------------------------
 # Nạp dataset
 # ---------------------------------------------------------------------------
 
 
-def load_cases(
-    path: Path,
-    *,
-    v1_evidence: str = "per_term",
-    require_evidence: bool = True,
-) -> Dataset:
-    """Đọc file dataset v1 hoặc v2. Xem :func:`parse_payload`."""
+def load_cases(path: Path) -> Dataset:
+    """Đọc file dataset v2. Xem :func:`parse_payload`."""
 
     try:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise DatasetError(f"{path} không phải JSON hợp lệ: {exc}") from exc
-    return parse_payload(payload, origin=str(path), v1_evidence=v1_evidence, require_evidence=require_evidence)
+    return parse_payload(payload, origin=str(path))
 
 
-def parse_payload(
-    payload: Any,
-    *,
-    origin: str = "<dataset>",
-    v1_evidence: str = "per_term",
-    require_evidence: bool = True,
-) -> Dataset:
-    """Nhận diện v1/v2 rồi chuẩn hóa về :class:`Dataset`.
+def parse_payload(payload: Any, *, origin: str = "<dataset>") -> Dataset:
+    """Validate object dataset v2 theo đặc tả rồi chuẩn hóa về :class:`Dataset`."""
 
-    ``require_evidence`` chỉ áp dụng cho v1: câu có đáp án mà thiếu ``expected_terms`` thì
-    báo lỗi (như các script cũ); ``evaluate_ragas`` tắt vì bộ Ragas chỉ có câu trả lời mẫu.
-    v2 luôn validate đầy đủ theo đặc tả.
-    """
-
-    if v1_evidence not in V1_EVIDENCE_MODES:
-        raise ValueError(f"v1_evidence phải là một trong {V1_EVIDENCE_MODES}")
-    if isinstance(payload, dict) and "schema_version" in payload:
-        if payload["schema_version"] != SCHEMA_VERSION:
-            raise DatasetError(
-                f"{origin}: schema_version {payload['schema_version']!r} không được hỗ trợ (chỉ {SCHEMA_VERSION})"
-            )
-        return _parse_v2(payload, origin)
-    return _parse_v1(payload, origin, v1_evidence, require_evidence)
-
-
-def _parse_v1(payload: Any, origin: str, v1_evidence: str, require_evidence: bool) -> Dataset:
-    if isinstance(payload, dict):
-        for key in V1_WRAPPER_KEYS:
-            if isinstance(payload.get(key), list):
-                payload = payload[key]
-                break
-    if not isinstance(payload, list) or not payload:
-        raise DatasetError(f"{origin} phải chứa mảng câu hỏi không rỗng")
-
-    cases: list[EvalCase] = []
-    for number, raw in enumerate(payload, start=1):
-        if not isinstance(raw, dict):
-            raise DatasetError(f"Câu thứ {number} trong {origin} không phải object")
-        query = str(raw.get("question") or raw.get("user_input") or "").strip()
-        if not query:
-            raise DatasetError(f"Câu thứ {number} trong {origin} thiếu `question`")
-        case_id = str(raw.get("id") or f"case_{number:04d}")
-        answerable = raw.get("answerable", True) is not False
-        terms = raw.get("expected_terms") or []
-        if isinstance(terms, str):
-            terms = [terms]
-        evidence = groups_from_terms(list(terms), v1_evidence) if answerable else ()
-        if answerable and require_evidence and not evidence:
-            raise DatasetError(f"Câu {case_id!r} thiếu `expected_terms`")
-        reference_context = str(raw.get("reference_context") or "").strip()
-        answer_terms = raw.get("answer_terms") or []
-        cases.append(
-            EvalCase(
-                id=case_id,
-                query=query,
-                query_type=_first_value(raw, "question_type"),
-                answerable=answerable,
-                source=_first_value(raw, "source", "source_document", "document"),
-                evidence=evidence,
-                ground_truth=str(raw.get("reference_answer") or raw.get("reference") or "").strip(),
-                reference_contexts=({"content": reference_context},) if reference_context else (),
-                unanswerable_category="" if answerable else str(raw.get("category") or UNKNOWN),
-                unanswerable_reason="" if answerable else str(raw.get("why_unanswerable") or ""),
-                probe_terms=tuple(str(term) for term in raw.get("probe_terms") or []),
-                difficulty=str(raw.get("difficulty") or "").strip(),
-                answer_terms=tuple(str(term) for term in answer_terms),
-                metadata={key: value for key, value in raw.items() if key not in V1_CONSUMED_KEYS},
-            )
+    if not isinstance(payload, dict) or "schema_version" not in payload:
+        raise DatasetError(f"{origin}: không phải dataset schema v2 (thiếu `schema_version: {SCHEMA_VERSION}`)")
+    if payload["schema_version"] != SCHEMA_VERSION:
+        raise DatasetError(
+            f"{origin}: schema_version {payload['schema_version']!r} không được hỗ trợ (chỉ {SCHEMA_VERSION})"
         )
-    return Dataset(origin=origin, schema_version=1, name=Path(origin).stem, cases=cases)
-
-
-def _first_value(raw: dict, *keys: str) -> str:
-    for key in keys:
-        value = str(raw.get(key) or "").strip()
-        if value:
-            return value
-    return UNKNOWN
+    return _parse_v2(payload, origin)
 
 
 def _is_text(value: Any) -> bool:
@@ -682,70 +565,6 @@ def _parse_v2(payload: dict, origin: str) -> Dataset:
 
 
 # ---------------------------------------------------------------------------
-# Ghi v2 (convert)
-# ---------------------------------------------------------------------------
-
-
-def group_to_v2(group: EvidenceGroup) -> dict:
-    payload: dict[str, Any] = {}
-    if group.doc_id:
-        payload["doc_id"] = group.doc_id
-    if group.article:
-        payload["anchor"] = {"article": group.article_label()}
-        if group.clause:
-            payload["anchor"]["clause"] = group.clause
-    if group.terms:
-        payload["terms"] = [slot[0] if len(slot) == 1 else list(slot) for slot in group.terms]
-    return payload
-
-
-def case_to_v2(case: EvalCase) -> dict:
-    """:class:`EvalCase` → object câu v2. Giá trị v1 không có chỗ trong v2 nằm ở ``metadata``."""
-
-    metadata = dict(case.metadata)
-    payload: dict[str, Any] = {"id": case.id, "query": case.query}
-    if case.query_type in QUERY_TYPES:
-        payload["query_type"] = case.query_type
-    elif case.query_type != UNKNOWN:
-        metadata["legacy_question_type"] = case.query_type
-    payload["answerable"] = case.answerable
-    if case.split in SPLITS:
-        payload["split"] = case.split
-    if case.ground_truth:
-        payload["ground_truth"] = case.ground_truth
-    if case.required_claims:
-        payload["required_claims"] = list(case.required_claims)
-    if case.evidence:
-        payload["evidence"] = [group_to_v2(group) for group in case.evidence]
-    if case.reference_contexts:
-        payload["reference_contexts"] = [dict(item) for item in case.reference_contexts]
-    if not case.answerable:
-        unanswerable: dict[str, Any] = {"category": case.unanswerable_category or UNKNOWN}
-        if case.unanswerable_reason:
-            unanswerable["reason"] = case.unanswerable_reason
-        if case.probe_terms:
-            unanswerable["probe_terms"] = list(case.probe_terms)
-        payload["unanswerable"] = unanswerable
-    if case.difficulty:
-        metadata["difficulty"] = case.difficulty
-    if case.source != UNKNOWN and not any(group.doc_id for group in case.evidence):
-        metadata["source"] = case.source
-    if case.answer_terms:
-        metadata["answer_terms"] = list(case.answer_terms)
-    if metadata:
-        payload["metadata"] = metadata
-    return payload
-
-
-def dataset_to_v2(dataset: Dataset, name: str | None = None) -> dict:
-    payload: dict[str, Any] = {"schema_version": SCHEMA_VERSION, "name": name or dataset.name}
-    if dataset.corpus:
-        payload["corpus"] = dict(dataset.corpus)
-    payload["cases"] = [case_to_v2(case) for case in dataset.cases]
-    return payload
-
-
-# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -772,46 +591,20 @@ def summarize(dataset: Dataset) -> str:
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="Kiểm tra / chuyển dataset đánh giá sang schema v2.")
+    parser = argparse.ArgumentParser(description="Kiểm tra dataset đánh giá theo schema v2.")
     commands = parser.add_subparsers(dest="command", required=True)
-    validate = commands.add_parser("validate", help="Kiểm tra file v1/v2 và in thống kê.")
+    validate = commands.add_parser("validate", help="Kiểm tra file v2 và in thống kê.")
     validate.add_argument("paths", nargs="+", type=Path)
-    convert = commands.add_parser("convert", help="Chuyển file v1 sang v2 (mỗi expected_terms thành một nhóm).")
-    convert.add_argument("path", type=Path)
-    convert.add_argument("--out", type=Path, required=True)
-    convert.add_argument("--name", help="Tên dataset (mặc định: tên file nguồn).")
-    convert.add_argument("--force", action="store_true", help="Ghi đè file đích nếu đã có.")
     args = parser.parse_args(argv)
 
-    if args.command == "validate":
-        failed = 0
-        for path in args.paths:
-            try:
-                print(summarize(load_cases(path, require_evidence=False)))
-            except (OSError, DatasetError) as exc:
-                failed += 1
-                print(f"LỖI {exc}", file=sys.stderr)
-        return 1 if failed else 0
-
-    if args.out.exists() and not args.force:
-        print(f"Lỗi: {args.out} đã tồn tại (dùng --force để ghi đè)", file=sys.stderr)
-        return 2
-    try:
-        dataset = load_cases(args.path, require_evidence=False)
-        if dataset.schema_version == SCHEMA_VERSION:
-            print(f"Lỗi: {args.path} đã là schema v2", file=sys.stderr)
-            return 2
-        payload = dataset_to_v2(dataset, args.name)
-        # Đảm bảo file ghi ra hợp lệ trước khi ghi.
-        converted = parse_payload(payload, origin=str(args.out))
-    except (OSError, DatasetError) as exc:
-        print(f"LỖI {exc}", file=sys.stderr)
-        return 1
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(summarize(converted))
-    print(f"Đã ghi {args.out}")
-    return 0
+    failed = 0
+    for path in args.paths:
+        try:
+            print(summarize(load_cases(path)))
+        except (OSError, DatasetError) as exc:
+            failed += 1
+            print(f"LỖI {exc}", file=sys.stderr)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

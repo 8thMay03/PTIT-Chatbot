@@ -6,7 +6,7 @@ hybrid, rerank theo cấu hình; không gọi LLM) rồi ghi cho từng câu:
 - kết quả scope guardrail (`check_scope`);
 - tín hiệu top-1 = max trên các context sau rerank: `vector` (cosine), `bm25` (thô),
   `bm25_norm` (BM25 chuẩn hóa [0, 1]), `rerank`;
-- rank context đầu tiên thỏa một nhóm bằng chứng (câu có đáp án; v1: một `expected_terms`);
+- rank context đầu tiên thỏa một nhóm bằng chứng (câu có đáp án);
 - quyết định của gate cũ (vector ≥ min_vector OR bm25 thô ≥ min_bm25) và gate đang cài.
 
 `--sweep` quét lưới ngưỡng cho từng luật kết hợp và in tỉ lệ từ chối nhầm (câu có đáp
@@ -51,8 +51,8 @@ from scripts.eval_retrieval import (
 )
 
 FIXTURES = BACKEND_DIR / "tests" / "fixtures"
-DEFAULT_ANSWERABLE = (FIXTURES / "ptit_rag_300.json", FIXTURES / "ptit_ragas_100.json")
-DEFAULT_UNANSWERABLE = FIXTURES / "ptit_no_answer_56.json"
+# Một file v2 chứa cả câu có đáp án và câu `answerable: false`.
+DEFAULT_DATASETS = (FIXTURES / "eval_schema_v2_example.json",)
 # v2: câu hỏi có thể là biến thể lỗi (`original_question`, `perturbations`), thêm `correction`.
 # v3: tín hiệu `bm25_folded_norm` (BM25 chỉ mục bỏ dấu), `bm25_index` của context top-1.
 SCHEMA_VERSION = 3
@@ -68,7 +68,6 @@ PERCENTILES = (5, 10, 25, 50, 75, 90, 95)
 HIT_K = 4
 # Ràng buộc chọn ngưỡng: từ chối nhầm trên golden set chính không quá mức này.
 MAX_FALSE_REFUSAL = 0.05
-PRIMARY_DATASET = "ptit_rag_300"
 EXTRA_CONFIG_FIELDS = (
     "embedding_provider",
     "embedding_model",
@@ -205,6 +204,12 @@ def case_groups(records: list[dict]) -> dict[str, list[dict]]:
     return dict(sorted(groups.items()))
 
 
+def primary_dataset(records: list[dict]) -> str:
+    """Golden set chính để ràng buộc từ chối nhầm: bộ của câu có đáp án đầu tiên."""
+
+    return next((record["dataset"] for record in records if record["answerable"]), "")
+
+
 def evaluate_decisions(records: list[dict], decide: Callable[[dict], bool]) -> dict:
     """Tỉ lệ từ chối cho một hàm quyết định gate nhận record (True = đủ context).
 
@@ -255,7 +260,7 @@ def _grid(params: dict[str, list[float]]) -> list[dict[str, float]]:
 def sweep_rule(
     records: list[dict],
     rule: str,
-    primary: str = PRIMARY_DATASET,
+    primary: str | None = None,
     max_false_refusal: float = MAX_FALSE_REFUSAL,
 ) -> dict:
     """Quét lưới một luật; trả điểm tốt nhất đạt ràng buộc và biên Pareto.
@@ -264,6 +269,8 @@ def sweep_rule(
     ``refusal_gate``; hòa thì ít từ chối nhầm hơn.
     """
 
+    if primary is None:
+        primary = primary_dataset(records)
     decide_fn, params = RULES[rule]
     signal_names = {
         "or_raw": ("vector", "bm25"),
@@ -416,9 +423,9 @@ def correction_summary(records: list[dict]) -> dict:
 
 
 def load_cases(path: Path) -> list[dict]:
-    """Nạp câu có đáp án (có bằng chứng) và không có đáp án (``answerable: false``), v1 hoặc v2.
+    """Nạp câu có đáp án (có bằng chứng) và không có đáp án (``answerable: false``) từ file v2.
 
-    Câu có đáp án nhưng không có bằng chứng (câu v2 chỉ chấm bằng claim) không đo được rank nên
+    Câu có đáp án nhưng không có bằng chứng (câu chỉ chấm bằng claim) không đo được rank nên
     bị bỏ qua.
     """
 
@@ -603,6 +610,7 @@ def build_summary(report: dict, sweep: bool) -> dict:
         },
         "distributions": {group: summarize_signals(items) for group, items in groups.items()},
         "legacy_gate": _decision_metrics(records, "gate_legacy"),
+        "primary_dataset": primary_dataset(records),
     }
     if any("gate" in record for record in records):
         summary["gate"] = _decision_metrics(records, "gate")
@@ -612,7 +620,7 @@ def build_summary(report: dict, sweep: bool) -> dict:
         reranker = report.get("reranker") or {}
         absolute_rerank = bool(reranker.get("enabled")) and reranker.get("provider") == "cross-encoder"
         summary["sweep"] = {
-            rule: sweep_rule(records, rule)
+            rule: sweep_rule(records, rule, summary["primary_dataset"])
             if absolute_rerank or not rule.startswith("rerank")
             else {"rule": rule, "available": False}
             for rule in RULES
@@ -693,7 +701,8 @@ def print_report(report: dict, summary: dict) -> None:
         print_metrics("gate hiện tại (assess_context)", summary["gate"])
 
     if "sweep" in summary:
-        print(f"\nQuét ngưỡng (từ chối nhầm {PRIMARY_DATASET} ≤ {MAX_FALSE_REFUSAL:.0%}, tối đa từ chối đúng):")
+        primary = summary["primary_dataset"]
+        print(f"\nQuét ngưỡng (từ chối nhầm {primary} ≤ {MAX_FALSE_REFUSAL:.0%}, tối đa từ chối đúng):")
         for rule, result in summary["sweep"].items():
             if not result.get("available"):
                 print(f"  {rule:<10} (không có tín hiệu)")
@@ -708,7 +717,7 @@ def print_report(report: dict, summary: dict) -> None:
                 shifted = f"{row['shifted']}×{row['factor']:.1f}={row['params'][row['shifted']]}"
                 print(
                     f"      {shifted:<28} từ chối đúng {_fmt(row['refusal_gate'])}"
-                    f"  từ chối nhầm {PRIMARY_DATASET} {row['false_refusal'].get(PRIMARY_DATASET, 0):.3f}"
+                    f"  từ chối nhầm {primary} {row['false_refusal'].get(primary, 0):.3f}"
                 )
 
 
@@ -739,7 +748,7 @@ def print_correction(report: dict, correction: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dataset", action="append", type=Path, help="Dataset JSON (lặp được); mặc định 3 bộ RAG-18")
+    parser.add_argument("--dataset", action="append", type=Path, help="Dataset v2 JSON (lặp được); mặc định file ví dụ v2")
     parser.add_argument("--top-k", type=int, default=None, help="Mặc định RETRIEVAL_DEFAULT_TOP_K")
     parser.add_argument("--cache-file", type=Path, default=DEFAULT_CACHE_FILE)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
@@ -758,7 +767,7 @@ def main(argv: list[str] | None = None) -> int:
         from app.core.config import settings
 
         applied = apply_overrides(args.overrides)
-        datasets = args.dataset or [*DEFAULT_ANSWERABLE, DEFAULT_UNANSWERABLE]
+        datasets = args.dataset or list(DEFAULT_DATASETS)
         report = run(
             datasets, args.top_k or settings.retrieval_default_top_k, args.cache_file, args.perturb, args.seed
         )

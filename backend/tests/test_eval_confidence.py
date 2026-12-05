@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from scripts.eval_confidence import (
-    DEFAULT_UNANSWERABLE,
+    DEFAULT_DATASETS,
     build_summary,
     case_groups,
     evaluate_decisions,
@@ -20,6 +20,7 @@ from scripts.eval_confidence import (
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
+EXAMPLE = FIXTURES / "eval_schema_v2_example.json"
 
 
 def _record(
@@ -166,24 +167,20 @@ def test_histogram_clamps_values_into_bins() -> None:
     assert [count for _, _, count in bins] == [2, 3]
 
 
-def test_load_cases_reads_answerable_and_unanswerable_sets() -> None:
-    unanswerable = load_cases(DEFAULT_UNANSWERABLE)
-    answerable = load_cases(FIXTURES / "ptit_rag_300.json")
-
-    assert all(not case["answerable"] for case in unanswerable)
-    assert {case["category"] for case in unanswerable} == {"in_domain_missing", "near_miss", "out_of_domain"}
-    assert all(case["answerable"] and case["evidence"] for case in answerable)
-    assert all(case["evidence"] == () for case in unanswerable)
-    assert answerable[0]["dataset"] == "ptit_rag_300"
-
-
 def test_load_cases_reads_v2_and_skips_claim_only_cases() -> None:
-    cases = load_cases(FIXTURES / "eval_schema_v2_example.json")
+    assert DEFAULT_DATASETS == (EXAMPLE,)
+    cases = load_cases(EXAMPLE)
     by_id = {case["id"]: case for case in cases}
 
     assert "ex_global_registration_timeline" not in by_id
-    assert by_id["ex_unanswerable_cutoff_score"]["category"] == "in_domain_missing"
+    unanswerable = by_id["ex_unanswerable_cutoff_score"]
+    assert not unanswerable["answerable"]
+    assert unanswerable["category"] == "in_domain_missing"
+    assert unanswerable["evidence"] == ()
     assert len(by_id["ex_multi_hop_internship_july"]["evidence"]) == 2
+    answerable = [case for case in cases if case["answerable"]]
+    assert answerable and all(case["evidence"] and case["category"] == "answerable" for case in answerable)
+    assert {case["dataset"] for case in cases} == {"eval_schema_v2_example"}
 
 
 def test_rerank_rules_are_only_swept_for_cross_encoder_reports() -> None:
@@ -267,7 +264,7 @@ def test_correction_summary_counts_gate_hits_reasons_and_timing() -> None:
 def test_apply_perturbation_keeps_original_question() -> None:
     from scripts.eval_retrieval import apply_perturbation as perturb_cases
 
-    cases = load_cases(FIXTURES / "ptit_rag_300.json")[:5]
+    cases = load_cases(EXAMPLE)
 
     assert perturb_cases(cases, "none", 1) is cases
     stripped = perturb_cases(cases, "strip_all", 1)

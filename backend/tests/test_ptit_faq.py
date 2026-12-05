@@ -9,7 +9,7 @@ import pytest
 from app.core.config import settings
 from app.ingestion.chunker import Chunk, split_text
 from app.retrieval.bm25 import rank_bm25
-from scripts.eval_dataset import EvalCase, groups_from_terms
+from scripts.eval_dataset import EvalCase, EvidenceGroup
 from scripts.evaluate import _citation_validity, evaluate_case, load_faq_cases
 from scripts.evaluate_ragas import _format_duration, build_sample, evaluate_ragas
 
@@ -151,8 +151,8 @@ def test_evaluation_metrics_score_retrieval_answer_and_citations() -> None:
         def answer(self, question: str, top_k: int) -> dict:
             return {"answer": answer, "contexts": self.contexts, "sources": [{"citation_id": 1}]}
 
-    # v1: các term là một nhóm bằng chứng, nên phải nằm chung một context.
-    case = EvalCase(id="toeic", query="?", evidence=groups_from_terms(["450", "TOEIC"], "single_group"))
+    # Hai slot trong một nhóm bằng chứng phải nằm chung một context.
+    case = EvalCase(id="toeic", query="?", evidence=(EvidenceGroup(terms=(("450",), ("TOEIC",))),))
     result = evaluate_case(case, FakeChain(contexts), top_k=4)
     assert result.retrieval_hit and result.reciprocal_rank == 1.0
     assert result.answer_keyword_recall == 1.0
@@ -160,21 +160,16 @@ def test_evaluation_metrics_score_retrieval_answer_and_citations() -> None:
     split = [{"text": "450 điểm"}, {"text": "TOEIC"}]
     assert not evaluate_case(case, FakeChain(split), top_k=4).retrieval_hit
 
-    # v2: mỗi nhóm có thể nằm ở context khác; trúng khi top-k phủ đủ nhóm.
-    multi = EvalCase(id="toeic2", query="?", evidence=groups_from_terms(["450", "TOEIC"], "per_term"))
+    # Mỗi nhóm có thể nằm ở context khác; trúng khi top-k phủ đủ nhóm.
+    multi = EvalCase(
+        id="toeic2",
+        query="?",
+        evidence=(EvidenceGroup(terms=(("450",),)), EvidenceGroup(terms=(("TOEIC",),))),
+    )
     assert evaluate_case(multi, FakeChain(split), top_k=4).reciprocal_rank == 0.5
 
     assert _citation_validity(answer, [{"citation_id": 1}]) == 1.0
     assert _citation_validity(answer, [{"citation_id": 2}]) == 0.0
-
-
-def test_evaluate_loads_faq_as_single_evidence_group() -> None:
-    cases = load_faq_cases(FAQ_PATH)
-    raw = {case["id"]: case for case in _load_faq_cases()}
-    assert len(cases) == len(raw)
-    for case in cases:
-        assert len(case.evidence) == 1
-        assert case.evidence[0].terms == tuple((term,) for term in raw[case.id]["expected_terms"])
 
 
 def test_evaluate_skips_v2_cases_without_keyword_terms() -> None:
@@ -187,10 +182,6 @@ def test_evaluate_skips_v2_cases_without_keyword_terms() -> None:
         "ex_multi_hop_internship_july",
         "ex_aggregation_warning_levels",
     }
-
-
-def test_all_faq_cases_have_reference_answers_for_ragas() -> None:
-    assert all(case.get("reference_answer", "").strip() for case in _load_faq_cases())
 
 
 def test_ragas_evaluator_builds_samples_and_aggregates_metrics() -> None:
@@ -211,8 +202,8 @@ def test_ragas_evaluator_builds_samples_and_aggregates_metrics() -> None:
 
     case = {
         "id": "english_requirement",
-        "question": "Chuẩn tiếng Anh là bao nhiêu?",
-        "reference_answer": "Sinh viên cần đạt 450 điểm TOEIC.",
+        "user_input": "Chuẩn tiếng Anh là bao nhiêu?",
+        "reference": "Sinh viên cần đạt 450 điểm TOEIC.",
     }
     sample = build_sample(case, FakeChain(), top_k=4)
 

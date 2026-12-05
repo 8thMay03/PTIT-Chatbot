@@ -27,7 +27,7 @@ def _load_module(monkeypatch: pytest.MonkeyPatch):
 def test_module_imports_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load_module(monkeypatch)
     assert hasattr(module, "compute_metrics")
-    assert hasattr(module, "first_hit_rank")
+    assert hasattr(module, "run_case")
 
 
 def test_normalize_text_strips_html_and_folds_case() -> None:
@@ -58,8 +58,14 @@ def test_normalize_text_applies_nfkc_compatibility() -> None:
     assert composed == "đại học"
 
 
-def test_first_hit_rank_matches_any_expected_term_after_normalization() -> None:
-    from scripts.eval_retrieval import first_hit_rank
+def _term_groups(*terms: str) -> tuple[EvidenceGroup, ...]:
+    """Mỗi term một nhóm bằng chứng một slot."""
+
+    return tuple(EvidenceGroup(terms=((term,),)) for term in terms)
+
+
+def test_first_hit_matches_any_group_after_normalization() -> None:
+    from scripts.eval_dataset import first_hit, group_ranks
 
     contexts = [
         {"text": "Thông tin thư viện và thẻ đọc."},
@@ -67,22 +73,17 @@ def test_first_hit_rank_matches_any_expected_term_after_normalization() -> None:
         {"text": "Quy chế thi cuối kỳ."},
     ]
 
-    rank, term = first_hit_rank(contexts, ["học phí"])
-    assert rank == 2
-    assert term == "học phí"
+    assert first_hit(group_ranks(contexts, _term_groups("học phí"))) == (2, "học phí")
 
-    # Nhiều term: chỉ cần một term xuất hiện là trúng.
-    rank, term = first_hit_rank(contexts, ["không có ở đâu", "thẻ đọc"])
-    assert rank == 1
-    assert term == "thẻ đọc"
+    # Nhiều nhóm: chỉ cần một nhóm thỏa là trúng.
+    assert first_hit(group_ranks(contexts, _term_groups("không có ở đâu", "thẻ đọc"))) == (1, "thẻ đọc")
 
     # Term viết hoa vẫn khớp sau casefold.
-    rank, _ = first_hit_rank(contexts, ["QUY CHẾ THI"])
+    rank, _ = first_hit(group_ranks(contexts, _term_groups("QUY CHẾ THI")))
     assert rank == 3
 
-    assert first_hit_rank(contexts, ["không tồn tại"]) == (None, None)
-    assert first_hit_rank([], ["bất kỳ"]) == (None, None)
-    assert first_hit_rank(contexts, ["   "]) == (None, None)
+    assert first_hit(group_ranks(contexts, _term_groups("không tồn tại"))) == (None, None)
+    assert first_hit(group_ranks([], _term_groups("bất kỳ"))) == (None, None)
 
 
 def test_compute_metrics_hits_and_mrr() -> None:
@@ -115,7 +116,8 @@ def test_compute_metrics_empty_and_edge_values() -> None:
 
 
 def test_coverage_by_k_partial_and_full_coverage() -> None:
-    from scripts.eval_retrieval import coverage_by_k
+    from scripts.eval_dataset import coverage_by_k, group_ranks
+    from scripts.eval_retrieval import METRIC_KS
 
     contexts = [
         {"text": "Học phí tín chỉ năm 2026."},
@@ -124,26 +126,20 @@ def test_coverage_by_k_partial_and_full_coverage() -> None:
         {"text": "Chính sách học bổng."},
     ]
 
-    metrics = coverage_by_k(contexts, ["học phí", "thời hạn đóng học phí"])
-    assert metrics["coverage@1"] == 0.5  # chỉ phủ được term "học phí"
+    def coverage(*terms: str) -> dict[str, float]:
+        return coverage_by_k(group_ranks(contexts, _term_groups(*terms)), METRIC_KS)
+
+    metrics = coverage("học phí", "thời hạn đóng học phí")
+    assert metrics["coverage@1"] == 0.5  # chỉ phủ được nhóm "học phí"
     assert metrics["coverage@4"] == 1.0
     assert metrics["coverage@10"] == 1.0  # ít context hơn k thì lấy tất cả
 
-    # Term trùng nhau sau chuẩn hóa chỉ tính một lần.
-    assert coverage_by_k(contexts, ["học phí", "HỌC PHÍ"])["coverage@1"] == 1.0
-
     # Term không xuất hiện ở đâu cả.
-    assert coverage_by_k(contexts, ["không tồn tại"])["coverage@4"] == 0.0
+    assert coverage("không tồn tại")["coverage@4"] == 0.0
 
-    # Không có term hợp lệ.
-    assert coverage_by_k(contexts, ["   "])["coverage@1"] == 0.0
-
-
-def test_coverage_by_k_normalizes_html_and_case() -> None:
-    from scripts.eval_retrieval import coverage_by_k
-
-    contexts = [{"text": "Mức <b>HỌC PHÍ</b> tín chỉ."}]
-    assert coverage_by_k(contexts, ["học phí"])["coverage@1"] == 1.0
+    # HTML và chữ hoa được chuẩn hóa trước khi so.
+    html_contexts = [{"text": "Mức <b>HỌC PHÍ</b> tín chỉ."}]
+    assert coverage_by_k(group_ranks(html_contexts, _term_groups("học phí")), (1,))["coverage@1"] == 1.0
 
 
 def test_compute_coverage_metrics_mean_and_skips_missing() -> None:
@@ -337,38 +333,45 @@ def test_cache_key_is_model_and_text_sensitive() -> None:
     assert base != CachedEmbeddingModel.cache_key("openai", "m1", "text khác")
 
 
-def test_load_dataset_requires_question_and_terms(tmp_path) -> None:
+def test_load_dataset_reads_v2_and_rejects_other_formats(tmp_path) -> None:
+    import json
+
     from scripts.eval_retrieval import load_dataset
 
     good = tmp_path / "good.json"
     good.write_text(
-        '[{"id": "q1", "question": "Học phí?", "expected_terms": ["học phí"]}]',
+        json.dumps(
+            {
+                "schema_version": 2,
+                "cases": [
+                    {
+                        "id": "q1",
+                        "query": "Học phí?",
+                        "query_type": "single_hop",
+                        "ground_truth": "Theo tín chỉ.",
+                        "evidence": [{"doc_id": "quy_che.pdf", "terms": ["học phí"]}],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
         encoding="utf-8",
     )
-    cases = load_dataset(good)
-    assert cases == [
+    assert load_dataset(good) == [
         {
             "id": "q1",
             "question": "Học phí?",
-            "evidence": (EvidenceGroup(terms=(("học phí",),)),),
-            "source": "unknown",
-            "question_type": "unknown",
+            "evidence": (EvidenceGroup(terms=(("học phí",),), doc_id="quy_che.pdf"),),
+            "source": "quy_che.pdf",
+            "question_type": "single_hop",
             "split": "unknown",
         }
     ]
 
-    wrapped = tmp_path / "wrapped.json"
-    wrapped.write_text(
-        '{"cases": [{"id": "q2", "question": "Thi lại?", "expected_terms": ["thi lại"], '
-        '"question_type": "exam", "source": "quy_che"}]}',
-        encoding="utf-8",
-    )
-    assert load_dataset(wrapped)[0]["question_type"] == "exam"
-
-    bad = tmp_path / "bad.json"
-    bad.write_text('[{"id": "q3", "question": "Thiếu term"}]', encoding="utf-8")
-    with pytest.raises(ValueError, match="expected_terms"):
-        load_dataset(bad)
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text('[{"id": "q2", "question": "Thi lại?", "expected_terms": ["thi lại"]}]', encoding="utf-8")
+    with pytest.raises(ValueError, match="schema v2"):
+        load_dataset(legacy)
 
 
 def test_select_cases_skips_cases_without_evidence_and_filters_split() -> None:
@@ -385,9 +388,8 @@ def test_select_cases_skips_cases_without_evidence_and_filters_split() -> None:
     assert [case["id"] for case in dev_cases] == ["ex_single_hop_engineer_min_credits"]
     assert dev_skipped == []
 
-    unanswerable = load_cases(FIXTURES / "ptit_no_answer_56.json")
     with pytest.raises(ValueError, match="không có câu nào"):
-        select_cases(unanswerable)
+        select_cases(dataset, "missing-split")
 
 
 def test_run_case_reports_all_groups_rank_for_multi_group_evidence() -> None:

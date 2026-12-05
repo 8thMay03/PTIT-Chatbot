@@ -1,7 +1,6 @@
-"""Schema test case v2 (`scripts.eval_dataset`): validate, khớp bằng chứng, đọc/chuyển v1."""
+"""Schema test case v2 (`scripts.eval_dataset`): validate và khớp bằng chứng."""
 
 import copy
-import json
 from pathlib import Path
 
 import pytest
@@ -10,12 +9,9 @@ from scripts.eval_dataset import (
     DatasetError,
     EvidenceGroup,
     all_groups_rank,
-    case_to_v2,
     coverage_by_k,
-    dataset_to_v2,
     first_hit,
     group_ranks,
-    groups_from_terms,
     load_cases,
     main,
     parse_payload,
@@ -24,14 +20,6 @@ from scripts.eval_dataset import (
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EXAMPLE = FIXTURES / "eval_schema_v2_example.json"
-V1_FIXTURES = (
-    "data.json",
-    "ptit_faq.json",
-    "ptit_no_answer_56.json",
-    "ptit_rag_300.json",
-    "ptit_ragas_100.json",
-    "table_questions.json",
-)
 
 
 def _payload(**case_overrides) -> dict:
@@ -169,6 +157,18 @@ def test_v2_rejects_duplicate_ids_and_wrong_version() -> None:
     assert "cases" in _errors({"schema_version": 2, "cases": []})
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [{"id": "q", "question": "?", "expected_terms": ["x"]}],
+        {"cases": [{"id": "q", "query": "?", "ground_truth": "x"}]},
+        {"schema_version": "ragas-1.0", "name": "t", "samples": []},
+    ],
+)
+def test_rejects_files_that_are_not_schema_v2(payload) -> None:
+    assert "schema" in _errors(payload)
+
+
 def test_v2_error_message_lists_every_error() -> None:
     payload = _payload()
     payload["cases"] = [
@@ -217,7 +217,7 @@ def test_first_hit_all_groups_and_coverage() -> None:
 
 
 def test_first_hit_ties_prefer_earlier_group() -> None:
-    groups = groups_from_terms(["b", "a"])
+    groups = (EvidenceGroup(terms=(("b",),)), EvidenceGroup(terms=(("a",),)))
     assert first_hit(group_ranks([{"text": "a b"}], groups)) == (1, "b")
 
 
@@ -272,103 +272,14 @@ def test_slot_coverage_for_answers() -> None:
     assert slot_coverage("bất kỳ", ()) == 1.0
 
 
-# ---------------------------------------------------------------------------
-# Đọc v1 và convert
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", V1_FIXTURES)
-def test_every_v1_fixture_loads(name: str) -> None:
-    dataset = load_cases(FIXTURES / name, require_evidence=False)
-    assert dataset.schema_version == 1
-    assert dataset.cases
-    assert all(case.query for case in dataset.cases)
-
-
-def test_v1_evidence_modes() -> None:
-    raw = [{"id": "q", "question": "?", "expected_terms": ["450", " ", "TOEIC"], "source": "faq"}]
-
-    per_term = parse_payload(raw).cases[0]
-    single = parse_payload(raw, v1_evidence="single_group").cases[0]
-
-    assert per_term.evidence == (EvidenceGroup(terms=(("450",),)), EvidenceGroup(terms=(("TOEIC",),)))
-    assert single.evidence == (EvidenceGroup(terms=(("450",), ("TOEIC",))),)
-    assert per_term.answer_slots == single.answer_slots == (("450",), ("TOEIC",))
-    assert per_term.source == "faq"
-    with pytest.raises(ValueError):
-        parse_payload(raw, v1_evidence="any")
-
-
-def test_v1_requires_terms_only_when_asked() -> None:
-    raw = [{"id": "r1", "user_input": "Hỏi?", "reference": "Đáp.", "reference_context": "Ngữ cảnh."}]
-
-    with pytest.raises(DatasetError, match="expected_terms"):
-        parse_payload(raw)
-    case = parse_payload(raw, require_evidence=False).cases[0]
-    assert case.ground_truth == "Đáp."
-    assert case.reference_contexts == ({"content": "Ngữ cảnh."},)
-
-    blank = [{"id": "b", "question": "?", "expected_terms": ["   "]}]
-    with pytest.raises(DatasetError, match="expected_terms"):
-        parse_payload(blank)
-
-
-def test_v1_unanswerable_rows_need_no_terms() -> None:
-    raw = [
-        {"id": "n", "question": "?", "answerable": False, "category": "near_miss", "probe_terms": ["phí"]},
-    ]
-    case = parse_payload(raw).cases[0]
-    assert not case.answerable
-    assert case.evidence == ()
-    assert case.unanswerable_category == "near_miss"
-
-
-@pytest.mark.parametrize("name", V1_FIXTURES)
-def test_convert_v1_round_trips_evidence(name: str) -> None:
-    v1 = load_cases(FIXTURES / name, require_evidence=False)
-    v2 = parse_payload(dataset_to_v2(v1), origin="converted.json")
-
-    assert v2.schema_version == 2
-    assert len(v2.cases) == len(v1.cases)
-    for before, after in zip(v1.cases, v2.cases):
-        assert after.id == before.id
-        assert after.query == before.query
-        assert after.evidence == before.evidence
-        assert after.answerable == before.answerable
-        assert after.ground_truth == before.ground_truth
-        assert after.source == before.source
-        assert after.unanswerable_category == before.unanswerable_category
-        assert after.probe_terms == before.probe_terms
-        assert after.difficulty == before.difficulty
-
-
-def test_convert_keeps_unmapped_v1_values_in_metadata() -> None:
-    raw = [
-        {
-            "id": "t",
-            "question": "?",
-            "expected_terms": ["x"],
-            "reference_answer": "x",
-            "question_type": "factual",
-            "evidence": "Sổ tay, dòng 8398",
-        }
-    ]
-    payload = case_to_v2(parse_payload(raw).cases[0])
-    assert "query_type" not in payload
-    assert payload["metadata"] == {"evidence": "Sổ tay, dòng 8398", "legacy_question_type": "factual"}
-
-
-def test_cli_validate_and_convert(tmp_path, capsys) -> None:
-    assert main(["validate", str(EXAMPLE), str(FIXTURES / "ptit_faq.json")]) == 0
-    out = capsys.readouterr().out
-    assert "v2, 6 câu" in out and "v1, 20 câu" in out
-
-    target = tmp_path / "faq.v2.json"
-    assert main(["convert", str(FIXTURES / "ptit_faq.json"), "--out", str(target)]) == 0
-    assert json.loads(target.read_text(encoding="utf-8"))["schema_version"] == 2
-    assert main(["convert", str(FIXTURES / "ptit_faq.json"), "--out", str(target)]) == 2
-    assert main(["convert", str(EXAMPLE), "--out", str(tmp_path / "x.json")]) == 2
+def test_cli_validate(tmp_path, capsys) -> None:
+    assert main(["validate", str(EXAMPLE)]) == 0
+    assert "v2, 6 câu" in capsys.readouterr().out
 
     bad = tmp_path / "bad.json"
     bad.write_text('{"schema_version": 2, "cases": [{"id": "a"}]}', encoding="utf-8")
     assert main(["validate", str(bad)]) == 1
+
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text('[{"id": "a", "question": "?"}]', encoding="utf-8")
+    assert main(["validate", str(EXAMPLE), str(legacy)]) == 1

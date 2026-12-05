@@ -12,162 +12,50 @@ from scripts.evaluate_ragas import (
     load_dataset,
     main,
     normalize_case,
-    validate_ragas_dataset,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_PATH = REPO_ROOT / "documents" / "rag-eval" / "ragas-dataset.schema.json"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
-EXAMPLE_PATH = FIXTURES_DIR / "ragas_dataset_example.json"
+EXAMPLE_PATH = FIXTURES_DIR / "eval_schema_v2_example.json"
 
 
-def _minimal_v1_payload(**overrides) -> dict:
-    payload = {
-        "schema_version": "ragas-1.0",
-        "name": "sample_set",
-        "samples": [
-            {
-                "id": "ptit_001",
-                "user_input": "Địa chỉ cơ sở Hà Nội ở đâu?",
-                "reference": "Km10, Đường Nguyễn Trãi, Hà Đông, Hà Nội.",
-            }
-        ],
-    }
-    payload.update(overrides)
-    return payload
+def test_load_dataset_maps_v2_cases_and_skips_unanswerable() -> None:
+    samples = load_dataset(EXAMPLE_PATH)
+    ids = [sample["id"] for sample in samples]
+
+    assert "ex_unanswerable_cutoff_score" not in ids
+    assert ids[0] == "ex_single_hop_engineer_min_credits"
+    assert len(ids) == 5
+    first = samples[0]
+    assert first["user_input"].endswith("?")
+    assert first["reference"]
+    assert len(first["reference_contexts"]) == 1
+    assert first["question_type"] == "single_hop"
+    assert first["difficulty"] == "easy"
+    assert first["split"] == "dev"
+
+    assert [sample["id"] for sample in load_dataset(EXAMPLE_PATH, split="dev")] == [first["id"]]
+    assert len(load_dataset(EXAMPLE_PATH, split="test")) == 4
 
 
-def test_json_schema_file_is_valid_draft_2020_12_and_accepts_example() -> None:
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    example = json.loads(EXAMPLE_PATH.read_text(encoding="utf-8"))
-
-    jsonschema.Draft202012Validator.check_schema(schema)
-    jsonschema.Draft202012Validator(schema).validate(example)
-
-
-def test_load_dataset_ragas_1_0_example_and_split_filter() -> None:
-    all_samples = load_dataset(EXAMPLE_PATH)
-    assert len(all_samples) == 2
-    assert [s["id"] for s in all_samples] == ["ptit_001", "ptit_002"]
-
-    dev_samples = load_dataset(EXAMPLE_PATH, split="dev")
-    assert [s["id"] for s in dev_samples] == ["ptit_001"]
-
-    test_samples = load_dataset(EXAMPLE_PATH, split="test")
-    assert [s["id"] for s in test_samples] == ["ptit_002"]
-
-
-def test_load_dataset_defaults_missing_split_to_test(tmp_path: Path) -> None:
-    path = tmp_path / "minimal.json"
-    path.write_text(json.dumps(_minimal_v1_payload(), ensure_ascii=False), encoding="utf-8")
-
-    samples = load_dataset(path)
-    assert len(samples) == 1
-    assert samples[0]["split"] == "test"
-    assert len(load_dataset(path, split="test")) == 1
-    assert load_dataset(path, split="dev") == []
-
-
-def test_validate_ragas_dataset_rejects_unknown_keys_and_invalid_fields() -> None:
-    bad_payload = _minimal_v1_payload(
-        extra_root_key=True,
-        samples=[
-            {
-                "id": "bad id!",
-                "user_input": "Hi",
-                "reference": "   ",
-                "reference_context": "wrong singular key",
-                "reference_contexts": [],
-                "question_type": "unknown_type",
-                "difficulty": "extreme",
-                "split": "val",
-                "metadata": {"created_by": "bot", "section": 123},
-            }
-        ],
-    )
-    errors = validate_ragas_dataset(bad_payload)
-    joined = "\n".join(errors)
-
-    assert "unknown keys ['extra_root_key']" in joined
-    assert "unknown keys ['reference_context']" in joined
-    assert ".id:" in joined
-    assert ".user_input:" in joined
-    assert ".reference:" in joined
-    assert ".reference_contexts:" in joined
-    assert ".question_type:" in joined
-    assert ".difficulty:" in joined
-    assert ".split:" in joined
-    assert ".metadata.created_by:" in joined
-    assert ".metadata.section:" in joined
-
-
-def test_validate_ragas_dataset_rejects_duplicate_ids() -> None:
-    payload = _minimal_v1_payload(
-        samples=[
-            {
-                "id": "dup_01",
-                "user_input": "Câu hỏi một?",
-                "reference": "Đáp án một.",
-            },
-            {
-                "id": "dup_01",
-                "user_input": "Câu hỏi hai?",
-                "reference": "Đáp án hai.",
-            },
-        ]
-    )
-    errors = validate_ragas_dataset(payload)
-    assert any("duplicate id 'dup_01'" in err for err in errors)
-
-
-def test_load_dataset_keeps_legacy_fixtures_compatible(tmp_path: Path) -> None:
-    legacy_ragas = tmp_path / "legacy_ragas.json"
-    legacy_ragas.write_text(
-        json.dumps(
-            [
-                {
-                    "id": 1,
-                    "user_input": "Địa chỉ cơ sở Hà Nội ở đâu?",
-                    "reference": "Km10, Đường Nguyễn Trãi, Hà Đông, Hà Nội.",
-                    "reference_context": "Cơ sở Hà Nội: Km10 Nguyễn Trãi.",
-                    "question_type": "factual",
-                    "difficulty": "easy",
-                }
-            ],
-            ensure_ascii=False,
-        ),
+def test_load_dataset_rejects_non_v2_files(tmp_path: Path) -> None:
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text(
+        json.dumps([{"id": "faq_01", "question": "Hỏi?", "reference_answer": "Đáp."}], ensure_ascii=False),
         encoding="utf-8",
     )
-    loaded_ragas = load_dataset(legacy_ragas)
-    assert len(loaded_ragas) == 1
-    normalized_ragas = normalize_case(loaded_ragas[0], 1)
-    assert normalized_ragas["user_input"] == "Địa chỉ cơ sở Hà Nội ở đâu?"
-    assert normalized_ragas["reference_contexts"] == ["Cơ sở Hà Nội: Km10 Nguyễn Trãi."]
+    with pytest.raises(ValueError, match="schema v2"):
+        load_dataset(legacy)
 
-    legacy_faq = tmp_path / "legacy_faq.json"
-    legacy_faq.write_text(
-        json.dumps(
-            [
-                {
-                    "id": "faq_01",
-                    "question": "Tên tiếng Anh của Học viện là gì?",
-                    "expected_terms": ["Posts and Telecommunications Institute of Technology"],
-                    "reference_answer": "Posts and Telecommunications Institute of Technology.",
-                }
-            ],
-            ensure_ascii=False,
-        ),
+    ragas = tmp_path / "ragas.json"
+    ragas.write_text(
+        json.dumps({"schema_version": "ragas-1.0", "name": "x", "samples": []}),
         encoding="utf-8",
     )
-    loaded_faq = load_dataset(legacy_faq)
-    assert len(loaded_faq) == 1
-    normalized_faq = normalize_case(loaded_faq[0], 1)
-    assert normalized_faq["user_input"] == "Tên tiếng Anh của Học viện là gì?"
-    assert normalized_faq["reference"] == "Posts and Telecommunications Institute of Technology."
+    with pytest.raises(ValueError, match="schema_version"):
+        load_dataset(ragas)
 
 
-def test_normalize_case_supports_reference_contexts_list() -> None:
+def test_normalize_case_joins_reference_contexts() -> None:
     sample = {
         "id": "ptit_multi",
         "user_input": "Câu hỏi hai đoạn?",
@@ -182,20 +70,18 @@ def test_normalize_case_supports_reference_contexts_list() -> None:
     assert normalized["reference_context"] == "Đoạn 1.\n\nĐoạn 2."
     assert normalized["split"] == "test"
 
+    with pytest.raises(ValueError, match="reference"):
+        normalize_case({"id": "x", "user_input": "Hỏi?"}, 1)
+
 
 def test_cli_validate_only_mode(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    rc_ok = main(["--dataset", str(EXAMPLE_PATH), "--validate-only"])
-    assert rc_ok == 0
+    assert main(["--dataset", str(EXAMPLE_PATH), "--validate-only"]) == 0
     assert "Valid dataset" in capsys.readouterr().out
 
     bad_path = tmp_path / "invalid.json"
-    bad_path.write_text(
-        json.dumps(_minimal_v1_payload(schema_version="ragas-9.9")),
-        encoding="utf-8",
-    )
-    rc_bad = main(["--dataset", str(bad_path), "--validate-only"])
-    assert rc_bad == 1
-    assert "failed ragas-1.0 schema validation" in capsys.readouterr().err
+    bad_path.write_text(json.dumps({"schema_version": 2, "cases": [{"id": "a"}]}), encoding="utf-8")
+    assert main(["--dataset", str(bad_path), "--validate-only"]) == 1
+    assert "lỗi schema v2" in capsys.readouterr().err
 
 
 def test_resolve_openai_client_kwargs_supports_custom_provider_and_fallbacks() -> None:

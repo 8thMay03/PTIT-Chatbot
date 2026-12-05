@@ -1,6 +1,6 @@
 # Schema test case v2
 
-Định dạng dùng chung cho mọi bộ câu đánh giá RAG. Loader:
+Định dạng duy nhất cho mọi bộ câu đánh giá RAG. Loader:
 [`backend/scripts/eval_dataset.py`](../../backend/scripts/eval_dataset.py) — dùng bởi
 `eval_retrieval`, `eval_confidence`, `evaluate.py`, `evaluate_ragas`. Ví dụ đầy đủ:
 [`backend/tests/fixtures/eval_schema_v2_example.json`](../../backend/tests/fixtures/eval_schema_v2_example.json).
@@ -8,8 +8,11 @@
 ```powershell
 cd backend
 python -m scripts.eval_dataset validate tests\fixtures\eval_schema_v2_example.json
-python -m scripts.eval_dataset convert tests\fixtures\ptit_faq.json --out ptit_faq.v2.json
 ```
+
+Loader chỉ nhận file có `schema_version: 2`. Định dạng v1 (mảng câu với `expected_terms`) và
+ragas-1.0 (`samples` với `user_input`/`reference`) đã bị bỏ cùng các fixture cũ (task
+`2026-12-05-eval-v2-only`).
 
 ## Vì sao có v2
 
@@ -34,7 +37,7 @@ python -m scripts.eval_dataset convert tests\fixtures\ptit_faq.json --out ptit_f
 
 | Trường header | Bắt buộc | Ghi chú |
 |---|---|---|
-| `schema_version` | có | phải là `2`; file không có trường này được đọc như v1 |
+| `schema_version` | có | phải là `2`; file thiếu trường này hoặc khác `2` bị từ chối |
 | `name` | không | mặc định tên file; ghi vào báo cáo `dataset.name` |
 | `description` | không | |
 | `corpus` | không | object tự do; nên ghi tài liệu và fingerprint kho lúc gắn nhãn |
@@ -110,28 +113,12 @@ Với từng nhóm, rank của nhóm = vị trí context đầu tiên (từ 1) t
 | `evaluate.py` hit | mọi nhóm nằm trong top-k | |
 | `evaluate.py` keyword recall | tỉ lệ slot (của mọi nhóm) xuất hiện trong câu trả lời | |
 
-## Đọc file v1
+## Dùng cho Ragas
 
-File không có `schema_version` (mảng câu, hoặc object bọc `data/samples/cases/questions`) được
-chuẩn hóa trong bộ nhớ, **giữ nguyên ngữ nghĩa cũ của từng script**:
-
-| Trường v1 | → v2 |
-|---|---|
-| `question` / `user_input` | `query` |
-| `expected_terms` | `per_term` (`eval_retrieval`, `eval_confidence`, `convert`): mỗi term một nhóm → trúng khi một term xuất hiện, coverage theo term như cũ. `single_group` (`evaluate.py`): mọi term là slot của một nhóm → một context phải chứa đủ, như cũ |
-| `reference_answer` / `reference` | `ground_truth` |
-| `reference_context` | `reference_contexts: [{content}]` |
-| `answerable`, `category`, `why_unanswerable`, `probe_terms` | `answerable`, `unanswerable.{category, reason, probe_terms}` |
-| `question_type` | `query_type` (giá trị tự do trong bộ nhớ; khi convert, giá trị ngoài enum chuyển vào `metadata.legacy_question_type`) |
-| `difficulty`, `source` | `metadata.difficulty`, `metadata.source` |
-| khóa khác (`evidence` của `table_questions`, `answer_terms`, …) | giữ trong `metadata` khi convert |
-
-Kiểm chứng (task `2026-11-27-eval-schema-v2`): `eval_retrieval` bm25/hybrid trên `ptit_ragas_100`,
-`ptit_rag_300` và `eval_confidence` mặc định cho kết quả từng câu giống hệt trước khi đổi loader.
-
-`convert` không tự gắn `query_type`, `split` hay neo Điều — các trường đó cần người gắn nhãn. Một
-file v1 convert xong rồi đọc ở `evaluate.py` sẽ theo ngữ nghĩa v2 (mỗi term một nhóm, các nhóm có
-thể nằm ở context khác nhau) thay vì "một context chứa đủ" của v1.
+`evaluate_ragas` ánh xạ mỗi câu có đáp án sang mẫu Ragas: `query` → `user_input`,
+`ground_truth` → `reference`, `reference_contexts[].content` → `reference_contexts`;
+`query_type`, `metadata.difficulty` và `split` được giữ để chia lát báo cáo. Câu
+`answerable: false` bị bỏ qua vì các metric Ragas cần câu trả lời tham chiếu.
 
 ## Ví dụ một câu đầy đủ
 
