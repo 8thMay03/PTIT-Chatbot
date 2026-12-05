@@ -8,6 +8,7 @@ from app.ingestion.chunker import (
     _table_cells_safe,
     compose_search_text,
     find_table_coverage_issues,
+    split_fixed,
     split_parent_child,
     split_text,
 )
@@ -1278,3 +1279,72 @@ def test_clean_text_never_touches_tables_and_fences() -> None:
 
     assert "| Mục lục | Trang |" in cleaned
     assert "CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM" in cleaned
+
+
+def _assert_exact_windows(text: str, chunks, size: int) -> None:
+    for chunk in chunks:
+        assert text[chunk.start : chunk.end] == chunk.text
+        assert 0 <= chunk.start < chunk.end <= len(text)
+        assert len(chunk.text) <= size
+        assert chunk.text == chunk.text.strip()
+    assert [chunk.index for chunk in chunks] == list(range(len(chunks)))
+    covered = [False] * len(text)
+    for chunk in chunks:
+        covered[chunk.start : chunk.end] = [True] * (chunk.end - chunk.start)
+    assert all(covered[i] or text[i].isspace() for i in range(len(text)))
+
+
+def test_split_fixed_windows_are_exact_slices_covering_text() -> None:
+    words = " ".join(f"từ{i}" for i in range(400))
+    text = f"  # Tiêu đề\n\n{words}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n  "
+
+    chunks = split_fixed(text, 120, 30)
+
+    assert len(chunks) > 5
+    _assert_exact_windows(text, chunks, 120)
+    # Gối tối đa `overlap` ký tự và luôn tiến về phía trước.
+    for previous, current in zip(chunks, chunks[1:]):
+        assert previous.start < current.start
+        assert current.start >= previous.end - 30
+
+
+def test_split_fixed_ends_windows_at_whitespace() -> None:
+    text = "alpha beta gamma delta epsilon zeta eta theta"
+
+    chunks = split_fixed(text, 12, 0)
+
+    assert [chunk.text for chunk in chunks] == ["alpha beta", "gamma delta", "epsilon zeta", "eta theta"]
+
+
+def test_split_fixed_hard_cuts_tokens_longer_than_window() -> None:
+    text = "https://daotao.ptit.edu.vn/" + "x" * 50 + " tail"
+
+    chunks = split_fixed(text, 20, 5)
+
+    _assert_exact_windows(text, chunks, 20)
+    assert chunks[-1].text.endswith("tail")
+
+
+@pytest.mark.parametrize("overlap", [10, 20, 500])
+def test_split_fixed_terminates_when_overlap_reaches_window(overlap: int) -> None:
+    text = " ".join(["abcdefgh"] * 60)
+
+    chunks = split_fixed(text, 20, overlap)
+
+    _assert_exact_windows(text, chunks, 20)
+    assert all(a.start < b.start for a, b in zip(chunks, chunks[1:]))
+
+
+@pytest.mark.parametrize("text", ["", "   \n\t  "])
+def test_split_fixed_skips_blank_text(text: str) -> None:
+    assert split_fixed(text, 100, 10) == []
+
+
+def test_split_fixed_keeps_short_text_as_one_chunk() -> None:
+    text = "\n  Điều 1. Phạm vi điều chỉnh  \n"
+
+    chunks = split_fixed(text, 900, 150)
+
+    assert len(chunks) == 1
+    assert chunks[0].text == "Điều 1. Phạm vi điều chỉnh"
+    assert text[chunks[0].start : chunks[0].end] == chunks[0].text
