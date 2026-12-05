@@ -426,6 +426,65 @@ def test_document_list_has_business_metadata_and_chunk_counts(api_db, admin_clie
     assert chunks["chunks"][0]["chunk_strategy"] == "legal"
 
 
+def _add_fixed_chunks(session_factory, doc_id: str, count: int) -> None:
+    with session_factory() as session:
+        for index in range(count):
+            session.add(
+                Chunk(
+                    id=f"{doc_id}::fixed-{index}",
+                    document_id=doc_id,
+                    chunk_index=index,
+                    text=f"Đoạn cố định {index}.",
+                    search_text=f"Đoạn cố định {index}.",
+                    vector_id=f"vf-{doc_id}-{index}",
+                    chunk_strategy="fixed",
+                    start_offset=index * 10,
+                    end_offset=index * 10 + 9,
+                    chunk_metadata={"source_name": f"{doc_id}.md"},
+                )
+            )
+        session.commit()
+
+
+def test_admin_counts_only_legal_chunks_and_lists_each_strategy(api_db, admin_client) -> None:
+    _seed_documents(api_db)
+    _add_fixed_chunks(api_db, "d-old", 3)
+    with api_db() as session:
+        # Tài liệu chưa chia đoạn vẫn phải có trong danh sách.
+        session.add(Document(id="d-empty", dataset_id="g1", source_path="d-empty.md", content_hash="e", status="needs_review"))
+        session.commit()
+
+    docs = {d["id"]: d for d in admin_client.get("/api/documents").json()["documents"]}
+    assert docs["d-old"]["chunk_count"] == 1
+    assert docs["d-empty"]["chunk_count"] == 0
+    assert docs["d-old"]["stale_chunk_count"] <= docs["d-old"]["chunk_count"]
+    assert admin_client.get("/api/documents/d-old").json()["chunk_count"] == 1
+    group = next(g for g in admin_client.get("/api/datasets").json()["datasets"] if g["id"] == "g1")
+    assert group["chunk_count"] == 2  # d-old + d-new, chỉ bộ legal
+
+    legal = admin_client.get("/api/documents/d-old/chunks").json()
+    assert legal["total"] == 1 and [c["chunk_strategy"] for c in legal["chunks"]] == ["legal"]
+    assert legal["strategy_counts"] == {"legal": 1, "fixed": 3}
+    fixed = admin_client.get("/api/documents/d-old/chunks", params={"strategy": "fixed", "limit": 2}).json()
+    assert fixed["total"] == 3
+    assert [c["id"] for c in fixed["chunks"]] == ["d-old::fixed-0", "d-old::fixed-1"]
+    assert (fixed["chunks"][1]["start_offset"], fixed["chunks"][1]["end_offset"]) == (10, 19)
+    assert admin_client.get("/api/documents/d-old/chunks", params={"strategy": "khac"}).status_code == 422
+
+
+def test_embedding_coverage_counts_both_strategies(api_db) -> None:
+    from app.db.repositories import count_stale_chunks_by_document, embedding_coverage
+
+    _seed_documents(api_db)
+    _add_fixed_chunks(api_db, "d-old", 3)
+    with api_db() as session:
+        coverage = embedding_coverage(session, "sig")
+        assert coverage["total_chunks"] == 5
+        assert coverage["stale_chunks"] == 5 <= coverage["total_chunks"]
+        assert count_stale_chunks_by_document(session, "sig", strategy="legal") == {"d-old": 1, "d-new": 1}
+        assert count_stale_chunks_by_document(session, "sig")["d-old"] == 4
+
+
 def test_config_experiment_flags_round_trip_and_clear_cache(api_db, admin_client, monkeypatch) -> None:
     calls = {"clear": 0}
     monkeypatch.setattr(answer_cache, "clear_all", lambda session: calls.__setitem__("clear", calls["clear"] + 1) or 0)

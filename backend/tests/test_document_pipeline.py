@@ -207,7 +207,8 @@ def test_reparse_moved_document_preserves_identity(
         assert documents[0].created_at == created_at
         assert documents[0].document_metadata["source"] == moved.as_posix()
         chunks = session.scalars(select(Chunk)).all()
-        assert len(chunks) == result["chunk_count"] > 0
+        # chunk_count chỉ tính bộ legal; bộ fixed được ghi song song.
+        assert len([chunk for chunk in chunks if chunk.chunk_strategy == "legal"]) == result["chunk_count"] > 0
         assert {chunk.vector_id for chunk in chunks} == set(store.added)
         assert all(chunk.document_id == first["id"] for chunk in chunks)
         assert all("Nội dung mới" in chunk.text for chunk in chunks)
@@ -458,11 +459,13 @@ def _document_row(engine, document_id: str) -> Document:
         return session.get(Document, document_id, options=[undefer(Document.parsed_text)])
 
 
-def _chunk_texts(engine, document_id: str) -> list[str]:
+def _chunk_texts(engine, document_id: str, strategy: str | None = "legal") -> list[str]:
+    """Nội dung đoạn của tài liệu; mặc định bộ legal (khớp chunk_count), ``None`` = cả hai bộ."""
+    query = select(Chunk.text).where(Chunk.document_id == document_id)
+    if strategy is not None:
+        query = query.where(Chunk.chunk_strategy == strategy)
     with sessionmaker(bind=engine)() as session:
-        return list(
-            session.scalars(select(Chunk.text).where(Chunk.document_id == document_id).order_by(Chunk.chunk_index))
-        )
+        return list(session.scalars(query.order_by(Chunk.chunk_index)))
 
 
 def test_upload_only_parses_and_waits_for_chunking(upload_pipeline, monkeypatch):
@@ -535,7 +538,7 @@ def test_chunk_document_reads_stored_markdown_without_parsing(upload_pipeline, m
     texts = _chunk_texts(engine, item["id"])
     assert len(texts) == result["chunk_count"]
     assert any("stored parser output" in text for text in texts)
-    assert len(store.added) == result["chunk_count"]
+    assert len(store.added) == len(_chunk_texts(engine, item["id"], strategy=None))
 
 
 def test_chunk_document_requires_stored_markdown(upload_pipeline):
@@ -659,7 +662,9 @@ def test_chunk_documents_rechunks_from_stored_markdown(upload_pipeline, monkeypa
 
     assert result["documents"] == 2
     assert result["skipped"] == 1
-    assert result["chunks"] == len(_chunk_texts(engine, first["id"])) + len(_chunk_texts(engine, second["id"]))
+    assert result["chunks"] == len(_chunk_texts(engine, first["id"], strategy=None)) + len(
+        _chunk_texts(engine, second["id"], strategy=None)
+    )
     assert len(_chunk_texts(engine, first["id"])) > first["chunk_count"]
     assert _document_row(engine, first["id"]).status == "active"
     assert _document_row(engine, second["id"]).status == "active"

@@ -11,7 +11,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 import anyio
@@ -104,6 +104,7 @@ from app.db.models import Feedback, Message, User
 from app.db.repositories import (
     DatasetConflict,
     DatasetNotFound,
+    DEFAULT_CHUNK_STRATEGY,
     add_message,
     add_message_sources,
     claim_anonymous_conversations,
@@ -919,8 +920,12 @@ def get_documents(
         if session.get(_Dataset, dataset_id) is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy dataset.")
     rows = list_documents(session, dataset_id=dataset_id)
+    # Dòng tài liệu chỉ tính bộ legal, cùng phạm vi với chunk_count.
     stale = count_stale_chunks_by_document(
-        session, embedding_runtime.signature(), document_ids=[document.id for document, _count in rows]
+        session,
+        embedding_runtime.signature(),
+        document_ids=[document.id for document, _count in rows],
+        strategy=DEFAULT_CHUNK_STRATEGY,
     )
     audiences = _document_audiences(session, [document.id for document, _count in rows])
     documents = [
@@ -973,7 +978,9 @@ def get_document(document_id: str, session: Session = Depends(get_session)) -> D
         except Exception:
             pass
 
-    stale = count_stale_chunks_by_document(session, embedding_runtime.signature(), document_ids=[document.id])
+    stale = count_stale_chunks_by_document(
+        session, embedding_runtime.signature(), document_ids=[document.id], strategy=DEFAULT_CHUNK_STRATEGY
+    )
     return DocumentDetail(
         **_document_payload(document, chunk_count, stale.get(document.id, 0)), preview=preview, full_text=full_text
     )
@@ -1005,14 +1012,14 @@ def get_document_chunks_api(
     document_id: str,
     offset: int = 0,
     limit: int = 200,
+    strategy: Literal["legal", "fixed"] = DEFAULT_CHUNK_STRATEGY,
     session: Session = Depends(get_session),
 ) -> DocumentChunksResponse:
     row = get_document_with_chunk_count(session, document_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy tài liệu.")
 
-    document, chunk_count = row
-    chunk_models = get_document_chunks(session, document_id, offset=offset, limit=limit)
+    chunk_models = get_document_chunks(session, document_id, offset=offset, limit=limit, strategy=strategy)
     items = [
         ChunkItem(
             id=c.id,
@@ -1022,6 +1029,8 @@ def get_document_chunks_api(
             token_count=c.token_count,
             chunk_metadata=c.chunk_metadata,
             chunk_strategy=getattr(c, "chunk_strategy", None),
+            start_offset=c.start_offset,
+            end_offset=c.end_offset,
             section_path=getattr(c, "section_path", None),
             academic_year=getattr(c, "academic_year", None),
             expiry_date=getattr(c, "expiry_date", None),
@@ -1038,7 +1047,7 @@ def get_document_chunks_api(
             select(Chunk.chunk_strategy, func.count(Chunk.id)).where(Chunk.document_id == document_id).group_by(Chunk.chunk_strategy)
         ).all()
     )
-    return DocumentChunksResponse(total=chunk_count, chunks=items, strategy_counts=counts)
+    return DocumentChunksResponse(total=counts.get(strategy, 0), chunks=items, strategy_counts=counts)
 
 
 @router.get("/documents/{document_id}/file", dependencies=[Depends(require_admin)])

@@ -189,15 +189,14 @@ describe("DocumentPage", () => {
     expect(labels).not.toContain("Xóa tài liệu");
   });
 
-  it("chọn chiến lược chia cố định thì lọc đúng đoạn và đếm theo strategy_counts", async () => {
-    mockDocuments.chunks.mockResolvedValue({
-      total: 2,
-      chunks: [
-        { id: "ck1", chunk_index: 0, section_path: "Chương I > Điều 1", text: "Đoạn theo điều", chunk_strategy: "legal" },
-        { id: "ck2", chunk_index: 1, section_path: null, text: "Đoạn chia cố định", chunk_strategy: "fixed" },
-      ],
-      strategy_counts: { legal: 1, fixed: 1 },
-    });
+  it("chọn chiến lược chia cố định thì tải bộ đoạn đó từ API và đếm theo strategy_counts", async () => {
+    const byStrategy = {
+      legal: { id: "ck1", chunk_index: 0, section_path: "Chương I > Điều 1", text: "Đoạn theo điều", chunk_strategy: "legal" },
+      fixed: { id: "ck2", chunk_index: 0, section_path: null, text: "Đoạn chia cố định", chunk_strategy: "fixed" },
+    };
+    mockDocuments.chunks.mockImplementation((_docId: string, strategy: "legal" | "fixed") =>
+      Promise.resolve({ total: 1, chunks: [byStrategy[strategy]], strategy_counts: { legal: 1, fixed: 1 } }),
+    );
 
     await act(async () => {
       root.render(<DocumentPage id="doc1" />);
@@ -216,6 +215,10 @@ describe("DocumentPage", () => {
 
     await vi.waitFor(() => expect(container.textContent).toContain("Đoạn chia cố định"));
     expect(container.textContent).not.toContain("Đoạn theo điều");
+    expect(mockDocuments.chunks).toHaveBeenNthCalledWith(1, "doc1", "legal", expect.any(AbortSignal));
+    expect(mockDocuments.chunks).toHaveBeenLastCalledWith("doc1", "fixed", expect.any(AbortSignal));
+    // Đổi tab chỉ tải lại đoạn, không tải lại thông tin tài liệu.
+    expect(mockDocuments.metadata).toHaveBeenCalledTimes(1);
   });
 
   it("trỏ vào đoạn thì tô đúng phần đó trong bản Markdown, rời chuột thì bỏ tô", async () => {

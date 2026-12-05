@@ -230,11 +230,17 @@ export interface BulkParseResult {
 /** Nội dung ZIP khi tải hàng loạt: bản Markdown đã trích xuất hoặc tệp gốc đã tải lên. */
 export type BulkDownloadKind = "markdown" | "original";
 
+/** Cách chia đoạn: `legal` theo Điều/Khoản (mặc định), `fixed` cửa sổ ký tự cố định (RAG cơ bản). */
+export type ChunkStrategy = "legal" | "fixed";
+
 export interface ChunkItem {
   id: string;
   chunk_index: number;
   text: string;
-  chunk_strategy: "legal" | "fixed" | null;
+  chunk_strategy: ChunkStrategy | null;
+  /** Vị trí [start, end) trong văn bản đã trích xuất; null khi chưa định vị được. */
+  start_offset?: number | null;
+  end_offset?: number | null;
   section_path: string | null;
   academic_year: string | null;
   expiry_date: string | null;

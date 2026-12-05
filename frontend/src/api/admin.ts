@@ -5,6 +5,7 @@ import type {
   BulkDeleteResult,
   BulkDownloadKind,
   BulkParseResult,
+  ChunkStrategy,
   ConnectionTestPayload,
   ConnectionTestResult,
   DocumentChunks,
@@ -77,8 +78,9 @@ export const documents = {
   updateMetadata: (docId: string, payload: DocumentMetadataUpdate) =>
     api<DocumentMetadata>(`documents/${id(docId)}/metadata`, { method: "PATCH", body: payload }),
   chunk: (docId: string) => api<DocumentItem>(`documents/${id(docId)}/chunk`, { method: "POST", timeout: 600_000 }),
-  chunks: (docId: string, signal?: AbortSignal) =>
-    api<DocumentChunks>(`documents/${id(docId)}/chunks`, { query: { limit: 200 }, signal }),
+  /** Đoạn của một bộ (`legal` theo Điều/Khoản, `fixed` chia cố định); `total` đếm theo bộ đó. */
+  chunks: (docId: string, strategy: ChunkStrategy, signal?: AbortSignal) =>
+    api<DocumentChunks>(`documents/${id(docId)}/chunks`, { query: { limit: 200, strategy }, signal }),
   markdown: (docId: string, signal?: AbortSignal) => api<DocumentMarkdown>(`documents/${id(docId)}/markdown`, { signal }),
   /** Bản Markdown đã lưu dưới dạng tệp `.md` để tải về (blob). */
   markdownFile: (docId: string) =>

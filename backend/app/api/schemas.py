@@ -196,6 +196,9 @@ class ChunkItem(BaseModel):
     chunk_metadata: dict | None = None
     # Cột chunks mục 2.6 cho màn các đoạn đã chia (UC07 b7).
     chunk_strategy: str | None = None
+    # Vị trí [start, end) trong văn bản đã trích xuất (documents.extracted_text).
+    start_offset: int | None = None
+    end_offset: int | None = None
     section_path: str | None = None
     academic_year: str | None = None
     expiry_date: date | None = None

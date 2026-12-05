@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from pathlib import Path
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -121,7 +121,7 @@ def update_dataset(
 def get_dataset_stats(
     session: Session, dataset_id: str
 ) -> tuple[int, int, int, int | None]:
-    """Trả (số tài liệu, số đoạn, số chờ chia đoạn, dung lượng bytes|None)."""
+    """Trả (số tài liệu, số đoạn ``legal``, số chờ chia đoạn, dung lượng bytes|None)."""
     from sqlalchemy import func as sa_func
 
     doc_count = session.scalar(
@@ -131,7 +131,7 @@ def get_dataset_stats(
         select(sa_func.count())
         .select_from(Chunk)
         .join(Document, Chunk.document_id == Document.id)
-        .where(Document.dataset_id == dataset_id)
+        .where(Document.dataset_id == dataset_id, Chunk.chunk_strategy == DEFAULT_CHUNK_STRATEGY)
     ) or 0
     pending_count = session.scalar(
         select(sa_func.count())
@@ -220,8 +220,13 @@ def count_stale_chunks_by_document(
     *,
     dataset_id: str | None = None,
     document_ids: list[str] | None = None,
+    strategy: str | None = None,
 ) -> dict[str, int]:
-    """Số đoạn cần nhúng lại của từng tài liệu (tài liệu không có đoạn nào cần thì vắng mặt)."""
+    """Số đoạn cần nhúng lại của từng tài liệu (tài liệu không có đoạn nào cần thì vắng mặt).
+
+    ``strategy``: chỉ đếm một bộ đoạn (dòng tài liệu hiển thị ``legal``); ``None`` đếm mọi
+    bộ, khớp với việc nhúng lại xử lý cả hai bộ.
+    """
     if document_ids is not None and not document_ids:
         return {}
     query = (
@@ -229,6 +234,8 @@ def count_stale_chunks_by_document(
         .where(stale_chunk_condition(signature))
         .group_by(Chunk.document_id)
     )
+    if strategy is not None:
+        query = query.where(Chunk.chunk_strategy == strategy)
     if dataset_id is not None:
         query = query.join(Document, Chunk.document_id == Document.id).where(Document.dataset_id == dataset_id)
     if document_ids is not None:
@@ -237,7 +244,10 @@ def count_stale_chunks_by_document(
 
 
 def embedding_coverage(session: Session, signature: str | None, *, dataset_id: str | None = None) -> dict:
-    """``{total_chunks, stale_chunks, stale_documents}`` của một dataset hoặc toàn kho."""
+    """``{total_chunks, stale_chunks, stale_documents}`` của một dataset hoặc toàn kho.
+
+    Tính cả hai bộ đoạn (legal, fixed) vì nhúng lại xử lý cả hai, nên ``stale ≤ total``.
+    """
     total_query = select(func.count(Chunk.id))
     if dataset_id is not None:
         total_query = total_query.join(Document, Chunk.document_id == Document.id).where(
@@ -304,6 +314,9 @@ class ChunkRecord:
     section_path: str | None = None
 
 
+# Số đoạn hiển thị cho quản trị chỉ tính bộ legal; bộ fixed là bản sao song song để thực nghiệm.
+DEFAULT_CHUNK_STRATEGY = "legal"
+
 # Độ dài cột chunks.section_path (VARCHAR(500)); Postgres từ chối chuỗi dài hơn.
 SECTION_PATH_MAX_LENGTH = 500
 
@@ -353,7 +366,7 @@ def list_documents(
     chunk_count = func.count(Chunk.id).label("chunk_count")
     query = (
         select(Document, chunk_count)
-        .outerjoin(Chunk, Chunk.document_id == Document.id)
+        .outerjoin(Chunk, _legal_chunks_of_document())
         .group_by(Document.id)
         .order_by(Document.updated_at.desc(), Document.title.asc())
     )
@@ -363,11 +376,17 @@ def list_documents(
     return [(document, count) for document, count in rows]
 
 
+def _legal_chunks_of_document():
+    # Điều kiện chiến lược phải nằm trong ON của outerjoin: đặt ở WHERE sẽ loại mất
+    # tài liệu chưa có đoạn nào (processing / needs_review).
+    return and_(Chunk.document_id == Document.id, Chunk.chunk_strategy == DEFAULT_CHUNK_STRATEGY)
+
+
 def get_document_with_chunk_count(session: Session, document_id: str) -> tuple[Document, int] | None:
     chunk_count = func.count(Chunk.id).label("chunk_count")
     row = session.execute(
         select(Document, chunk_count)
-        .outerjoin(Chunk, Chunk.document_id == Document.id)
+        .outerjoin(Chunk, _legal_chunks_of_document())
         .where(Document.id == document_id)
         .group_by(Document.id)
     ).first()
@@ -594,7 +613,7 @@ def get_document_preview_text(session: Session, document_id: str, limit: int = 2
     texts = list(
         session.scalars(
             select(Chunk.text)
-            .where(Chunk.document_id == document_id)
+            .where(Chunk.document_id == document_id, Chunk.chunk_strategy == DEFAULT_CHUNK_STRATEGY)
             .order_by(Chunk.chunk_index)
             .limit(4)
         )
@@ -612,7 +631,7 @@ def get_document_full_text(session: Session, document_id: str) -> str | None:
     texts = list(
         session.scalars(
             select(Chunk.text)
-            .where(Chunk.document_id == document_id)
+            .where(Chunk.document_id == document_id, Chunk.chunk_strategy == DEFAULT_CHUNK_STRATEGY)
             .order_by(Chunk.chunk_index.asc())
         ).all()
     )
@@ -626,11 +645,12 @@ def get_document_chunks(
     document_id: str,
     offset: int = 0,
     limit: int = 100,
+    strategy: str = DEFAULT_CHUNK_STRATEGY,
 ) -> list[Chunk]:
     return list(
         session.scalars(
             select(Chunk)
-            .where(Chunk.document_id == document_id)
+            .where(Chunk.document_id == document_id, Chunk.chunk_strategy == strategy)
             .order_by(Chunk.chunk_index)
             .offset(offset)
             .limit(limit)
