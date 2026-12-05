@@ -500,7 +500,7 @@ def test_resolve_source_path_ignores_same_name_file_in_other_dataset(tmp_path, m
     assert uploads.resolve_source_path("data/raw/z.md") == moved.resolve()
 
 
-def test_rechunk_and_reparse_dataset_skip_superseded_and_deleted_documents(tmp_path, monkeypatch):
+def test_rechunk_and_reparse_dataset_skip_superseded_documents(tmp_path, monkeypatch):
     pipe, engine, _store = _pipeline(tmp_path, monkeypatch)
     from app.db.repositories import create_dataset
     from app.retrieval import bm25 as bm25_module
@@ -520,23 +520,23 @@ def test_rechunk_and_reparse_dataset_skip_superseded_and_deleted_documents(tmp_p
     new_doc = pipe.parse_upload("new.md", "# Quy chế mới\nMức học phí mới 200k".encode(), dataset_id=ds_id)
     extra1 = pipe.parse_upload("lib.md", "# Thư viện\nGiờ mở cửa phòng đọc".encode(), dataset_id=ds_id)
     extra2 = pipe.parse_upload("dorm.md", "# Ký túc xá\nNội quy khu nội trú".encode(), dataset_id=ds_id)
-    deleted_doc = pipe.parse_upload("del.md", "# Tài liệu xóa\nThông tin đã gỡ".encode(), dataset_id=ds_id)
+    removed_doc = pipe.parse_upload("del.md", "# Tài liệu xóa\nThông tin đã gỡ".encode(), dataset_id=ds_id)
     pipe.chunk_documents(dataset_id=ds_id)
 
     with TestSession() as session:
         session.get(Document, old_doc["id"]).status = "superseded"
-        session.get(Document, deleted_doc["id"]).status = "deleted"
+        session.get(Document, removed_doc["id"]).status = "superseded"
         session.commit()
 
-    # Chia đoạn lại cả nhóm: bản cũ & bản đã xóa bị bỏ qua, không sống lại thành active.
+    # Chia đoạn lại cả nhóm: bản cũ bị bỏ qua, không sống lại thành active.
     rechunk = pipe.chunk_documents(dataset_id=ds_id)
     assert rechunk["documents"] == 3
     with TestSession() as session:
         assert session.get(Document, old_doc["id"]).status == "superseded"
-        assert session.get(Document, deleted_doc["id"]).status == "deleted"
+        assert session.get(Document, removed_doc["id"]).status == "superseded"
         assert session.get(Document, new_doc["id"]).status == "active"
 
-    # Parse lại cả nhóm: cũng bỏ qua bản superseded và deleted.
+    # Parse lại cả nhóm: cũng bỏ qua bản superseded.
     from app.ingestion.jobs import parse_jobs as _jobs
 
     enqueued: list[str] = []
@@ -547,11 +547,11 @@ def test_rechunk_and_reparse_dataset_skip_superseded_and_deleted_documents(tmp_p
     pipe.enqueue_dataset_parse(ds_id)
     assert set(enqueued) == {new_doc["id"], extra1["id"], extra2["id"]}
 
-    # Truy xuất vector & BM25 không trả về bản superseded hay deleted.
+    # Truy xuất vector & BM25 không trả về bản superseded.
     query_vec = HashEmbeddingModel().embed(["học phí cũ thông tin đã gỡ"])[0]
     vec_doc_ids = {hit["document_id"] for hit in pipe.vector_store.search(query_vec, top_k=10, dataset_ids=[ds_id])}
     assert old_doc["id"] not in vec_doc_ids
-    assert deleted_doc["id"] not in vec_doc_ids
+    assert removed_doc["id"] not in vec_doc_ids
     assert vec_doc_ids <= {new_doc["id"], extra1["id"], extra2["id"]}
     assert new_doc["id"] in vec_doc_ids
 

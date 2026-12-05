@@ -5,7 +5,6 @@ import type { SourceDetail } from "@/api/types";
 
 const STATUS_NOTE: Partial<Record<SourceDetail["status"], string>> = {
   superseded: "đã được thay thế",
-  deleted: "đã bị xóa",
 };
 
 export function ReplacedBanner({ detail }: { detail: SourceDetail | null }) {

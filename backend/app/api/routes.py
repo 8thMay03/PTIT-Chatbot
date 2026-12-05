@@ -1327,7 +1327,7 @@ def move_documents(request: MoveDocumentsRequest) -> MoveDocumentsResponse:
 # ==========================================
 @router.post("/documents/bulk-delete", response_model=BulkDeleteResponse, dependencies=[Depends(require_admin)])
 def bulk_delete_documents(request: BulkDocumentsRequest) -> BulkDeleteResponse:
-    """Xóa mềm bản đang dùng; xóa hẳn bản đã xóa/chưa trích xuất; bỏ qua bản đã bị thay thế."""
+    """Xóa hẳn các tài liệu được chọn; bỏ qua bản đã bị thay thế hoặc đang trích xuất."""
     result = ingestion_pipeline.bulk_delete_documents(request.document_ids)
     return BulkDeleteResponse(**result)
 

@@ -57,7 +57,7 @@ CREATE TABLE documents (
     created_at      TIMESTAMP WITH TIME ZONE NOT NULL,
     updated_at      TIMESTAMP WITH TIME ZONE NOT NULL,
     CONSTRAINT pk_documents PRIMARY KEY (id),
-    CONSTRAINT ck_documents_status CHECK (status IN ('processing', 'needs_review', 'active', 'superseded', 'deleted')),
+    CONSTRAINT ck_documents_status CHECK (status IN ('processing', 'needs_review', 'active', 'superseded')),
     CONSTRAINT ck_documents_file_type CHECK (file_type IN ('pdf', 'docx', 'image')),
     CONSTRAINT ck_documents_dates CHECK (expiry_date IS NULL OR expiry_date >= issued_date),
     CONSTRAINT fk_documents_group FOREIGN KEY (group_id) REFERENCES knowledge_groups (id),
@@ -230,8 +230,8 @@ COMMENT ON COLUMN documents.source IS 'Nguồn văn bản (đơn vị ban hành,
 COMMENT ON COLUMN documents.is_official IS 'Văn bản chính thức (quyết định, thông báo của phòng ban); sai = tài liệu tổng hợp. Truy xuất ưu tiên nguồn chính thức (Bảng 3)';
 COMMENT ON COLUMN documents.issued_date IS 'Ngày ban hành';
 COMMENT ON COLUMN documents.expiry_date IS 'Ngày hết hạn (thông báo lịch thi, hạn nộp); quá ngày thì không truy xuất — QT3';
-COMMENT ON COLUMN documents.supersedes_id IS 'Phiên bản cũ bị văn bản này thay thế; một bản cũ chỉ có một bản thay chưa bị xóa (chỉ mục UNIQUE bộ phận) — CN08';
-COMMENT ON COLUMN documents.status IS 'processing | needs_review | active | superseded | deleted (xóa mềm, giữ đoạn cho lịch sử)';
+COMMENT ON COLUMN documents.supersedes_id IS 'Phiên bản cũ bị văn bản này thay thế; một bản cũ chỉ có một bản thay (chỉ mục UNIQUE bộ phận) — CN08';
+COMMENT ON COLUMN documents.status IS 'processing | needs_review | active | superseded; xóa tài liệu là xóa hẳn khỏi kho';
 COMMENT ON COLUMN documents.extracted_text IS 'Nội dung trích xuất (quản trị viên kiểm tra bản scan) — CN10';
 
 COMMENT ON TABLE chunks IS 'Đoạn văn bản chia theo Chương/Điều/Khoản, kèm vector và văn bản đã tách từ — CN12';

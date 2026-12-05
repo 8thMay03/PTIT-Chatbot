@@ -148,7 +148,8 @@ def test_document_validity_qt3() -> None:
     assert is_document_valid("active", today, today)
     assert not is_document_valid("active", today - timedelta(days=1), today)
     assert not is_document_valid("superseded", None, today)
-    assert not is_document_valid("deleted", None, today)
+    # Chỉ còn bản bị thay thế là không hợp lệ; tài liệu đã xóa thì không còn trong kho.
+    assert is_document_valid("active", None, today)
 
 
 @pytest.mark.parametrize("mode, vector_calls, keyword_calls", [("vector", 1, 0), ("bm25", 0, 1), ("hybrid", 1, 1)])

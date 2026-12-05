@@ -327,10 +327,9 @@ class SkippedDocument(BaseModel):
 
 
 class BulkDeleteResponse(BaseModel):
-    """`soft_deleted` chuyển sang trạng thái đã xóa; `purged` bị xóa hẳn khỏi kho."""
+    """`deleted` bị xóa hẳn khỏi kho cùng đoạn và tệp nguồn; `skipped` kèm lý do giữ lại."""
 
-    soft_deleted: list[str] = Field(default_factory=list)
-    purged: list[str] = Field(default_factory=list)
+    deleted: list[str] = Field(default_factory=list)
     skipped: list[SkippedDocument] = Field(default_factory=list)
 
 

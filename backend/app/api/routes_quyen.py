@@ -530,7 +530,7 @@ class DocumentMetadataResponse(BaseModel):
 def _metadata_payload(session: Session, document: Document) -> DocumentMetadataResponse:
     audiences = session.scalars(select(Audience).where(Audience.document_id == document.id)).all()
     superseded_by = session.scalar(
-        select(Document.id).where(Document.supersedes_id == document.id, Document.status != "deleted")
+        select(Document.id).where(Document.supersedes_id == document.id)
     )
     return DocumentMetadataResponse(
         id=document.id,
@@ -603,18 +603,6 @@ def update_document_metadata(
     return _metadata_payload(session, document)
 
 
-@router.post("/documents/{document_id}/soft-delete", response_model=DocumentMetadataResponse, dependencies=[Depends(require_admin)])
-def soft_delete_document(document_id: str, session: Session = Depends(get_session)) -> DocumentMetadataResponse:
-    """Xóa mềm: giữ đoạn cho lịch sử hội thoại, không còn được truy xuất (QT3), hủy đệm (QT6)."""
-    document = _get_document(session, document_id)
-    document.status = "deleted"
-    document.updated_at = datetime.now(timezone.utc)
-    answer_cache.invalidate_documents(session, [document.id])
-    session.commit()
-    invalidate_bm25_cache()
-    return _metadata_payload(session, document)
-
-
 class SupersedeRequest(BaseModel):
     new_document_id: str
 
@@ -628,8 +616,8 @@ def supersede_document(
     new = _get_document(session, payload.new_document_id)
     if old.id == new.id:
         raise HTTPException(status_code=422, detail="Tài liệu không thể thay chính nó.")
-    if old.status in ("superseded", "deleted"):
-        raise HTTPException(status_code=409, detail="Tài liệu cũ đã bị thay hoặc đã xóa.")
+    if old.status == "superseded":
+        raise HTTPException(status_code=409, detail="Tài liệu cũ đã bị thay.")
     if new.status != "active":
         raise HTTPException(status_code=409, detail="Tài liệu mới phải được chia đoạn (đang hoạt động) trước khi thay bản cũ.")
     if new.supersedes_id is not None:

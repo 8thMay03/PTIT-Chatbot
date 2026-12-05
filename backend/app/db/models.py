@@ -166,16 +166,16 @@ class Document(Base):
         # ix_documents_group_status phủ luôn tra cứu theo group_id (2.6-csdl-chi-muc.sql).
         Index("ix_documents_group_status", "group_id", "status"),
         CheckConstraint(
-            "status IN ('processing', 'needs_review', 'active', 'superseded', 'deleted')", name="ck_documents_status"
+            "status IN ('processing', 'needs_review', 'active', 'superseded')", name="ck_documents_status"
         ),
         CheckConstraint("expiry_date IS NULL OR expiry_date >= issued_date", name="ck_documents_dates"),
         Index("ix_documents_expiry", "expiry_date", **_partial("expiry_date IS NOT NULL")),
-        # Một bản cũ chỉ có một bản thay chưa bị xóa (CN08).
+        # Một bản cũ chỉ có một bản thay (CN08). Xóa là xóa hẳn nên không cần loại trừ trạng thái.
         Index(
             "uq_documents_supersedes",
             "supersedes_id",
             unique=True,
-            **_partial("supersedes_id IS NOT NULL AND status <> 'deleted'"),
+            **_partial("supersedes_id IS NOT NULL"),
         ),
         Index("ix_documents_uploaded_by", "uploaded_by"),
     )
@@ -193,7 +193,8 @@ class Document(Base):
     title: Mapped[str | None] = mapped_column(String, nullable=True)
     file_type: Mapped[str | None] = mapped_column(String, nullable=True)
     content_hash: Mapped[str] = mapped_column(String, nullable=False)
-    # Mục 2.6: processing | needs_review (văn bản mới hơn các đoạn, chờ admin duyệt rồi chia) | active | superseded | deleted.
+    # Mục 2.6: processing | needs_review (văn bản mới hơn các đoạn, chờ admin duyệt rồi chia) | active | superseded.
+    # Xóa tài liệu là xóa hẳn khỏi kho nên không còn trạng thái "đã xóa".
     status: Mapped[str] = mapped_column(String, nullable=False, default="active")
     # Output of the parse step (or a manual edit) that the chunk step reads. Deferred:
     # document listings must not load every handbook's full text.

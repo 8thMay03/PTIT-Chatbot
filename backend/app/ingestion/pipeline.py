@@ -11,7 +11,7 @@ model that produced it.
 import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timezone
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,7 +39,6 @@ from app.db.repositories import (
     get_document_with_chunk_count,
     get_documents_by_ids,
     get_edited_markdown,
-    invalidate_cache_for_documents,
     list_dataset_filenames,
     replace_document_chunks,
     replace_knowledge_base,
@@ -679,7 +678,7 @@ class IngestionPipeline:
         return {"id": document_id, "deleted": True}
 
     def bulk_delete_documents(self, document_ids: list[str]) -> dict:
-        """Xóa hàng loạt: xóa mềm bản đang dùng, xóa hẳn bản đã xóa/chưa trích xuất.
+        """Xóa hẳn hàng loạt: bản ghi, đoạn, vector và tệp nguồn.
 
         Bản đã bị thay thế không xóa (giữ lịch sử phiên bản); tài liệu đang có job
         cũng bị bỏ qua để job không ghi vào bản ghi vừa xóa. Lô không dừng khi một
@@ -688,8 +687,7 @@ class IngestionPipeline:
         from app.ingestion.jobs import parse_jobs as _parse_jobs
 
         init_db()
-        soft_deleted: list[str] = []
-        purged: list[str] = []
+        deleted: list[str] = []
         skipped: list[dict] = []
         purge_paths: list[str] = []
         purge_vector_ids: list[str] = []
@@ -709,26 +707,22 @@ class IngestionPipeline:
                 if _parse_jobs.active_for_document(doc_id) is not None:
                     skipped.append({"id": doc_id, "title": title, "reason": "Tài liệu đang trích xuất."})
                     continue
-                if document.status in ("deleted", "processing"):
-                    purge_vector_ids.extend(get_document_vector_ids(session, doc_id))
-                    removed = delete_document(session, doc_id)
-                    if removed is not None:
-                        purge_paths.append(removed.source_path)
-                        purged.append(doc_id)
+                purge_vector_ids.extend(get_document_vector_ids(session, doc_id))
+                removed = delete_document(session, doc_id)
+                if removed is None:
+                    skipped.append({"id": doc_id, "title": title, "reason": "Không tìm thấy tài liệu."})
                     continue
-                document.status = "deleted"
-                document.updated_at = datetime.now(timezone.utc)
-                invalidate_cache_for_documents(session, [doc_id])
-                soft_deleted.append(doc_id)
+                purge_paths.append(removed.source_path)
+                deleted.append(doc_id)
             session.commit()
 
         if self._uses_external_store() and purge_vector_ids:
             self.vector_store.delete(purge_vector_ids)
         for source_path in purge_paths:
             delete_source_file(source_path)
-        if soft_deleted or purged:
+        if deleted:
             invalidate_bm25_cache()
-        return {"soft_deleted": soft_deleted, "purged": purged, "skipped": skipped}
+        return {"deleted": deleted, "skipped": skipped}
 
     def delete_dataset(self, dataset_id: str) -> dict:
         """Xóa dataset cùng tài liệu, chunk và file nguồn (sau commit)."""

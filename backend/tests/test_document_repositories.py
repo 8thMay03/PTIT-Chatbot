@@ -146,24 +146,23 @@ def test_delete_document_removes_chunks() -> None:
     assert session.scalars(select(Chunk)).all() == []
 
 
-def test_inactive_document_statuses_are_not_overwritten_on_reparse_or_rechunk() -> None:
+def test_inactive_document_status_is_not_overwritten_on_reparse_or_rechunk() -> None:
     session = _session()
-    for doc_id, inactive_status in (("doc-sup", "superseded"), ("doc-del", "deleted")):
-        record, chunks = _document(doc_id)
-        record = replace(record, source_path=f"data/{doc_id}.md")
-        doc = _index(session, record, chunks)
-        doc.status = inactive_status
-        session.commit()
+    record, chunks = _document("doc-sup")
+    record = replace(record, source_path="data/doc-sup.md")
+    doc = _index(session, record, chunks)
+    doc.status = "superseded"
+    session.commit()
 
-        reparsed = save_parsed_document(
-            session, replace(record, content_hash=f"changed-{doc_id}", parsed_text="# Sửa lại")
-        )
-        session.commit()
-        assert reparsed.status == inactive_status
+    reparsed = save_parsed_document(
+        session, replace(record, content_hash="changed-doc-sup", parsed_text="# Sửa lại")
+    )
+    session.commit()
+    assert reparsed.status == "superseded"
 
-        replace_document_chunks(session, reparsed, chunks)
-        session.commit()
-        assert session.get(Document, doc_id).status == inactive_status
+    replace_document_chunks(session, reparsed, chunks)
+    session.commit()
+    assert session.get(Document, "doc-sup").status == "superseded"
 
 
 def test_add_message_sources_shares_citation_no_for_same_section() -> None:

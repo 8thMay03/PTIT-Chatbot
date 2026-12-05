@@ -486,10 +486,18 @@ def _chunk_model(chunk: ChunkRecord) -> Chunk:
 
 
 def delete_document(session: Session, document_id: str) -> Document | None:
+    """Xóa hẳn một tài liệu (đoạn, đối tượng áp dụng đi kèm) và gỡ liên kết phiên bản.
+
+    Bản mới hơn trỏ `supersedes_id` vào tài liệu này phải mất liên kết trước, vì khóa
+    ngoại không có ON DELETE; nếu không, xóa hẳn sẽ vi phạm ràng buộc.
+    """
     document = session.get(Document, document_id)
     if document is None:
         return None
     invalidate_cache_for_documents(session, [document.id])
+    session.execute(
+        update(Document).where(Document.supersedes_id == document.id).values(supersedes_id=None)
+    )
     session.delete(document)
     session.flush()
     return document

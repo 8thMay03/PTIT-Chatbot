@@ -54,7 +54,7 @@ def _use_test_db(monkeypatch, session_factory) -> None:
     monkeypatch.setattr(pipeline_module, "invalidate_bm25_cache", lambda: None)
 
 
-def test_bulk_delete_soft_purge_and_skip(login_admin, api_db, monkeypatch):
+def test_bulk_delete_removes_documents_and_skips_superseded(login_admin, api_db, monkeypatch):
     login_admin(client)
     _use_test_db(monkeypatch, api_db)
     try:
@@ -65,7 +65,7 @@ def test_bulk_delete_soft_purge_and_skip(login_admin, api_db, monkeypatch):
             documents=[
                 ("d-active", "Đang dùng", "nội dung", None),
                 ("d-review", "Chờ kiểm tra", "nội dung", None),
-                ("d-gone", "Đã xóa", "nội dung", None),
+                ("d-gone", "Đã trích xuất", "nội dung", None),
                 ("d-super", "Bị thay thế", "nội dung", None),
             ],
         )
@@ -73,7 +73,7 @@ def test_bulk_delete_soft_purge_and_skip(login_admin, api_db, monkeypatch):
 
         with api_db() as session:
             session.get(Document, "d-review").status = "needs_review"
-            session.get(Document, "d-gone").status = "deleted"
+            session.get(Document, "d-gone").status = "processing"
             session.get(Document, "d-super").status = "superseded"
             session.commit()
 
@@ -83,16 +83,17 @@ def test_bulk_delete_soft_purge_and_skip(login_admin, api_db, monkeypatch):
         )
         assert response.status_code == 200, response.text
         body = response.json()
-        assert sorted(body["soft_deleted"]) == ["d-active", "d-review"]
-        assert body["purged"] == ["d-gone"]
+        assert body["deleted"] == ["d-active", "d-review", "d-gone"]
         skipped_ids = {item["id"] for item in body["skipped"]}
         assert skipped_ids == {"d-super", "missing"}
         assert all(item["reason"] for item in body["skipped"])
 
-        assert _status(api_db, "d-active") == "deleted"
-        assert _status(api_db, "d-review") == "deleted"
+        # Xóa hẳn: bản ghi và đoạn không còn trong kho, bản bị thay thế vẫn giữ.
+        assert _status(api_db, "d-active") is None
+        assert _status(api_db, "d-review") is None
         assert _status(api_db, "d-gone") is None
         assert _status(api_db, "d-super") == "superseded"
+        assert [row["id"] for row in client.get("/api/documents").json()["documents"]] == ["d-super"]
     finally:
         client.cookies.clear()
 
@@ -116,7 +117,7 @@ def test_bulk_parse_enqueues_jobs_and_skips(login_admin, api_db, monkeypatch):
         from app.db.models import Document
 
         with api_db() as session:
-            session.get(Document, "p-2").status = "deleted"
+            session.get(Document, "p-2").status = "superseded"
             session.commit()
 
         from app.api import routes as routes_module

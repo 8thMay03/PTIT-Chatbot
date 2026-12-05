@@ -47,7 +47,7 @@ export interface InlineEdit {
 const canEdit = (doc: DocumentItem) => doc.status === "active" || doc.status === "needs_review";
 
 /** Còn parse được: bản đã xóa hoặc đã bị thay thế thì không. */
-const canParse = (doc: DocumentItem) => doc.status !== "deleted" && doc.status !== "superseded";
+const canParse = (doc: DocumentItem) => doc.status !== "superseded";
 
 /** Ô tích của bảng; `mixed` vẽ dấu gạch ngang cho trạng thái chọn một phần. */
 function SelectionCheckbox({

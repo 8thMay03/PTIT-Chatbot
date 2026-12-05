@@ -44,7 +44,7 @@ export function DocumentPage({ id }: { id: string }) {
   const [hoveredChunkId, setHoveredChunkId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [parsing, setParsing] = useState(false);
-  const canParse = meta != null && meta.status !== "deleted" && meta.status !== "superseded";
+  const canParse = meta != null && meta.status !== "superseded";
 
   const load = useCallback(() => {
     const controller = new AbortController();

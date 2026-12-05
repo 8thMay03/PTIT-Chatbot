@@ -6,7 +6,6 @@ const mockDocuments = {
   list: vi.fn(),
   metadata: vi.fn(),
   updateMetadata: vi.fn(),
-  softDelete: vi.fn(),
   remove: vi.fn(),
   move: vi.fn(),
   upload: vi.fn(),
@@ -121,7 +120,6 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     mockDocuments.list.mockResolvedValue({ documents: [baseDoc()] });
     mockDocuments.metadata.mockResolvedValue(metadata());
     mockDocuments.updateMetadata.mockResolvedValue({});
-    mockDocuments.softDelete.mockResolvedValue(metadata({ status: "deleted" }));
     mockDocuments.remove.mockResolvedValue({});
     mockDocuments.move.mockResolvedValue({ moved: 1, dataset_id: "g2" });
     container = document.createElement("div");
@@ -194,7 +192,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     expect(mockDocuments.updateMetadata).not.toHaveBeenCalled();
   });
 
-  it("xóa tài liệu đang hiệu lực là xóa mềm, có hộp thoại xác nhận", async () => {
+  it("xóa tài liệu là xóa hẳn khỏi kho, có hộp thoại xác nhận", async () => {
     await act(async () => {
       root.render(<DocumentsPage />);
     });
@@ -209,13 +207,12 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
       buttonByText(dialog, "Xóa tài liệu")!.click();
     });
 
-    await vi.waitFor(() => expect(mockDocuments.softDelete).toHaveBeenCalledWith("d1"));
-    expect(mockDocuments.remove).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(mockDocuments.remove).toHaveBeenCalledWith("d1"));
     await vi.waitFor(() => expect(document.body.querySelector('[role="alertdialog"]')).toBeNull());
   });
 
-  it("tài liệu đã xóa chỉ còn xóa vĩnh viễn và gọi DELETE /documents/{id}", async () => {
-    mockDocuments.list.mockResolvedValue({ documents: [baseDoc({ status: "deleted" })] });
+  it("tài liệu đã bị thay thế không có mục xóa trong menu thao tác", async () => {
+    mockDocuments.list.mockResolvedValue({ documents: [baseDoc({ status: "superseded" })] });
 
     await act(async () => {
       root.render(<DocumentsPage />);
@@ -223,16 +220,11 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
     await openRowMenu(container);
-    await clickMenuItem("Xóa tài liệu");
-
-    const dialog = await vi.waitFor(() => document.body.querySelector('[role="alertdialog"]')!);
-    expect(dialog.textContent).toContain("Xóa vĩnh viễn tài liệu này?");
-    await act(async () => {
-      buttonByText(dialog, "Xóa vĩnh viễn")!.click();
-    });
-
-    await vi.waitFor(() => expect(mockDocuments.remove).toHaveBeenCalledWith("d1"));
-    expect(mockDocuments.softDelete).not.toHaveBeenCalled();
+    expect(
+      [...document.body.querySelectorAll('[data-slot="dropdown-menu-item"]')].some((node) =>
+        node.textContent?.includes("Xóa tài liệu")
+      )
+    ).toBe(false);
   });
 
   it("cập nhật phiên bản lấy metadata đầy đủ rồi mở hộp thoại", async () => {
