@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
-import type { DocumentChunks, DocumentMetadata } from "@/api/types";
+import type { ChunkStrategy, DocumentChunks, DocumentMetadata } from "@/api/types";
 import { ChunkRow } from "@/apps/admin/components/ChunkRow";
 import { Crumb } from "@/apps/admin/components/Crumb";
 import { DocumentMarkdownPane } from "@/apps/admin/components/DocumentMarkdownPane";
@@ -39,29 +39,44 @@ export function DocumentPage({ id }: { id: string }) {
   const presets = useMotionPresets();
   const [meta, setMeta] = useState<DocumentMetadata | null>(null);
   const [chunks, setChunks] = useState<DocumentChunks | null>(null);
-  const [strategy, setStrategy] = useState<"legal" | "fixed">("legal");
+  // Số đoạn theo từng bộ: giữ từ lần tải trước để nhãn tab không về 0 khi đang tải bộ khác.
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [strategy, setStrategy] = useState<ChunkStrategy>("legal");
   const [sourceView, setSourceView] = useState<SourceView>("original");
   const [hoveredChunkId, setHoveredChunkId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [parsing, setParsing] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const canParse = meta != null && meta.status !== "superseded";
 
-  const load = useCallback(() => {
+  const load = useCallback(() => setReloadKey((key) => key + 1), []);
+
+  useEffect(() => {
     const controller = new AbortController();
-    Promise.all([documentsApi.metadata(id, controller.signal), documentsApi.chunks(id, controller.signal)])
-      .then(([m, c]) => {
-        setMeta(m);
-        setChunks(c);
+    documentsApi
+      .metadata(id, controller.signal)
+      .then(setMeta)
+      .catch((err) => !controller.signal.aborted && setError(errorMessage(err)));
+    return () => controller.abort();
+  }, [id, reloadKey]);
+
+  // Mỗi tab tải đúng bộ đoạn của nó (phân trang phía server), không lọc trên một trang trộn lẫn.
+  useEffect(() => {
+    const controller = new AbortController();
+    setChunks(null);
+    setHoveredChunkId(null);
+    documentsApi
+      .chunks(id, strategy, controller.signal)
+      .then((result) => {
+        setChunks(result);
+        setCounts(result.strategy_counts);
       })
       .catch((err) => !controller.signal.aborted && setError(errorMessage(err)));
     return () => controller.abort();
-  }, [id]);
-
-  useEffect(() => load(), [load]);
+  }, [id, strategy, reloadKey]);
 
   const group = groups.find((g) => g.id === meta?.group_id);
-  const counts = chunks?.strategy_counts ?? {};
-  const shown = (chunks?.chunks ?? []).filter((c) => (c.chunk_strategy ?? "legal") === strategy);
+  const shown = chunks?.chunks ?? [];
   // Chỉ đánh dấu khi nửa trái đang hiện bản Markdown; đoạn đang trỏ không thuộc
   // chiến lược đang xem (hoặc bị ẩn khi chuyển tab) thì bỏ dấu.
   const hoveredChunk = shown.find((c) => c.id === hoveredChunkId) ?? null;
@@ -143,7 +158,7 @@ export function DocumentPage({ id }: { id: string }) {
 
         <Card className="flex min-h-0 flex-col py-4">
           <CardHeader className="pb-3">
-            <Tabs value={strategy} onValueChange={(next) => setStrategy(next as "legal" | "fixed")}>
+            <Tabs value={strategy} onValueChange={(next) => setStrategy(next as ChunkStrategy)}>
               <TabsList>
                 <TabsTrigger value="legal">Theo Điều, Khoản ({counts.legal ?? 0})</TabsTrigger>
                 <TabsTrigger value="fixed">Chia cố định ({counts.fixed ?? 0})</TabsTrigger>

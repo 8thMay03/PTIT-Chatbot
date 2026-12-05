@@ -62,11 +62,13 @@ def _citation_metadata(context: dict) -> dict:
 
 
 def _citation_key(citation: dict) -> tuple[str, str, str]:
-    return (
-        citation["source_name"].casefold(),
-        str(citation.get("section_path") or citation.get("heading") or "").casefold(),
-        str(citation.get("locator") or "").casefold(),
-    )
+    section = str(citation.get("section_path") or citation.get("heading") or "").casefold()
+    locator = str(citation.get("locator") or "").casefold()
+    if not section and not locator:
+        # Đoạn không có mục lẫn vị trí (bộ fixed): các đoạn rời nhau của cùng tài liệu
+        # phải là các nguồn riêng, không gộp thành một.
+        locator = str(citation.get("chunk_id") or "")
+    return (citation["source_name"].casefold(), section, locator)
 
 
 def _build_locator(

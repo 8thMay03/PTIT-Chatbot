@@ -16,6 +16,9 @@ from app.ingestion.pipeline import IngestionPipeline
 from app.retrieval.bm25 import BM25Search
 from app.vectordb.pgvector_store import PgVectorStore
 
+# Header ngữ cảnh chỉ áp cho bộ legal; bộ fixed giữ search_text = text.
+_LEGAL_CHUNKS = select(Chunk).where(Chunk.chunk_strategy == "legal")
+
 
 class RecordingEmbeddingModel(HashEmbeddingModel):
     def __init__(self) -> None:
@@ -82,15 +85,22 @@ def test_pipeline_embeds_configured_field(
 
     pipeline.chunk_document(pipeline.parse_path(source, dataset_id="ds-test")["id"])
 
+    with sessionmaker(bind=engine)() as session:
+        chunks = session.scalars(_LEGAL_CHUNKS.order_by(Chunk.chunk_index)).all()
+        fixed = session.scalars(select(Chunk).where(Chunk.chunk_strategy == "fixed")).all()
     assert embedding_model.embedded, "pipeline phải gọi embedding model"
-    for embedded in embedding_model.embedded:
+    # Bộ legal được nhúng trước bộ fixed.
+    for embedded in embedding_model.embedded[: len(chunks)]:
         # "BHYT" chỉ nằm trong tên tài liệu: embedding dùng search_text thì
         # vector input phải chứa nó; dùng text thì không.
         assert ("BHYT huong dan" in embedded) == (embedding_input_field == "search_text")
         assert "phòng một cửa" in embedded
+    # Bộ fixed (RAG cơ bản) không có header ngữ cảnh ở cả hai chế độ.
+    assert fixed and all(chunk.search_text == chunk.text for chunk in fixed)
+    assert not any("BHYT huong dan" in embedded for embedded in embedding_model.embedded[len(chunks) :])
 
     with sessionmaker(bind=engine)() as session:
-        chunks = session.scalars(select(Chunk).order_by(Chunk.chunk_index)).all()
+        chunks = session.scalars(_LEGAL_CHUNKS.order_by(Chunk.chunk_index)).all()
         assert chunks
         for chunk in chunks:
             assert chunk.search_text.startswith("BHYT huong dan > Quy trình đóng bảo hiểm y tế\n")
@@ -111,7 +121,7 @@ def test_pipeline_payload_search_text_matches_record(tmp_path: Path, monkeypatch
     pipeline.chunk_document(pipeline.parse_path(source, dataset_id="ds-test")["id"])
 
     with sessionmaker(bind=engine)() as session:
-        chunks = session.scalars(select(Chunk)).all()
+        chunks = session.scalars(_LEGAL_CHUNKS).all()
         assert chunks
         for chunk in chunks:
             assert chunk.search_text.startswith("quy-che > Học phí\n")

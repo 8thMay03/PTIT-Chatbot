@@ -61,6 +61,57 @@ class ParentChildChunk:
     legal_points: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class FixedChunk:
+    """A fixed-size window of the raw text; ``text == raw[start:end]`` exactly."""
+
+    text: str
+    index: int
+    start: int
+    end: int
+
+
+def split_fixed(text: str, chunk_size: int, chunk_overlap: int) -> list[FixedChunk]:
+    """Cut raw text into fixed-size character windows, ignoring document structure.
+
+    Baseline strategy (``chunk_strategy = fixed``): windows of at most ``chunk_size``
+    characters ending at the last whitespace inside the window (hard cut when there is
+    none), consecutive windows overlapping by at most ``chunk_overlap`` characters.
+    Leading/trailing whitespace is dropped by moving the bounds, never by stripping,
+    so every chunk is an exact slice of ``text``.
+    """
+    size = max(1, chunk_size)
+    # Overlap beyond half a window would barely advance; the cap also guarantees progress.
+    overlap = max(0, min(chunk_overlap, size // 2))
+    length = len(text)
+    chunks: list[FixedChunk] = []
+    start = 0
+    while start < length:
+        while start < length and text[start].isspace():
+            start += 1
+        if start >= length:
+            break
+        end = min(start + size, length)
+        if end < length and not text[end].isspace():
+            cut = max(text.rfind(" ", start, end), text.rfind("\n", start, end), text.rfind("\t", start, end))
+            if cut > start:
+                end = cut
+        stop = end
+        while stop > start and text[stop - 1].isspace():
+            stop -= 1
+        chunks.append(FixedChunk(text=text[start:stop], index=len(chunks), start=start, end=stop))
+        if end >= length:
+            break
+        next_start = max(end - overlap, start + 1)
+        if next_start < end and not text[next_start - 1].isspace():
+            # Start the overlap at a word boundary when one exists inside it.
+            boundary = next((i + 1 for i in range(next_start, end) if text[i].isspace()), None)
+            if boundary is not None:
+                next_start = boundary
+        start = next_start
+    return chunks
+
+
 def compose_search_text(document_title: str, section_path: str, text: str) -> str:
     """Build the searchable text: context header (title > section path) + body.
 

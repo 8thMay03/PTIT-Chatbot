@@ -89,6 +89,7 @@ VIETNAMESE_DIACRITICS = set(
 UNKNOWN_GROUP = UNKNOWN
 
 CONFIG_FIELDS = (
+    "chunk_strategy",
     "chunk_size",
     "chunk_overlap",
     "parent_child_chunking_enabled",
@@ -339,28 +340,36 @@ class CachedEmbeddingModel:
 
 
 def snapshot_corpus() -> dict:
-    """Fingerprint kho tài liệu: hash các content_hash của document + số chunk."""
+    """Fingerprint kho tài liệu: hash các content_hash của document + số chunk của bộ đoạn đang đo.
+
+    Chỉ đếm bộ đoạn của ``CHUNK_STRATEGY`` đang chạy, nên hai báo cáo ``legal``/``fixed``
+    trên cùng kho có fingerprint khác nhau (``compare`` ghi rõ lý do).
+    """
 
     from sqlalchemy import func, select
 
+    from app.core.config import settings
     from app.db.models import Chunk, Document
     from app.db.session import SessionLocal
 
+    strategy = settings.chunk_strategy
+    in_strategy = Chunk.chunk_strategy == strategy
     with SessionLocal() as session:
         rows = session.execute(select(Document.id, Document.content_hash).order_by(Document.id)).all()
-        chunk_count = session.scalar(select(func.count()).select_from(Chunk))
+        chunk_count = session.scalar(select(func.count()).select_from(Chunk).where(in_strategy))
         embedded_count = session.scalar(
-            select(func.count()).select_from(Chunk).where(Chunk.embedding.is_not(None))
+            select(func.count()).select_from(Chunk).where(in_strategy, Chunk.embedding.is_not(None))
         )
 
     material = "\n".join(f"{document_id}:{content_hash}" for document_id, content_hash in rows)
-    material += f"|chunks={chunk_count}|embedded={embedded_count}"
+    material += f"|strategy={strategy}|chunks={chunk_count}|embedded={embedded_count}"
     return {
         "fingerprint": hashlib.sha256(material.encode("utf-8")).hexdigest(),
         "documents": len(rows),
+        "chunk_strategy": strategy,
         "chunks": int(chunk_count or 0),
         "embedded_chunks": int(embedded_count or 0),
-        "method": "sha256(sorted document content_hash + chunk counts)",
+        "method": "sha256(sorted document content_hash + chunk strategy + chunk counts)",
     }
 
 
@@ -769,7 +778,7 @@ def print_summary(report: dict) -> None:
     print(
         f"corpus fingerprint={corpus['fingerprint'][:16]}… "
         f"({corpus['documents']} tài liệu, {corpus['chunks']} chunk, "
-        f"{corpus['embedded_chunks']} đã embed)"
+        f"{corpus['embedded_chunks']} đã embed) chunk_strategy={_report_strategy(report)}"
     )
     if git.get("commit"):
         print(f"git commit={git['commit'][:12]} branch={git.get('branch')} dirty={git.get('dirty')}")
@@ -838,6 +847,13 @@ def collect_metric_rows(metrics: dict) -> dict[str, dict[str, float | None]]:
     return rows
 
 
+def _report_strategy(report: dict) -> str:
+    """Bộ đoạn của báo cáo; báo cáo cũ (trước khi có bộ fixed) luôn đo bộ legal."""
+    corpus = report.get("corpus") or {}
+    config = report.get("config") or {}
+    return str(corpus.get("chunk_strategy") or config.get("chunk_strategy") or "legal")
+
+
 def compare_reports(path_a: Path, path_b: Path) -> int:
     reports = []
     for path in (path_a, path_b):
@@ -853,7 +869,8 @@ def compare_reports(path_a: Path, path_b: Path) -> int:
         git = report.get("git") or {}
         dataset = report.get("dataset") or {}
         return (
-            f"{path.name}: mode={report.get('mode')} cases={dataset.get('cases')} "
+            f"{path.name}: mode={report.get('mode')} chunk_strategy={_report_strategy(report)} "
+            f"cases={dataset.get('cases')} "
             f"top_k={(report.get('eval') or {}).get('top_k')} "
             f"commit={(git.get('commit') or '?')[:12]} "
             f"corpus={str(corpus.get('fingerprint', '?'))[:12]} "
@@ -868,7 +885,10 @@ def compare_reports(path_a: Path, path_b: Path) -> int:
         report_b.get("corpus", {}).get("fingerprint"),
     }
     if len(fingerprints) > 1:
-        print("Cảnh báo: hai báo cáo dùng kho tài liệu (fingerprint) khác nhau.")
+        if _report_strategy(report_a) != _report_strategy(report_b):
+            print("Chú thích: fingerprint khác nhau vì hai báo cáo đo hai bộ đoạn (chunk_strategy) khác nhau.")
+        else:
+            print("Cảnh báo: hai báo cáo dùng kho tài liệu (fingerprint) khác nhau.")
     dataset_hashes = {
         report_a.get("dataset", {}).get("sha256"),
         report_b.get("dataset", {}).get("sha256"),
@@ -950,6 +970,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_CACHE_FILE,
         help=f"File cache embedding (mặc định {DEFAULT_CACHE_FILE}).",
     )
+    parser.add_argument(
+        "--chunk-strategy",
+        choices=("legal", "fixed"),
+        help="Bộ đoạn cần đo (mặc định: CHUNK_STRATEGY đang cấu hình). fixed = RAG cơ bản.",
+    )
     parser.add_argument("--limit", type=int, help="Chỉ chạy N câu đầu (debug nhanh).")
     parser.add_argument("--split", choices=SPLITS, help="Chỉ chạy câu thuộc split này (dataset v2).")
     add_perturb_arguments(parser)
@@ -994,6 +1019,11 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     if args.compare is not None:
         return compare_reports(args.compare[0], args.compare[1])
+    if args.chunk_strategy is not None:
+        from app.core.config import settings
+
+        # Vector store và BM25 đọc chiến lược lúc truy vấn nên đặt trước khi dựng retriever là đủ.
+        settings.chunk_strategy = args.chunk_strategy
 
     report, dataset_path = evaluate_with_dataset(
         args.mode, args.dataset, args.top_k, args.embedding_cache, args.limit, args.perturb, args.seed, args.split

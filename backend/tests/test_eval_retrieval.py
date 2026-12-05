@@ -417,3 +417,50 @@ def test_aggregate_metrics_adds_all_groups_only_for_v4_cases() -> None:
 
     old = [{key: value for key, value in case.items() if key != "all_groups_rank"} for case in cases]
     assert "all_groups@4" not in aggregate_metrics(old)["overall"]
+
+
+def _minimal_report(strategy: str | None, fingerprint: str) -> dict:
+    corpus = {"fingerprint": fingerprint}
+    config = {}
+    if strategy is not None:
+        corpus["chunk_strategy"] = strategy
+        config["chunk_strategy"] = strategy
+    return {
+        "mode": "hybrid",
+        "corpus": corpus,
+        "config": config,
+        "dataset": {"cases": 1, "sha256": "d"},
+        "eval": {"top_k": 10},
+        "git": {},
+        "metrics": {"overall": {"cases": 1, "hit@1": 0.5}},
+    }
+
+
+def test_compare_explains_fingerprint_difference_by_chunk_strategy(tmp_path, capsys) -> None:
+    import json
+
+    from scripts.eval_retrieval import compare_reports
+
+    legal, fixed, old = tmp_path / "legal.json", tmp_path / "fixed.json", tmp_path / "old.json"
+    legal.write_text(json.dumps(_minimal_report("legal", "aaa")), encoding="utf-8")
+    fixed.write_text(json.dumps(_minimal_report("fixed", "bbb")), encoding="utf-8")
+    old.write_text(json.dumps(_minimal_report(None, "ccc")), encoding="utf-8")
+
+    assert compare_reports(legal, fixed) == 0
+    output = capsys.readouterr().out
+    assert "chunk_strategy=legal" in output and "chunk_strategy=fixed" in output
+    assert "hai bộ đoạn (chunk_strategy) khác nhau" in output
+
+    # Báo cáo cũ (chưa ghi chiến lược) được coi là bộ legal: khác kho thật thì vẫn cảnh báo.
+    compare_reports(legal, old)
+    assert "kho tài liệu (fingerprint) khác nhau" in capsys.readouterr().out
+
+
+def test_cli_accepts_chunk_strategy() -> None:
+    from scripts.eval_retrieval import CONFIG_FIELDS, parse_args
+
+    assert parse_args(["--chunk-strategy", "fixed"]).chunk_strategy == "fixed"
+    assert parse_args([]).chunk_strategy is None
+    assert "chunk_strategy" in CONFIG_FIELDS
+    with pytest.raises(SystemExit):
+        parse_args(["--chunk-strategy", "khac"])

@@ -229,7 +229,9 @@ def views_from_db() -> tuple[list[ChunkView], dict, list[TableDocGroup]]:
             )
         }
         stats = {"documents": len(documents), "chunks": 0}
-        for chunk in session.scalars(select(Chunk).order_by(Chunk.document_id, Chunk.chunk_index)):
+        # Các kiểm tra cấu trúc (bảng, Điều/Khoản) chỉ áp cho bộ legal; bộ fixed cố ý cắt ngang.
+        legal_chunks = select(Chunk).where(Chunk.chunk_strategy == "legal")
+        for chunk in session.scalars(legal_chunks.order_by(Chunk.document_id, Chunk.chunk_index)):
             metadata = chunk.chunk_metadata or {}
             stats["chunks"] += 1
             children_by_document.setdefault(chunk.document_id, []).append(
