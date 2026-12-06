@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, Check, Clock, Cpu, KeyRound, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Clock, Cpu, KeyRound, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -91,6 +91,8 @@ export function KindCard({
         <ul aria-label={`Hồ sơ ${KIND_INFO[kind].title}`} className="divide-y divide-[var(--ui-border)]">
           {profiles.map((profile) => {
             const isActive = profile.id === activeId;
+            const isQueryLlm = kind === "llm" && registry.query_llm?.profile_id === profile.id;
+            const deleteBlocked = isActive || isQueryLlm;
             const isRunning = runtime ? runtime.profile_id === profile.id : false;
             const pendingRestart = isActive && Boolean(runtime?.restart_required) && !isRunning;
             const dimIssue = kind === "embedding" ? embeddingDimIssue(registry, profile.dimension) : null;
@@ -136,6 +138,11 @@ export function KindCard({
                       </Tag>
                     ) : null}
                     {isRunning && !isActive ? <Tag icon={<Cpu className="size-3" aria-hidden="true" />}>Đang chạy</Tag> : null}
+                    {isQueryLlm ? (
+                      <Tag tone="success" icon={<Search className="size-3" aria-hidden="true" />}>
+                        Xử lý truy vấn
+                      </Tag>
+                    ) : null}
                     {dimIssue ? (
                       <Tag tone="warning" icon={<AlertTriangle className="size-3" aria-hidden="true" />}>
                         {dimIssue.type === "over_store" ? `Vượt cỡ kho ${dimIssue.storeDim} chiều` : "Khác số chiều đang chạy"}
@@ -162,8 +169,8 @@ export function KindCard({
                       variant="ghost"
                       size="icon-sm"
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      aria-label={isActive ? `Không xóa được ${profile.name}: hồ sơ đang dùng` : `Xóa ${profile.name}`}
-                      disabled={isActive}
+                      aria-label={deleteBlocked ? `Không xóa được ${profile.name}: hồ sơ đang dùng` : `Xóa ${profile.name}`}
+                      disabled={deleteBlocked}
                       onClick={() => onDelete(profile)}
                     >
                       <Trash2 aria-hidden="true" />

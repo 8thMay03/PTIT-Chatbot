@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { ErrorAlert } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -6,11 +6,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { notify } from "@/lib/notify";
 import { models as modelsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
-import type { ModelKind, ModelProfile, ModelRegistry } from "@/api/types";
+import type { ModelKind, ModelProfile, ModelRegistry, QueryReasoningEffort } from "@/api/types";
 import { ModelRuntimeCard } from "@/apps/admin/components/models/ModelRuntimeCard";
 import { DeleteProfileDialog, DimensionWarningDialog } from "@/apps/admin/components/models/ProfileConfirmDialogs";
 import { ProfileDialog } from "@/apps/admin/components/models/ProfileDialog";
 import { KindCard } from "@/apps/admin/components/models/ProfileList";
+import { QueryLlmCard } from "@/apps/admin/components/models/QueryLlmCard";
 import { KIND_LABELS, embeddingDimIssue, runningEmbeddingDim } from "@/apps/admin/lib/modelCatalog";
 
 const KINDS: ModelKind[] = ["llm", "embedding", "reranker"];
@@ -26,6 +27,7 @@ export function ModelsTab() {
   const [deleting, setDeleting] = useState<ModelProfile | null>(null);
   const [dimWarning, setDimWarning] = useState<DimWarning | null>(null);
   const [activating, setActivating] = useState<string | null>(null);
+  const [savingQueryLlm, setSavingQueryLlm] = useState(false);
 
   const load = useCallback((signal?: AbortSignal) => {
     setLoadError("");
@@ -94,6 +96,18 @@ export function ModelsTab() {
     void activate(kind, profile);
   };
 
+  const changeQueryLlm = async (profileId: string | null, reasoningEffort: QueryReasoningEffort | null) => {
+    setSavingQueryLlm(true);
+    try {
+      setRegistry(await modelsApi.setQueryLlm(profileId, reasoningEffort));
+      notify.success("Đã cập nhật mô hình xử lý truy vấn");
+    } catch (err) {
+      notify.error("Không đổi được mô hình xử lý truy vấn", errorMessage(err));
+    } finally {
+      setSavingQueryLlm(false);
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleting) return;
     const next = await modelsApi.remove(deleting.id);
@@ -117,16 +131,18 @@ export function ModelsTab() {
       <ModelRuntimeCard registry={registry} />
 
       {KINDS.map((kind) => (
-        <KindCard
-          key={kind}
-          kind={kind}
-          registry={registry}
-          activating={activating}
-          onAdd={() => setEditor({ kind, profile: null, key: Date.now() })}
-          onActivate={(profile) => requestActivate(kind, profile)}
-          onEdit={(profile) => setEditor({ kind, profile, key: Date.now() })}
-          onDelete={setDeleting}
-        />
+        <Fragment key={kind}>
+          <KindCard
+            kind={kind}
+            registry={registry}
+            activating={activating}
+            onAdd={() => setEditor({ kind, profile: null, key: Date.now() })}
+            onActivate={(profile) => requestActivate(kind, profile)}
+            onEdit={(profile) => setEditor({ kind, profile, key: Date.now() })}
+            onDelete={setDeleting}
+          />
+          {kind === "llm" ? <QueryLlmCard registry={registry} saving={savingQueryLlm} onChange={changeQueryLlm} /> : null}
+        </Fragment>
       ))}
 
       {editor ? (

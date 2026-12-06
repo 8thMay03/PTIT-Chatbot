@@ -25,7 +25,8 @@ DOMAIN_EXPANSIONS = {
 }
 
 
-from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_llm_provider
+from app.generation.llm import generate_query_step
+from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_query_llm_provider
 
 
 class VietnameseMultiQueryGenerator:
@@ -37,7 +38,7 @@ class VietnameseMultiQueryGenerator:
             return [query]
 
         queries = [query]
-        llm = self.llm_provider or get_llm_provider()
+        llm = self.llm_provider or get_query_llm_provider()
         # Bước tùy chọn: LLM đã lỗi trong lượt hoặc sắp hết deadline thì dùng rule-based.
         step_budget = budget.optional_step(llm.timeout) if budget is not None else None
         skip_llm = budget is not None and step_budget is None
@@ -72,17 +73,12 @@ def _generate_with_llm(
     llm: BaseLLMProvider | None = None,
     budget: LLMBudget | None = None,
 ) -> list[str]:
-    provider = llm or get_llm_provider()
+    provider = llm or get_query_llm_provider()
     messages = [
         {"role": "system", "content": MULTI_QUERY_SYSTEM_PROMPT},
         {"role": "user", "content": query},
     ]
-    content = provider.generate(
-        messages=messages,
-        temperature=0.3,
-        max_tokens=180,
-        budget=budget,
-    )
+    content = generate_query_step(provider, messages, max_tokens=180, temperature=0.3, budget=budget)
     return [re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line) for line in content.splitlines()]
 
 

@@ -34,6 +34,9 @@ REASONING_DELTA = "reasoning"
 # không truyền thì model tự quyết. Provider OpenAI/Azure/tương thích OpenAI gửi
 # nguyên tham số; Gemini đổi thành ``thinkingConfig``.
 REASONING_EFFORTS = ("low", "medium", "high")
+# Mức suy luận của các bước xử lý truy vấn (`settings.query_llm_reasoning_effort`): thêm
+# "none" để tắt suy luận, vì các bước này ngắn và đặt max_tokens thấp.
+QUERY_REASONING_EFFORTS = ("none", *REASONING_EFFORTS)
 
 
 @dataclass

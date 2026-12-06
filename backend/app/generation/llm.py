@@ -11,6 +11,7 @@ from app.llm import (
     BaseLLMProvider,
     LLMBudget,
     LLMStreamError,
+    OpenAICompatibleProvider,
     StreamDelta,
     describe_error,
     get_llm_provider,
@@ -42,6 +43,51 @@ def _rejected_effort(exc: Exception, reasoning_effort: str | None) -> bool:
         "LLM rejected reasoning_effort=%s (%s); retrying without it.", reasoning_effort, describe_error(exc)
     )
     return True
+
+
+def _query_effort_kwargs(llm: BaseLLMProvider, reasoning_effort: str | None) -> dict:
+    """Tham số mức suy luận của bước xử lý truy vấn.
+
+    "none" với máy chủ tương thích OpenAI gửi thêm ``enable_thinking: false`` cho model thinking
+    (Qwen3, GLM...) chạy sau vLLM/SGLang, vốn không đọc ``reasoning_effort``.
+    """
+    kwargs: dict = dict(_effort_kwargs(reasoning_effort))
+    if reasoning_effort == "none" and isinstance(llm, OpenAICompatibleProvider):
+        kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+    return kwargs
+
+
+# (loại provider, model, mức) đã bị model từ chối ở bước xử lý truy vấn: lần sau không gửi,
+# để model không hỗ trợ (ví dụ gpt-4.1-mini) không tốn thêm một request 400 mỗi bước.
+_rejected_query_efforts: set[tuple[str, str, str]] = set()
+
+
+def generate_query_step(
+    llm: BaseLLMProvider,
+    messages: list[dict[str, str]],
+    *,
+    max_tokens: int,
+    temperature: float = 0.0,
+    budget: LLMBudget | None = None,
+) -> str:
+    """Gọi LLM cho một bước xử lý truy vấn (sửa câu, rewrite, multi-query).
+
+    Gửi kèm ``settings.query_llm_reasoning_effort``; model trả 400/422 vì tham số này thì gọi
+    lại một lần không kèm nó (vẫn giữ ``enable_thinking: false``) và nhớ để lần sau không gửi.
+    """
+    effort = settings.query_llm_reasoning_effort
+    key = (type(llm).__name__, str(getattr(llm, "model_name", "")), effort or "")
+    kwargs = _query_effort_kwargs(llm, effort)
+    if key in _rejected_query_efforts:
+        kwargs.pop("reasoning_effort", None)
+    try:
+        return llm.generate(messages, temperature=temperature, max_tokens=max_tokens, budget=budget, **kwargs)
+    except Exception as exc:
+        if "reasoning_effort" not in kwargs or not _rejected_effort(exc, effort):
+            raise
+        _rejected_query_efforts.add(key)
+    kwargs.pop("reasoning_effort")
+    return llm.generate(messages, temperature=temperature, max_tokens=max_tokens, budget=budget, **kwargs)
 
 
 def answer_with_llm(

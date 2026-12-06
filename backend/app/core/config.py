@@ -131,6 +131,23 @@ class Settings(BaseSettings):
     reranker_profile_id: str | None = Field(default=None, alias="RERANKER_PROFILE_ID")
     # Embedding đã chọn chỉ có hiệu lực ở lần khởi động sau (embedder tạo một lần).
     embedding_profile_id: str | None = Field(default=None, alias="EMBEDDING_PROFILE_ID")
+    # Profile LLM riêng cho các bước xử lý truy vấn (sửa câu, rewrite, multi-query LLM);
+    # None = dùng model chat. Các trường `query_llm_*` copy từ profile lúc chọn
+    # (app.core.model_profiles), chỉ admin đổi qua UI.
+    query_llm_profile_id: str | None = Field(default=None, alias="QUERY_LLM_PROFILE_ID")
+    query_llm_provider: str | None = Field(default=None, alias="QUERY_LLM_PROVIDER")
+    query_llm_model: str | None = Field(default=None, alias="QUERY_LLM_MODEL")
+    query_llm_base_url: str | None = Field(default=None, alias="QUERY_LLM_BASE_URL")
+    query_llm_api_key: str | None = Field(default=None, alias="QUERY_LLM_API_KEY")
+    query_llm_endpoint: str | None = Field(default=None, alias="QUERY_LLM_ENDPOINT")
+    query_llm_deployment_name: str | None = Field(default=None, alias="QUERY_LLM_DEPLOYMENT_NAME")
+    query_llm_api_version: str | None = Field(default=None, alias="QUERY_LLM_API_VERSION")
+    # Mức suy luận của các bước xử lý truy vấn, dù dùng model riêng hay model chat. Mặc định
+    # "none": model suy luận dùng hết max_tokens thấp của các bước này thì trả rỗng. Trống =
+    # không gửi, model tự quyết.
+    query_llm_reasoning_effort: Literal["none", "low", "medium", "high"] | None = Field(
+        default="none", alias="QUERY_LLM_REASONING_EFFORT"
+    )
 
     vector_dim: int = Field(default=1536, ge=1, alias="VECTOR_DIM")
     database_url: str = Field(
@@ -310,11 +327,15 @@ class Settings(BaseSettings):
         "retrieval_min_bm25_folded_norm_score",
         "hybrid_folded_vector_weight",
         "embedding_batch_size",
+        "query_llm_reasoning_effort",
         mode="before",
     )
     @classmethod
     def _blank_threshold_is_unset(cls, value: object) -> object:
-        """`RETRIEVAL_MIN_VECTOR_SCORE=` hay `EMBEDDING_BATCH_SIZE=` trống nghĩa là dùng mặc định."""
+        """`RETRIEVAL_MIN_VECTOR_SCORE=` hay `EMBEDDING_BATCH_SIZE=` trống nghĩa là dùng mặc định.
+
+        Riêng `QUERY_LLM_REASONING_EFFORT=` trống nghĩa là không gửi mức suy luận.
+        """
         if isinstance(value, str) and not value.strip():
             return None
         return value
@@ -497,6 +518,8 @@ def _default_llm_url_allowlist() -> list[str]:
         "azure_openai_endpoint",
         "reranker_base_url",
         "embedding_base_url",
+        "query_llm_base_url",
+        "query_llm_endpoint",
     ):
         parsed = _parse_origin(str(_INITIAL_SETTINGS.get(field) or ""))
         if parsed is not None:

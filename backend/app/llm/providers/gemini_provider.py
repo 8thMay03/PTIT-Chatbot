@@ -28,6 +28,11 @@ GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 # tương thích OpenAI của Gemini khi đổi `reasoning_effort`. Gemini 3 trở đi dùng
 # `thinkingLevel` nhận thẳng "low"/"medium"/"high".
 _THINKING_BUDGETS = {"low": 1024, "medium": 8192, "high": 24576}
+# "none" (bước xử lý truy vấn): Gemini 2.5 tắt suy luận bằng ngân sách 0; Gemini 3 không tắt
+# hẳn được nên dùng mức thấp nhất. Model không nhận (ví dụ 2.5 Pro với ngân sách 0) trả 400
+# và caller gọi lại không kèm mức suy luận.
+_NO_THINKING_BUDGET = 0
+_NO_THINKING_LEVEL = "low"
 
 
 class GeminiProvider(BaseLLMProvider):
@@ -114,11 +119,17 @@ class GeminiProvider(BaseLLMProvider):
         config: dict[str, Any] = {}
         if include_thoughts is not None:
             config["includeThoughts"] = include_thoughts
+        legacy = self.model_name.startswith(("gemini-1", "gemini-2"))
         if reasoning_effort in _THINKING_BUDGETS:
-            if self.model_name.startswith(("gemini-1", "gemini-2")):
+            if legacy:
                 config["thinkingBudget"] = _THINKING_BUDGETS[reasoning_effort]
             else:
                 config["thinkingLevel"] = reasoning_effort
+        elif reasoning_effort == "none":
+            if legacy:
+                config["thinkingBudget"] = _NO_THINKING_BUDGET
+            else:
+                config["thinkingLevel"] = _NO_THINKING_LEVEL
         return config
 
     def _get_http_client(self) -> httpx.Client:

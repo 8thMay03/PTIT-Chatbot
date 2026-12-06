@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas import (
     ActivateModelProfileRequest,
+    SelectQueryLLMRequest,
     AdminLoginRequest,
     AdminSessionResponse,
     AuthSessionResponse,
@@ -608,6 +609,21 @@ def activate_model_profile(
 ) -> ModelRegistryResponse:
     return _run_registry_write(
         session, lambda: model_profiles.activate_profile(session, request.kind, request.profile_id)
+    )
+
+
+@router.post(
+    "/model-profiles/query-llm",
+    response_model=ModelRegistryResponse,
+    dependencies=[Depends(require_admin)],
+)
+def select_query_llm_profile(
+    request: SelectQueryLLMRequest,
+    session: Session = Depends(get_config_store_session),
+) -> ModelRegistryResponse:
+    return _run_registry_write(
+        session,
+        lambda: model_profiles.select_query_llm(session, request.profile_id, request.reasoning_effort),
     )
 
 

@@ -31,8 +31,9 @@ CONVERSATIONAL_PREFIXES = (
 )
 
 
+from app.generation.llm import generate_query_step
 from app.generation.query_corrector import QueryCorrectionResult, QueryCorrector
-from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_llm_provider
+from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_query_llm_provider
 
 
 class VietnameseQueryRewriter:
@@ -71,7 +72,7 @@ class VietnameseQueryRewriter:
         if not settings.query_rewrite_use_llm:
             return fallback
 
-        llm = self.llm_provider or get_llm_provider()
+        llm = self.llm_provider or get_query_llm_provider()
         if not llm.is_configured():
             return fallback
 
@@ -126,7 +127,7 @@ def _rewrite_with_llm(
     llm: BaseLLMProvider | None = None,
     budget: LLMBudget | None = None,
 ) -> str:
-    provider = llm or get_llm_provider()
+    provider = llm or get_query_llm_provider()
     history_text = "\n".join(
         f"{message.get('role', 'user')}: {message.get('content', '')}"
         for message in history
@@ -138,11 +139,6 @@ def _rewrite_with_llm(
             "content": f"Lịch sử:\n{history_text or '(trống)'}\n\nCâu hỏi mới:\n{query}",
         },
     ]
-    response_text = provider.generate(
-        messages=messages,
-        temperature=0.0,
-        max_tokens=100,
-        budget=budget,
-    )
+    response_text = generate_query_step(provider, messages, max_tokens=100, budget=budget)
     rewritten = response_text.strip().strip('"`')
     return " ".join(rewritten.split())[:500]

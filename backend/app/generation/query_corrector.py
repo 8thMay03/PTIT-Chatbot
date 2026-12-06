@@ -14,14 +14,9 @@ import unicodedata
 from dataclasses import dataclass
 
 from app.core.config import settings
+from app.generation.llm import generate_query_step
 from app.guardrails.normalization import strip_accents
-from app.llm import (
-    BaseLLMProvider,
-    LLMBudget,
-    OpenAICompatibleProvider,
-    describe_error,
-    get_llm_provider,
-)
+from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_query_llm_provider
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +91,7 @@ class QueryCorrector:
         if not any(char.isalpha() for char in question):
             return QueryCorrectionResult(question, False, REASON_SKIPPED_NO_LETTERS)
 
-        llm = self.llm_provider or get_llm_provider()
+        llm = self.llm_provider or get_query_llm_provider()
         if not llm.is_configured():
             return QueryCorrectionResult(question, False, REASON_NOT_CONFIGURED)
 
@@ -229,33 +224,17 @@ def _max_tokens(question: str) -> int:
     return max(64, min(512, len(question) * 2))
 
 
-def _no_thinking_kwargs(provider: BaseLLMProvider) -> dict:
-    """Tắt suy luận của model thinking (Qwen3, GLM...) chạy sau vLLM/SGLang.
-
-    Suy luận ăn hết ``max_tokens`` (nội dung trả về rỗng hoặc cụt) và thêm vài giây mỗi câu;
-    bước sửa câu không cần suy luận. Server không hiểu khóa này mà báo lỗi thì bước sửa câu
-    rơi về câu gốc (``llm_error``).
-    """
-    if isinstance(provider, OpenAICompatibleProvider):
-        return {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
-    return {}
-
-
 def _correct_with_llm(
     question: str,
     llm: BaseLLMProvider | None = None,
     budget: LLMBudget | None = None,
 ) -> str:
-    provider = llm or get_llm_provider()
+    provider = llm or get_query_llm_provider()
     messages: list[dict[str, str]] = [{"role": "system", "content": CORRECTION_SYSTEM_PROMPT}]
     for source, target in FEW_SHOT_EXAMPLES:
         messages.append({"role": "user", "content": source})
         messages.append({"role": "assistant", "content": target})
     messages.append({"role": "user", "content": question})
-    return provider.generate(
-        messages=messages,
-        temperature=0.0,
-        max_tokens=_max_tokens(question),
-        budget=budget,
-        **_no_thinking_kwargs(provider),
-    )
+    # Suy luận ăn hết ``max_tokens`` (nội dung rỗng hoặc cụt): mức suy luận theo
+    # QUERY_LLM_REASONING_EFFORT, mặc định tắt.
+    return generate_query_step(provider, messages, max_tokens=_max_tokens(question), budget=budget)
