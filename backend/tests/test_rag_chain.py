@@ -764,6 +764,18 @@ def test_decomposed_candidate_budget_keeps_two_top_k_per_intent(monkeypatch) -> 
     assert retriever.top_ks == [8, 8, 8]
 
 
+def test_decomposed_candidate_budget_stays_at_top_k_when_reranker_disabled(monkeypatch) -> None:
+    """R-14: tắt reranker thì mỗi ý chỉ lấy đúng top_k, không nhân đôi."""
+    monkeypatch.setattr("app.generation.rag_chain.settings.query_decomposition_enabled", True)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", False)
+    queries = ["ý một", "ý hai", "ý ba"]
+    retriever = MultiRetriever({query: [_chunk(f"c{index}", vector_score=0.5) for index in range(10)] for query in queries})
+
+    _decomposition_chain(retriever, FixedDecomposer(queries)).retrieve_context("câu ghép ba ý", top_k=4)
+
+    assert retriever.top_ks == [4, 4, 4]
+
+
 def test_undecided_decomposition_runs_multi_query_path(monkeypatch) -> None:
     monkeypatch.setattr("app.generation.rag_chain.settings.query_decomposition_enabled", True)
     monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", False)

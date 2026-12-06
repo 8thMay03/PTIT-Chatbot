@@ -486,7 +486,11 @@ class RagChain:
         Mỗi ý cần phần ứng viên riêng, nhưng không ít hơn ``2 * top_k`` để reranker còn chỗ cứu
         đoạn đúng ở hạng ngoài top-k (tách 3 ý với mặc định chỉ còn 4 = top_k).
         """
-        per_query_candidates = max(2 * top_k, top_k, math.ceil(candidate_count / len(queries)))
+        per_query_candidates = (
+            max(2 * top_k, math.ceil(candidate_count / len(queries)))
+            if settings.reranker_enabled
+            else top_k
+        )
         per_query_sets: list[list[dict]] = []
         # Đếm theo chunk distinct: một đoạn độc bị nhiều ý truy xuất chỉ tính một lần,
         # như nhánh thường đếm sau khi đã fuse.

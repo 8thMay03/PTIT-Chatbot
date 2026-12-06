@@ -129,6 +129,18 @@ def test_step_uses_query_llm_effort_and_generation_settings(decomposition_enable
     assert "assistant" in roles
 
 
+def test_default_provider_uses_query_llm_provider(decomposition_enabled, monkeypatch) -> None:
+    """Không truyền llm_provider thì dùng get_query_llm_provider(), không dùng model chat."""
+    llm = RecordingLLM("ý một\ný hai")
+    monkeypatch.setattr("app.generation.query_decomposer.get_query_llm_provider", lambda: llm)
+
+    result = VietnameseQueryDecomposer().decompose(QUESTION)
+
+    assert result.decomposed is True
+    assert result.sub_queries == ["ý một", "ý hai"]
+    assert len(llm.calls) == 1
+
+
 @pytest.mark.parametrize("max_queries", [2, 3, 5])
 def test_sub_queries_are_truncated_to_max_queries(decomposition_enabled, monkeypatch, max_queries) -> None:
     monkeypatch.setattr(settings, "query_decomposition_max_queries", max_queries)

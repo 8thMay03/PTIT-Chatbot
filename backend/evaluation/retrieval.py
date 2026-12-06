@@ -469,9 +469,11 @@ def build_retrieval_fn(
         )
         if decomposition is not None and decomposition.decomposed:
             queries = decomposition.sub_queries
-            # Sàn ``2 * top_k`` như ``RagChain``: đủ dư cho reranker cứu đoạn ngoài top-k.
-            per_query_candidates = max(
-                2 * top_k, top_k, math.ceil(candidate_count_full / len(queries))
+            # Sàn ``2 * top_k`` như ``RagChain`` khi bật reranker để còn dư cứu đoạn ngoài top-k.
+            per_query_candidates = (
+                max(2 * top_k, math.ceil(candidate_count_full / len(queries)))
+                if settings.reranker_enabled
+                else top_k
             )
             filtered_sets = [
                 [
@@ -481,12 +483,9 @@ def build_retrieval_fn(
                 ]
                 for item in queries
             ]
-            contexts = merge_decomposed_results(filtered_sets, top_k=candidate_count_full)
             if reranker is not None:
-                contexts = merge_decomposed_results(_rerank_sub_queries(queries, filtered_sets), top_k=top_k)
-            else:
-                contexts = contexts[:top_k]
-            return contexts
+                return merge_decomposed_results(_rerank_sub_queries(queries, filtered_sets), top_k=top_k)
+            return merge_decomposed_results(filtered_sets, top_k=top_k)
 
         queries = multi_query_generator.generate(rewritten)
         result_sets = [retriever.retrieve(item, top_k=candidate_count_full) for item in queries]
