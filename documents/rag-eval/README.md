@@ -349,6 +349,49 @@ Với câu cần nhiều dữ kiện, hit@4 cao hơn all_groups@4 khoảng 15–
 top-4 thường thiếu một phần thông tin. Bộ multi-hop/global viết theo v2 (có neo Điều và cách viết
 tương đương) sẽ cho số đo đáng tin hơn cận dưới này.
 
+## Benchmark tách retrieval / generation (2026-12-06)
+
+Script: [`backend/scripts/benchmark_rag.py`](../../backend/scripts/benchmark_rag.py) ·
+Unit test: [`backend/tests/test_benchmark_rag.py`](../../backend/tests/test_benchmark_rag.py).
+`evaluate.py` chấm retrieval và câu trả lời trong cùng một lượt nên không biết lỗi nằm ở bước
+nào; script này đo hai giai đoạn độc lập, cả chất lượng lẫn độ trễ (mean/p50/p95/max).
+
+```powershell
+# Chạy trong container backend (chữ ký embedding khớp với vector trong DB)
+docker compose exec backend python -m scripts.benchmark_rag retrieval --dataset <v2.json> --split test
+docker compose exec backend python -m scripts.benchmark_rag generation --dataset <v2.json> --contexts storage/eval/benchmark/retrieval_<ts>.json
+docker compose exec backend python -m scripts.benchmark_rag generation --dataset <v2.json> --contexts oracle --set llm_model=<model>
+# Chấm Ragas ở máy có cài ragas (container không cài), embedding Ollama qua localhost
+python -m scripts.benchmark_rag score <báo cáo>.json --embedding-base-url http://localhost:11434/v1
+```
+
+- **Chuẩn Ragas** (`score`, hoặc `--ragas` khi đo): LLM judge `RAGAS_JUDGE_*`, cùng metric và
+  prompt với `evaluate_ragas`. Báo cáo retrieval → `context_precision` (context liên quan có được
+  xếp trên cùng không) và `context_recall` (ý trong `ground_truth` được context hỗ trợ bao nhiêu);
+  báo cáo generation → `faithfulness`, `answer_relevancy`, `answer_correctness`. Chỉ chấm câu có
+  đáp án có `ground_truth`. Kết quả ghi vào `cases[].ragas` và `summary.ragas` của chính báo cáo
+  (`--output` để ghi file khác); chấm lại thì ghi đè lần chấm trước. Thời gian judge không tính vào
+  độ trễ.
+
+- **retrieval**: đúng `RagChain.iter_retrieve_context` như `/chat` (guardrail, sửa câu, rewrite,
+  multi-query, hybrid, rerank, gate) nhưng không gọi LLM sinh câu trả lời. Độ trễ theo bước
+  `query_rewrite` / `multi_query` / `retrieve` / `rerank`; hit@k, MRR, coverage@k, all_groups@k;
+  gate: tỉ lệ câu có đáp án được cho qua, câu không có đáp án bị chặn, câu cho qua mà top-k thiếu
+  bằng chứng. Không cache embedding (khác `eval_retrieval`) để đo độ trễ thật. Báo cáo lưu context
+  đã chọn để phát lại.
+- **generation** trên context cố định: `--contexts <báo cáo retrieval>` phát lại đúng context đã
+  truy xuất (so LLM/prompt/`--reasoning-effort` trên cùng đầu vào; mặc định gửi cả câu bị gate chặn
+  để đo LLM có tự từ chối, `--respect-gate` để giống `/chat`); `--contexts oracle` lấy context vàng
+  từ index (mỗi nhóm bằng chứng một chunk đầu tiên thỏa, gộp về chunk cha) để đo trần generation
+  khi retrieval hoàn hảo. Đo TTFT/tổng thời gian (stream như `/chat/stream`), `answered_rate`,
+  `refusal_rate`, `replaced_rate` (QT1 thay câu vì không còn citation hợp lệ), `slot_coverage`,
+  `citation_valid_rate`, và `correct_refusal_rate` cho câu không có đáp án.
+- Nạp cấu hình admin đã lưu và embedding đã chọn như lifespan backend; `--set KEY=VALUE` ghi đè
+  cho phiên đo. Báo cáo mặc định ở `backend/storage/eval/benchmark/<stage>_<thời gian>.json`.
+- `slot_coverage` so khớp nguyên văn term bằng chứng trong câu trả lời (như `evaluate.py`). Term
+  được viết để khớp context nên LLM diễn đạt lại thì bị chấm thấp, nhất là câu multi-hop; dùng
+  `evaluate_ragas` khi cần chấm ngữ nghĩa với `ground_truth`.
+
 ## Hạn chế đã biết
 
 - Các số đo ở trên chạy trên fixture v1 (`ptit_rag_300`, `ptit_ragas_100`, `ptit_no_answer_56`),
