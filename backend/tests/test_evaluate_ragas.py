@@ -198,3 +198,119 @@ async def test_evaluate_ragas_concurrency_preserves_order_and_isolates_errors() 
     assert report["summary"]["faithfulness"] == pytest.approx(0.9)
     assert report["summary"]["answer_relevancy"] == pytest.approx(0.8)
     assert "pipeline" in report["results"][2]["errors"]
+
+
+def test_cli_writes_run_metadata_and_redacts_api_keys(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from evaluation import ragas_eval, run_info
+
+    class FakeChain:
+        def answer(self, question: str, top_k: int = 4) -> dict:
+            return {
+                "answer": f"Trả lời: {question}",
+                "contexts": [{"text": "Ngữ cảnh mẫu."}],
+            }
+
+    class FakeMetric:
+        async def ascore(self, **kwargs) -> SimpleNamespace:
+            return SimpleNamespace(value=0.85)
+
+    monkeypatch.setattr(ragas_eval, "rag_chain", FakeChain())
+    monkeypatch.setattr(
+        ragas_eval,
+        "create_metrics",
+        lambda *args, **kwargs: {"faithfulness": FakeMetric()},
+    )
+    monkeypatch.setattr(
+        run_info,
+        "snapshot_corpus",
+        lambda: {"fingerprint": "abc123", "documents": 1, "chunk_strategy": "legal", "chunks": 10},
+    )
+    monkeypatch.setattr(
+        run_info,
+        "git_info",
+        lambda: {"commit": "deadbeef", "branch": "feat/eval-report-run-config", "dirty": False},
+    )
+    monkeypatch.setattr(
+        run_info,
+        "llm_snapshot",
+        lambda: {"provider": "openai", "model": "gpt-4.1-mini", "configured": True},
+    )
+    monkeypatch.setattr(ragas_eval.settings, "openai_api_key", "sk-secret-openai-999")
+    monkeypatch.setattr(ragas_eval.settings, "openai_compatible_api_key", "sk-secret-llm-888")
+    monkeypatch.setattr(ragas_eval.settings, "reranker_api_key", "sk-secret-rerank-777")
+    monkeypatch.setattr(ragas_eval.settings, "embedding_api_key", "sk-secret-emb-666")
+
+    output_path = tmp_path / "ragas_report.json"
+    exit_code = main(
+        [
+            "--dataset",
+            str(EXAMPLE_PATH),
+            "--split",
+            "dev",
+            "--judge-model",
+            "openai/gpt-4.1-mini",
+            "--judge-base-url",
+            "https://openrouter.ai/api/v1",
+            "--judge-api-key",
+            "sk-secret-judge-111",
+            "--judge-temperature",
+            "0.0",
+            "--judge-top-p",
+            "1.0",
+            "--judge-max-tokens",
+            "512",
+            "--embedding-model",
+            "text-embedding-3-small",
+            "--embedding-base-url",
+            "http://localhost:11434/v1",
+            "--embedding-api-key",
+            "sk-secret-embed-222",
+            "--output",
+            str(output_path),
+            "--no-progress",
+        ]
+    )
+
+    assert exit_code == 0
+    raw = output_path.read_text(encoding="utf-8")
+    for secret in (
+        "sk-secret-openai-999",
+        "sk-secret-llm-888",
+        "sk-secret-rerank-777",
+        "sk-secret-emb-666",
+        "sk-secret-judge-111",
+        "sk-secret-embed-222",
+    ):
+        assert secret not in raw
+
+    payload = json.loads(raw)
+    assert payload["created_at"]
+    assert isinstance(payload["elapsed_seconds"], float)
+    assert payload["git"] == {"commit": "deadbeef", "branch": "feat/eval-report-run-config", "dirty": False}
+    assert payload["dataset"] == {
+        "path": str(EXAMPLE_PATH),
+        "name": "eval_schema_v2_example",
+        "sha256": run_info.dataset_sha256(EXAMPLE_PATH),
+        "cases": 1,
+        "split": "dev",
+    }
+    assert payload["corpus"]["fingerprint"] == "abc123"
+    assert set(payload["config"]) == set(run_info.CONFIG_FIELDS)
+    assert payload["llm"] == {"provider": "openai", "model": "gpt-4.1-mini", "configured": True}
+    assert payload["judge"] == {
+        "judge_model": "openai/gpt-4.1-mini",
+        "judge_base_url": "https://openrouter.ai/api/v1",
+        "judge_temperature": 0.0,
+        "judge_top_p": 1.0,
+        "judge_max_tokens": 512,
+        "embedding_model": "text-embedding-3-small",
+        "embedding_base_url": "http://localhost:11434/v1",
+    }
+    assert payload["summary"]["cases"] == 1
+    assert payload["summary"]["ragas_score"] == pytest.approx(0.85)
+    assert len(payload["results"]) == 1

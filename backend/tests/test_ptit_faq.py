@@ -236,3 +236,73 @@ def test_ragas_evaluator_builds_samples_and_aggregates_metrics() -> None:
 def test_ragas_progress_formats_duration() -> None:
     assert _format_duration(65) == "01:05"
     assert _format_duration(3661) == "01:01:01"
+
+
+def test_answers_cli_writes_run_metadata_without_secrets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from evaluation import answers, run_info
+
+    example = Path(__file__).parent / "fixtures" / "eval_schema_v2_example.json"
+
+    class FakeChain:
+        def answer(self, question: str, top_k: int) -> dict:
+            return {
+                "answer": "Tối thiểu 150 tín chỉ [1].",
+                "contexts": [{"text": "Chương trình kỹ sư tối thiểu 150 tín chỉ."}],
+                "sources": [{"citation_id": 1}],
+            }
+
+    corpus_calls = 0
+
+    def fake_corpus() -> dict:
+        nonlocal corpus_calls
+        corpus_calls += 1
+        return {"fingerprint": "corpus-hash", "documents": 1, "chunk_strategy": "legal", "chunks": 5}
+
+    monkeypatch.setattr(answers, "rag_chain", FakeChain())
+    monkeypatch.setattr(run_info, "snapshot_corpus", fake_corpus)
+    monkeypatch.setattr(
+        run_info,
+        "git_info",
+        lambda: {"commit": "cafebabe", "branch": "feat/eval-report-run-config", "dirty": False},
+    )
+    monkeypatch.setattr(
+        run_info,
+        "llm_snapshot",
+        lambda: {"provider": "openai", "model": "gpt-4.1-mini", "configured": True},
+    )
+    monkeypatch.setattr(settings, "openai_api_key", "sk-secret-answers-777")
+    monkeypatch.setattr(settings, "openai_compatible_api_key", "sk-secret-answers-666")
+    monkeypatch.setattr(settings, "reranker_api_key", "sk-secret-answers-555")
+
+    # D-01 Phương án A: không truyền --output thì không ghi file và không chạm DB snapshot_corpus.
+    assert answers.main(["--dataset", str(example), "--top-k", "4"]) == 0
+    assert corpus_calls == 0
+
+    output_path = tmp_path / "answers_report.json"
+    assert answers.main(["--dataset", str(example), "--top-k", "4", "--output", str(output_path)]) == 0
+    assert corpus_calls == 1
+
+    raw = output_path.read_text(encoding="utf-8")
+    assert "sk-secret-answers-777" not in raw
+    assert "sk-secret-answers-666" not in raw
+    assert "sk-secret-answers-555" not in raw
+
+    payload = json.loads(raw)
+    assert payload["created_at"]
+    assert isinstance(payload["elapsed_seconds"], float)
+    assert payload["git"]["commit"] == "cafebabe"
+    assert payload["dataset"] == {
+        "path": str(example),
+        "name": "eval_schema_v2_example",
+        "sha256": run_info.dataset_sha256(example),
+        "cases": 4,
+    }
+    assert payload["corpus"]["fingerprint"] == "corpus-hash"
+    assert set(payload["config"]) == set(run_info.CONFIG_FIELDS)
+    assert payload["llm"] == {"provider": "openai", "model": "gpt-4.1-mini", "configured": True}
+    assert payload["summary"]["cases"] == 4
+    assert payload["summary"]["top_k"] == 4
+    assert len(payload["results"]) == 4
