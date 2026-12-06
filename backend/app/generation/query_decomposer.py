@@ -45,13 +45,17 @@ FEW_SHOT_EXAMPLES: tuple[tuple[str, str], ...] = (
     ("Học phí một tín chỉ là bao nhiêu?", "Học phí một tín chỉ là bao nhiêu?"),
     (
         "Điểm học phần 4,5 có được tính là học phần tích lũy không, và tương ứng bao nhiêu trên thang điểm 4?",
-        "Điều kiện điểm học phần được tính là học phần tích lũy\n"
-        "Điểm học phần 4,5 tương ứng bao nhiêu trên thang điểm 4",
+        (
+            "Điều kiện điểm học phần được tính là học phần tích lũy\n"
+            "Điểm học phần 4,5 tương ứng bao nhiêu trên thang điểm 4"
+        ),
     ),
     (
         "Không đóng học phí đúng hạn ảnh hưởng thế nào đến việc dự thi và điểm rèn luyện?",
-        "Không đóng học phí đúng hạn có được dự thi không\n"
-        "Không đóng học phí đúng hạn ảnh hưởng điểm rèn luyện thế nào",
+        (
+            "Không đóng học phí đúng hạn có được dự thi không\n"
+            "Không đóng học phí đúng hạn ảnh hưởng điểm rèn luyện thế nào"
+        ),
     ),
 )
 
@@ -111,7 +115,7 @@ class VietnameseQueryDecomposer:
             return _untouched(query, REASON_SKIPPED_BUDGET)
         try:
             output = _decompose_with_llm(query, llm=llm, budget=step_budget)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — fail-open như query_corrector/multi_query
             logger.info("LLM query decomposition failed, using original query: %s", describe_error(exc))
             return _untouched(query, REASON_LLM_ERROR)
         return parse_decomposition(query, output, settings.query_decomposition_max_queries)

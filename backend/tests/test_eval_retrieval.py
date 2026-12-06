@@ -582,9 +582,9 @@ def test_full_mode_decomposition_matches_rag_chain(monkeypatch: pytest.MonkeyPat
     điều phối phân rã / trộn round-robin là mã thật của ``evaluation.retrieval``.
     """
 
+    import evaluation.retrieval as eval_retrieval
     from app.core.config import settings
     from app.generation.query_decomposer import QueryDecompositionResult
-    import evaluation.retrieval as eval_retrieval
 
     monkeypatch.setattr(settings, "query_decomposition_enabled", True)
     monkeypatch.setattr(settings, "reranker_enabled", False)

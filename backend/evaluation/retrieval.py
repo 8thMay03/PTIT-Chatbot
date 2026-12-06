@@ -404,7 +404,10 @@ def build_retrieval_fn(
     from app.generation.query_decomposer import VietnameseQueryDecomposer
     from app.generation.query_rewriter import VietnameseQueryRewriter
     from app.guardrails import contains_prompt_injection
-    from app.retrieval.multi_query import fuse_multi_query_results, merge_decomposed_results
+    from app.retrieval.multi_query import (
+        fuse_multi_query_results,
+        merge_decomposed_results,
+    )
     from app.retrieval.reranker import Reranker
 
     if embedding_model is None:

@@ -58,7 +58,7 @@ export const CONFIG_ROWS: ConfigRow[] = [
     label: "Tách câu hỏi nhiều ý",
     name: "QUERY_DECOMPOSITION_ENABLED",
     component: "bộ phân rã câu hỏi",
-    note: "Tách câu ghép nhiều ý thành tối đa 3 truy vấn con, truy xuất và xếp hạng riêng từng ý. Bật thì câu đã tách bỏ qua Tạo nhiều truy vấn. Mỗi câu hỏi thêm một lần gọi LLM.",
+    note: "Tách câu ghép nhiều ý thành các truy vấn con, truy xuất và xếp hạng riêng từng ý. Bật thì câu đã tách bỏ qua Tạo nhiều truy vấn. Mỗi câu hỏi thêm một lần gọi LLM.",
   },
   {
     kind: "choice",

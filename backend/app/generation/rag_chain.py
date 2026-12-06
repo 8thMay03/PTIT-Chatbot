@@ -379,17 +379,17 @@ class RagChain:
                 },
             )
 
+        candidate_count = (
+            max(top_k, top_k * settings.reranker_candidate_multiplier)
+            if settings.reranker_enabled
+            else top_k
+        )
         if decomposition.decomposed:
             queries = decomposition.sub_queries
             # Giữ step "multi_query" trong chuỗi event: consumer (UI, log) kỳ vọng bước này.
             yield timer.event(
                 "multi_query",
                 {"queries": queries, "skipped_by_decomposition": True},
-            )
-            candidate_count = (
-                max(top_k, top_k * settings.reranker_candidate_multiplier)
-                if settings.reranker_enabled
-                else top_k
             )
             # Mỗi ý chỉ cần một phần ứng viên: reranker chấm ít đoạn hơn, tổng chi phí gần như không tăng.
             per_query_candidates = max(top_k, math.ceil(candidate_count / len(queries)))
@@ -428,11 +428,6 @@ class RagChain:
         else:
             queries = self.multi_query_generator.generate(rewritten_query, budget=budget)
             yield timer.event("multi_query", {"queries": queries})
-            candidate_count = (
-                max(top_k, top_k * settings.reranker_candidate_multiplier)
-                if settings.reranker_enabled
-                else top_k
-            )
             result_sets = [
                 self.retriever.retrieve(query, top_k=candidate_count, dataset_ids=dataset_ids)
                 for query in queries
