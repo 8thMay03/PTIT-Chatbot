@@ -5,7 +5,7 @@ import { MODEL_KINDS } from "@/apps/admin/lib/configRows";
 import { activeLabel } from "@/apps/admin/lib/modelCatalog";
 import { navigate, paths } from "@/apps/admin/lib/nav";
 
-/** Thẻ "Mô hình" ở tab Thực nghiệm: chỉ hiển thị mô hình đang dùng; đổi ở tab Mô hình. */
+/** Thẻ "Mô hình" ở tab Chatbot: chỉ hiển thị mô hình đang dùng; đổi ở tab Mô hình. */
 export function ModelsCard({ registry }: { registry: ModelRegistry | null }) {
   const modelsPath = paths.configTab("models");
   return (

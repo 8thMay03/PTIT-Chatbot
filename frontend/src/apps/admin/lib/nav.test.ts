@@ -6,7 +6,7 @@ describe("định tuyến tab Cấu hình", () => {
     window.history.replaceState(null, "", "/admin");
   });
 
-  it("mỗi tab một đường dẫn, đường dẫn lạ về tab Thực nghiệm", () => {
+  it("mỗi tab một đường dẫn, đường dẫn lạ về tab Chatbot", () => {
     expect(parseRoute("/admin/config")).toEqual({ page: "config", tab: "experiment" });
     expect(parseRoute("/admin/config/")).toEqual({ page: "config", tab: "experiment" });
     expect(parseRoute("/admin/config/models")).toEqual({ page: "config", tab: "models" });

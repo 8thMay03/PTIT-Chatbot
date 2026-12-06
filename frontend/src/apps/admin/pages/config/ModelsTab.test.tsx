@@ -453,13 +453,13 @@ describe("ConfigPage — tab", () => {
     container.remove();
   });
 
-  it("tab Thực nghiệm chỉ hiển thị mô hình đang dùng; bấm tab Mô hình đổi URL", async () => {
+  it("tab Chatbot chỉ hiển thị mô hình đang dùng; bấm tab Mô hình đổi URL", async () => {
     await act(async () => {
       root.render(<ConfigPage tab="experiment" />);
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Mô hình đang dùng"));
     expect(container.textContent).toContain("Qwen3 8B");
-    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe("Thực nghiệm");
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe("Chatbot");
 
     const modelsLink = [...container.querySelectorAll("a")].find((a) => a.textContent === "Mô hình")!;
     await act(async () => {

@@ -12,7 +12,7 @@ export type Route =
 
 /** Tab của màn Cấu hình; mỗi tab một đường dẫn `/admin/config/<tab>` (trừ tab mặc định). */
 export const CONFIG_TABS = [
-  { tab: "experiment", segment: "", label: "Thực nghiệm" },
+  { tab: "experiment", segment: "", label: "Chatbot" },
   { tab: "models", segment: "models", label: "Mô hình" },
 ] as const;
 

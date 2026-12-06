@@ -43,7 +43,7 @@ export function ConfigPage({ tab = "experiment" }: { tab?: ConfigTab }) {
         })}
       </nav>
 
-      {/* Tab Thực nghiệm luôn mounted (chỉ ẩn) để cờ chưa lưu không mất khi sang tab Mô hình. */}
+      {/* Tab Chatbot luôn mounted (chỉ ẩn) để cờ chưa lưu không mất khi sang tab Mô hình. */}
       <div hidden={tab !== "experiment"}>
         <ExperimentTab active={tab === "experiment"} />
       </div>

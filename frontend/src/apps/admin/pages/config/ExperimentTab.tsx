@@ -11,7 +11,7 @@ import { UnsavedChangesBar } from "@/apps/admin/components/UnsavedChangesBar";
 import { CONFIG_ROWS } from "@/apps/admin/lib/configRows";
 
 /**
- * Tab "Thực nghiệm": cờ Bảng 2.25 (mục 2.7.1). Mô hình chỉ hiển thị; đổi ở tab Mô hình.
+ * Tab "Chatbot" (mã `experiment`): cờ Bảng 2.25 (mục 2.7.1). Mô hình chỉ hiển thị; đổi ở tab Mô hình.
  * Vẫn mounted khi ẩn; mỗi lần hiện lại thì tải lại registry vì tab Mô hình có thể đã đổi hồ sơ.
  */
 export function ExperimentTab({ active = true }: { active?: boolean }) {

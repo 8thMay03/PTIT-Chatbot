@@ -47,7 +47,7 @@ export function QueryLlmCard({
         </CardTitle>
         <CardDescription className="text-[13px]">
           Dùng cho sửa chính tả, viết lại truy vấn và multi-query trước khi tìm kiếm. Nên chọn mô hình nhỏ, nhanh, không
-          suy luận: các bước này giới hạn số token thấp nên mô hình suy luận dễ trả rỗng. Bật/tắt từng bước ở tab Thực nghiệm.
+          suy luận: các bước này giới hạn số token thấp nên mô hình suy luận dễ trả rỗng. Bật/tắt từng bước ở tab Chatbot.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2">
