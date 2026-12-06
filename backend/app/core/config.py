@@ -466,13 +466,20 @@ def _host_matches(pattern: str, host: str) -> bool:
     return pattern == host
 
 
-# Dịch vụ rerank công khai có API chuẩn Cohere (`POST /rerank`, trả `results[].relevance_score`).
-# Origin HTTPS cố định của nhà cung cấp, không trỏ vào mạng nội bộ, nên được phép sẵn khi
-# LLM_BASE_URL_ALLOWLIST trống để admin chọn được mà không phải sửa `.env`.
+# Dịch vụ rerank công khai nhập qua Base URL: Cohere/Jina (API chuẩn Cohere, `POST /rerank`) và
+# Qwen DashScope ở các vùng có mô hình rerank (Singapore, Bắc Kinh; domain workspace
+# `*.maas.aliyuncs.com` thì admin tự thêm). Origin HTTPS cố định của nhà cung cấp, không trỏ vào
+# mạng nội bộ, nên được phép sẵn khi LLM_BASE_URL_ALLOWLIST trống để admin chọn được mà không
+# phải sửa `.env`.
 _BUILTIN_RERANK_API_ORIGINS = (
     "https://api.cohere.com",
     "https://api.cohere.ai",
     "https://api.jina.ai",
+    "https://maas.qwencloudapi.com",
+    "https://ap-southeast-1.maas.qwencloudapi.com",
+    "https://cn-beijing.maas.qwencloudapi.com",
+    "https://dashscope-intl.aliyuncs.com",
+    "https://dashscope.aliyuncs.com",
 )
 
 

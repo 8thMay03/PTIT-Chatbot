@@ -45,6 +45,7 @@ def test_get_config_returns_full_structure() -> None:
         "voyage",
         "pinecone",
         "tei",
+        "qwen",
     ]
 
 

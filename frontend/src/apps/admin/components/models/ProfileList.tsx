@@ -36,7 +36,7 @@ const KIND_INFO: Record<ModelKind, { title: string; description: string }> = {
 const EMPTY_HINT: Record<ModelKind, string> = {
   llm: "Thêm hồ sơ OpenAI, Gemini, Azure OpenAI hoặc máy chủ tương thích OpenAI (Ollama, vLLM).",
   embedding: "Thêm hồ sơ OpenAI, Gemini, Cohere, Voyage, Jina, Sentence-Transformers hoặc máy chủ tương thích OpenAI.",
-  reranker: "Thêm hồ sơ Cohere, Jina, Voyage, Pinecone, TEI, Rerank API hoặc cross-encoder chạy cục bộ để xếp hạng lại bằng mô hình.",
+  reranker: "Thêm hồ sơ Cohere, Jina, Voyage, Pinecone, Qwen, TEI, Rerank API hoặc cross-encoder chạy cục bộ để xếp hạng lại bằng mô hình.",
 };
 
 function MetaLine({ children }: { children: ReactNode }) {

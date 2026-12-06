@@ -248,7 +248,7 @@ export function ProfileDialog({
                     type={field === "dimension" ? "number" : field === "base_url" || field === "endpoint" ? "url" : "text"}
                     min={field === "dimension" ? 1 : undefined}
                     inputMode={field === "dimension" ? "numeric" : undefined}
-                    placeholder={PLACEHOLDERS[field]}
+                    placeholder={spec?.placeholders?.[field] ?? PLACEHOLDERS[field]}
                     className={cn(isModel || field === "base_url" ? "font-mono text-[13px]" : undefined)}
                   />
                   {canList ? (

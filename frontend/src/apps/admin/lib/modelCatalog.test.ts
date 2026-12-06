@@ -36,7 +36,7 @@ describe("modelCatalog", () => {
       "jina",
       "openai_compatible",
     ]);
-    expect(PROVIDERS.reranker.map((p) => p.id)).toEqual(["cross-encoder", "rerank_api", "cohere", "jina", "voyage", "pinecone", "tei"]);
+    expect(PROVIDERS.reranker.map((p) => p.id)).toEqual(["cross-encoder", "rerank_api", "cohere", "jina", "voyage", "pinecone", "tei", "qwen"]);
     expect(providerFields("llm", "azure")).toEqual([
       { field: "endpoint", required: true },
       { field: "deployment_name", required: true },
@@ -130,6 +130,7 @@ describe("số chiều embedding", () => {
     expect(canTestConnection("embedding", "sentence-transformers")).toBe(false);
     expect(canTestConnection("reranker", "cross-encoder")).toBe(false);
     expect(canTestConnection("reranker", "tei")).toBe(true);
+    expect(canTestConnection("reranker", "qwen")).toBe(true);
   });
 });
 

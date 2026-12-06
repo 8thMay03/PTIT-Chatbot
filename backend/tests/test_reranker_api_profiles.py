@@ -1,4 +1,4 @@
-"""Profile reranker của từng hãng (Cohere, Jina, Voyage, Pinecone) và HF TEI (task reranker-api-providers).
+"""Profile reranker của từng hãng (Cohere, Jina, Voyage, Pinecone, Qwen) và HF TEI (task reranker-api-providers).
 
 - AC-01: hãng có URL cố định bắt buộc khoá, không lưu Base URL; TEI bắt buộc Base URL qua allowlist,
   khoá tuỳ chọn; khoá mã hoá, không trả về client; đổi hãng không mang khoá cũ.
@@ -185,3 +185,64 @@ def test_test_tei_without_key(admin_client, config_store_db, monkeypatch) -> Non
         {"provider": "tei", "model": "bge", "base_url": "http://169.254.169.254/latest"},
     ):
         assert admin_client.post("/api/model-profiles/test-reranker", json=body).status_code == 422
+
+
+# ==========================================
+# Qwen (DashScope): Base URL qua allowlist và bắt buộc khoá
+# ==========================================
+QWEN_URL = "https://ap-southeast-1.maas.qwencloudapi.com/api/v1"
+
+
+def test_qwen_profile_needs_allowed_base_url_and_key(admin_client, config_store_db) -> None:
+    settings.llm_base_url_allowlist = ""  # domain rerank của Qwen được phép sẵn
+    base = {"name": "Qwen", "provider": "qwen", "model": "qwen3-rerank"}
+    response = _post(admin_client, **base, base_url=QWEN_URL)
+    assert response.status_code == 422
+    assert "API key" in response.json()["detail"]
+    assert _post(admin_client, **base, api_key=TEST_API_KEY).status_code == 422  # thiếu Base URL
+    response = _post(admin_client, **base, api_key=TEST_API_KEY, base_url="https://evil.example.com/api/v1")
+    assert response.status_code == 422
+    assert "LLM_BASE_URL_ALLOWLIST" in response.json()["detail"]
+
+    profile = _create(admin_client, **base, api_key=TEST_API_KEY, base_url=QWEN_URL)
+    assert profile["base_url"] == QWEN_URL and profile["has_api_key"] is True
+    assert TEST_API_KEY not in str(profile)
+    assert _activate(admin_client, profile["id"]).status_code == 200
+    assert (settings.reranker_provider, settings.reranker_model) == ("qwen", "qwen3-rerank")
+    assert settings.reranker_base_url == QWEN_URL
+    assert settings.reranker_api_key == TEST_API_KEY
+
+
+def test_test_qwen_requires_key_and_uses_stored_key(admin_client, config_store_db, monkeypatch) -> None:
+    settings.llm_base_url_allowlist = ""
+    captured = _fake_rerank_api(monkeypatch)
+    body = {"provider": "qwen", "model": "qwen3-rerank", "base_url": QWEN_URL}
+    response = admin_client.post("/api/model-profiles/test-reranker", json=body)
+    assert response.status_code == 422
+    assert "API key" in response.json()["detail"]
+    assert captured == {}
+
+    profile = _create(admin_client, name="Q", provider="qwen", model="qwen3-rerank", base_url=QWEN_URL, api_key=TEST_API_KEY)
+    response = admin_client.post("/api/model-profiles/test-reranker", json={**body, "profile_id": profile["id"]})
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+    assert "Qwen (DashScope)" in response.json()["message"]
+    assert TEST_API_KEY not in response.text
+    assert captured["base_url"] == QWEN_URL and captured["api_key"] == TEST_API_KEY
+
+
+def test_test_qwen_404_hint_mentions_api_v1(admin_client, config_store_db, monkeypatch) -> None:
+    settings.llm_base_url_allowlist = ""
+
+    def fake(**kwargs):
+        raise routes.RerankAPIError("HTTP 404", status_code=404)
+
+    monkeypatch.setattr(routes, "call_rerank_api", fake)
+    response = admin_client.post(
+        "/api/model-profiles/test-reranker",
+        json={"provider": "qwen", "model": "qwen3-rerank", "base_url": QWEN_URL, "api_key": "sk-typed"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["success"] is False
+    assert "HTTP 404" in data["message"] and "/api/v1" in data["message"]

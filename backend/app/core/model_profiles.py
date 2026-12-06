@@ -66,6 +66,8 @@ _PROVIDER_FIELDS: dict[tuple[str, str], dict[str, bool]] = {
     ("reranker", "pinecone"): {"model": True},
     # TEI phục vụ đúng một mô hình nên không gửi tên mô hình; vẫn cần để hiển thị.
     ("reranker", "tei"): {"base_url": True, "model": True},
+    # Qwen (DashScope): domain theo vùng/workspace nên nhập Base URL; khoá bắt buộc.
+    ("reranker", "qwen"): {"base_url": True, "model": True},
 }
 PROVIDERS: dict[str, tuple[str, ...]] = {
     kind: tuple(provider for (k, provider) in _PROVIDER_FIELDS if k == kind) for kind in KINDS
@@ -79,7 +81,7 @@ _KEYED = (
 # Profile bắt buộc có API key: embedding/reranker qua API của từng hãng không dự phòng khoá
 # `.env` (D-04).
 _KEY_REQUIRED = {("embedding", p) for p in ("voyage", "cohere", "gemini", "jina")} | {
-    ("reranker", p) for p in ("cohere", "jina", "voyage", "pinecone")
+    ("reranker", p) for p in ("cohere", "jina", "voyage", "pinecone", "qwen")
 }
 _URL_FIELDS = ("base_url", "endpoint")
 _PARAM_FIELDS = ("base_url", "endpoint", "deployment_name", "api_version", "dimension")

@@ -96,6 +96,11 @@ def test_default_allowlist_comes_from_startup_env(monkeypatch) -> None:
         "https://api.cohere.com",
         "https://api.cohere.ai",
         "https://api.jina.ai",
+        "https://maas.qwencloudapi.com",
+        "https://ap-southeast-1.maas.qwencloudapi.com",
+        "https://cn-beijing.maas.qwencloudapi.com",
+        "https://dashscope-intl.aliyuncs.com",
+        "https://dashscope.aliyuncs.com",
         "https://startup.openai.example",
         "http://127.0.0.1:9000",
     ]
@@ -112,7 +117,16 @@ def test_default_allowlist_includes_public_rerank_apis(monkeypatch) -> None:
     validate_llm_url("https://api.jina.ai/v1")
     validate_llm_url("https://api.cohere.com/v2")
     validate_llm_url("https://api.cohere.ai/v1")
-    for url in ("http://api.jina.ai/v1", "https://api.jina.ai:8443/v1", "https://evil.api.jina.ai/v1"):
+    validate_llm_url("https://ap-southeast-1.maas.qwencloudapi.com/api/v1")
+    validate_llm_url("https://dashscope-intl.aliyuncs.com/api/v1")
+    for url in (
+        "http://api.jina.ai/v1",
+        "https://api.jina.ai:8443/v1",
+        "https://evil.api.jina.ai/v1",
+        # Domain workspace (có mã workspace) và vùng không có rerank không được phép sẵn.
+        "https://ws-123.ap-southeast-1.maas.aliyuncs.com/api/v1",
+        "https://us-east-1.maas.qwencloudapi.com/api/v1",
+    ):
         with pytest.raises(ConfigValidationError):
             validate_llm_url(url)
 
