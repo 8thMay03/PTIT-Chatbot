@@ -36,23 +36,28 @@ from typing import Any, Callable
 
 from evaluation.dataset import first_hit, group_ranks
 from evaluation.dataset import load_cases as load_dataset_file
-from evaluation.retrieval import (
+from evaluation.paths import (  # noqa: F401 — BACKEND_DIR, FIXTURES: giữ API cũ
     BACKEND_DIR,
     DEFAULT_CACHE_FILE,
+    DEFAULT_EXAMPLE_DATASET,
+    FIXTURES,
+)
+from evaluation.retrieval import (
     CachedEmbeddingModel,
     add_perturb_arguments,
     apply_perturbation,
     build_retrieval_fn,
+    warm_cache_texts,
+)
+from evaluation.run_info import (
     dataset_sha256,
     git_info,
     snapshot_config,
     snapshot_corpus,
-    warm_cache_texts,
 )
 
-FIXTURES = BACKEND_DIR / "tests" / "fixtures"
 # Một file v2 chứa cả câu có đáp án và câu `answerable: false`.
-DEFAULT_DATASETS = (FIXTURES / "eval_schema_v2_example.json",)
+DEFAULT_DATASETS = (DEFAULT_EXAMPLE_DATASET,)
 # v2: câu hỏi có thể là biến thể lỗi (`original_question`, `perturbations`), thêm `correction`.
 # v3: tín hiệu `bm25_folded_norm` (BM25 chỉ mục bỏ dấu), `bm25_index` của context top-1.
 SCHEMA_VERSION = 3

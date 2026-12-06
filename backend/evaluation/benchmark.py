@@ -68,9 +68,15 @@ from evaluation.dataset import (
     load_cases,
     slot_coverage,
 )
+from evaluation.paths import BACKEND_DIR
+from evaluation.paths import DEFAULT_BENCHMARK_DATASET as DEFAULT_DATASET
+from evaluation.run_info import (
+    dataset_sha256,
+    git_info,
+    snapshot_config,
+    snapshot_corpus,
+)
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_DATASET = BACKEND_DIR / "tests" / "fixtures" / "ptit_d26_v2.json"
 DEFAULT_OUTPUT_DIR = BACKEND_DIR / "storage" / "eval" / "benchmark"
 SCHEMA_VERSION = 1
 RETRIEVAL_STEPS = ("guardrail", "query_rewrite", "multi_query", "retrieve", "rerank")
@@ -308,8 +314,6 @@ def select_cases(path: Path, split: str | None, limit: int | None) -> tuple[list
         cases = cases[:limit]
     if not cases:
         raise SystemExit(f"{path} không có câu nào" + (f" thuộc split {split!r}" if split else ""))
-    from evaluation.retrieval import dataset_sha256
-
     info = {
         "path": str(path),
         "name": dataset.name,
@@ -335,8 +339,6 @@ def load_runtime_like_backend(*, embedding: bool) -> None:
 
 
 def report_header(stage: str, dataset_info: dict, overrides: dict) -> dict:
-    from evaluation.retrieval import git_info, snapshot_config, snapshot_corpus
-
     return {
         "schema_version": SCHEMA_VERSION,
         "stage": stage,
@@ -668,7 +670,7 @@ def score_with_ragas(report: dict, judge: dict, concurrency: int) -> None:
     Chạy sau khi đo xong nên thời gian gọi judge không lẫn vào độ trễ của pipeline.
     """
 
-    from evaluation.ragas_eval import _score_one_metric
+    from evaluation.ragas_eval import score_one_metric
 
     stage = report["stage"]
     names = RAGAS_METRICS[stage]
@@ -688,7 +690,7 @@ def score_with_ragas(report: dict, judge: dict, concurrency: int) -> None:
             nonlocal finished
             async with semaphore:
                 outcomes = await asyncio.gather(
-                    *(_score_one_metric(name, metrics[name], sample) for name in names)
+                    *(score_one_metric(name, metrics[name], sample) for name in names)
                 )
             record["ragas"] = {name: None if score is None else round(score, 6) for name, score, _ in outcomes}
             errors = {name: error for name, _, error in outcomes if error}

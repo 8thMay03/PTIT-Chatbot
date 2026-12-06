@@ -9,10 +9,14 @@ from pathlib import Path
 from statistics import mean
 
 from app.generation.rag_chain import RagChain, rag_chain
-from evaluation.dataset import EvalCase, all_groups_rank, group_ranks, load_cases, slot_coverage
-
-
-DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "eval_schema_v2_example.json"
+from evaluation.dataset import (
+    EvalCase,
+    all_groups_rank,
+    group_ranks,
+    load_cases,
+    slot_coverage,
+)
+from evaluation.paths import DEFAULT_EXAMPLE_DATASET as DEFAULT_DATASET
 
 
 @dataclass(frozen=True)

@@ -32,17 +32,18 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from evaluation.paths import DEFAULT_CACHE_FILE, REPO_ROOT
 from evaluation.retrieval import (
-    DEFAULT_CACHE_FILE,
-    REPO_ROOT,
     CachedEmbeddingModel,
     build_retrieval_fn,
+    load_dataset,
+    warm_cache_texts,
+)
+from evaluation.run_info import (
     dataset_sha256,
     git_info,
-    load_dataset,
     snapshot_config,
     snapshot_corpus,
-    warm_cache_texts,
 )
 
 SCHEMA_VERSION = 1

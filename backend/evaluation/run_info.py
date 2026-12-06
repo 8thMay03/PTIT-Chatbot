@@ -1,0 +1,107 @@
+"""Metadata của một lần chạy đánh giá: cấu hình, fingerprint kho tài liệu, git, hash dataset.
+
+Dùng chung bởi retrieval, confidence, citation_locators và benchmark để báo cáo so sánh được
+với nhau. ``app.*`` chỉ được import trong hàm (module nạp được khi không có DB).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import subprocess
+from pathlib import Path
+
+from evaluation.paths import REPO_ROOT
+
+CONFIG_FIELDS = (
+    "chunk_strategy",
+    "chunk_size",
+    "chunk_overlap",
+    "parent_child_chunking_enabled",
+    "child_chunk_size",
+    "child_chunk_overlap",
+    "min_child_chunk_chars",
+    "hybrid_vector_weight",
+    "hybrid_candidate_multiplier",
+    "hybrid_rrf_k",
+    "retrieval_min_vector_score",
+    "retrieval_min_bm25_score",
+    "query_rewrite_use_llm",
+    "query_correction_enabled",
+    "multi_query_enabled",
+    "multi_query_use_llm",
+    "multi_query_count",
+    "reranker_enabled",
+    "reranker_provider",
+    "reranker_model",
+    "reranker_candidate_multiplier",
+    "reranker_vector_weight",
+    "reranker_bm25_weight",
+    "reranker_lexical_weight",
+    "retrieval_default_top_k",
+)
+
+
+def snapshot_corpus() -> dict:
+    """Fingerprint kho tài liệu: hash các content_hash của document + số chunk của bộ đoạn đang đo.
+
+    Chỉ đếm bộ đoạn của ``CHUNK_STRATEGY`` đang chạy, nên hai báo cáo ``legal``/``fixed``
+    trên cùng kho có fingerprint khác nhau (``compare`` ghi rõ lý do).
+    """
+
+    from sqlalchemy import func, select
+
+    from app.core.config import settings
+    from app.db.models import Chunk, Document
+    from app.db.session import SessionLocal
+
+    strategy = settings.chunk_strategy
+    in_strategy = Chunk.chunk_strategy == strategy
+    with SessionLocal() as session:
+        rows = session.execute(select(Document.id, Document.content_hash).order_by(Document.id)).all()
+        chunk_count = session.scalar(select(func.count()).select_from(Chunk).where(in_strategy))
+        embedded_count = session.scalar(
+            select(func.count()).select_from(Chunk).where(in_strategy, Chunk.embedding.is_not(None))
+        )
+
+    material = "\n".join(f"{document_id}:{content_hash}" for document_id, content_hash in rows)
+    material += f"|strategy={strategy}|chunks={chunk_count}|embedded={embedded_count}"
+    return {
+        "fingerprint": hashlib.sha256(material.encode("utf-8")).hexdigest(),
+        "documents": len(rows),
+        "chunk_strategy": strategy,
+        "chunks": int(chunk_count or 0),
+        "embedded_chunks": int(embedded_count or 0),
+        "method": "sha256(sorted document content_hash + chunk strategy + chunk counts)",
+    }
+
+
+def snapshot_config() -> dict:
+    from app.core.config import settings
+
+    return {field: getattr(settings, field) for field in CONFIG_FIELDS}
+
+
+def git_info() -> dict:
+    def run(*arguments: str) -> str:
+        try:
+            completed = subprocess.run(
+                ["git", *arguments],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+        except OSError:
+            return ""
+        return completed.stdout.strip() if completed.returncode == 0 else ""
+
+    commit = run("rev-parse", "HEAD") or None
+    branch = run("rev-parse", "--abbrev-ref", "HEAD") or None
+    status_lines = run("status", "--porcelain=v1").splitlines()
+    dirty = any(not line.startswith("??") for line in status_lines)
+    return {"commit": commit, "branch": branch, "dirty": dirty}
+
+
+def dataset_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
