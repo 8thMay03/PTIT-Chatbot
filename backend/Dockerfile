@@ -34,6 +34,7 @@ COPY --chown=appuser:appuser data /app/data
 COPY --chown=appuser:appuser backend/alembic.ini ./alembic.ini
 COPY --chown=appuser:appuser backend/alembic ./alembic
 COPY --chown=appuser:appuser backend/scripts ./scripts
+COPY --chown=appuser:appuser backend/evaluation ./evaluation
 COPY --chown=appuser:appuser backend/app ./app
 
 USER appuser

@@ -18,7 +18,7 @@ Chỉ số:
 - section_dominance: tỉ lệ câu có mỗi section (source + section_path) trong top-4 —
   phát hiện section quá lớn chiếm chỗ đáp án đúng.
 
-Dataset nạp qua ``scripts.eval_dataset`` (đặc tả: documents/rag-eval/dataset-schema-v2.md).
+Dataset nạp qua ``evaluation.dataset`` (đặc tả: documents/rag-eval/dataset-schema-v2.md).
 Term so khớp trên text của context sau khi chuẩn hóa NFKC + bỏ thẻ HTML + casefold. Câu không
 có bằng chứng (không có đáp án, câu global chỉ chấm bằng claim) bị bỏ qua và ghi vào
 ``dataset.skipped_no_evidence``. Nhãn không phụ thuộc chunk ID nên dùng được khi thay
@@ -27,13 +27,13 @@ có bằng chứng (không có đáp án, câu global chỉ chấm bằng claim)
 
 Ví dụ::
 
-    python -m scripts.eval_retrieval --mode hybrid
-    python -m scripts.eval_retrieval --mode full --output documents/rag-eval/full.json
-    python -m scripts.eval_retrieval --compare a.json b.json
-    python -m scripts.eval_retrieval --mode full --perturb typo --seed 20261121
+    python -m evaluation.retrieval --mode hybrid
+    python -m evaluation.retrieval --mode full --output documents/rag-eval/full.json
+    python -m evaluation.retrieval --compare a.json b.json
+    python -m evaluation.retrieval --mode full --perturb typo --seed 20261121
 
 ``--perturb strip_all|strip_partial|typo`` đo trên biến thể câu hỏi sinh lúc chạy
-(``scripts.typo_variants``, seed cố định) mà không ghi fixture mới. ``--split dev|test``
+(``evaluation.typo_variants``, seed cố định) mà không ghi fixture mới. ``--split dev|test``
 chỉ chạy các câu thuộc split đó.
 """
 
@@ -50,7 +50,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any, Callable
 
-from scripts.eval_dataset import (
+from evaluation.dataset import (
     SPLITS,
     UNKNOWN,
     Dataset,
@@ -60,7 +60,7 @@ from scripts.eval_dataset import (
     load_cases,
     normalize_text,  # noqa: F401 — giữ API cũ, các test vẫn import normalize_text từ module này
 )
-from scripts.eval_dataset import coverage_by_k as group_coverage_by_k
+from evaluation.dataset import coverage_by_k as group_coverage_by_k
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
@@ -371,7 +371,7 @@ def git_info() -> dict:
 
 
 def load_dataset(path: Path, split: str | None = None) -> list[dict]:
-    """Nạp dataset v2 (``scripts.eval_dataset``), chỉ giữ câu có bằng chứng."""
+    """Nạp dataset v2 (``evaluation.dataset``), chỉ giữ câu có bằng chứng."""
 
     return select_cases(load_cases(path), split)[0]
 
@@ -681,7 +681,7 @@ def apply_perturbation(cases: list[dict], mode: str, seed: int) -> list[dict]:
 
     if mode == "none":
         return cases
-    from scripts.typo_variants import perturb_question
+    from evaluation.typo_variants import perturb_question
 
     perturbed = []
     for case in cases:
@@ -958,7 +958,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def add_perturb_arguments(parser: argparse.ArgumentParser) -> None:
-    from scripts.typo_variants import PERTURB_MODES
+    from evaluation.typo_variants import PERTURB_MODES
 
     parser.add_argument(
         "--perturb",

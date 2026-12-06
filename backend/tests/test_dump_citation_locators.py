@@ -1,6 +1,6 @@
-"""Unit test cho phần so sánh/phân loại của scripts.dump_citation_locators (không cần DB)."""
+"""Unit test cho phần so sánh/phân loại của evaluation.citation_locators (không cần DB)."""
 
-from scripts.dump_citation_locators import classify_change, diff_dumps, keeps_article_units
+from evaluation.citation_locators import classify_change, diff_dumps, keeps_article_units
 
 
 def _row(chunk_id: str, article=None, clauses=(), points=(), legal=False) -> dict:

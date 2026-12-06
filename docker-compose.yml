@@ -42,6 +42,7 @@ services:
       - ./backend/alembic:/app/backend/alembic
       - ./backend/alembic.ini:/app/backend/alembic.ini
       - ./backend/scripts:/app/backend/scripts
+      - ./backend/evaluation:/app/backend/evaluation
       - backend_storage:/app/backend/storage
     ports:
       - "8000:8000"

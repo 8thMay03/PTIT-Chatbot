@@ -1,4 +1,4 @@
-"""Bộ sinh biến thể lỗi gõ cho script đo bước sửa câu (scripts/typo_variants.py)."""
+"""Bộ sinh biến thể lỗi gõ cho script đo bước sửa câu (evaluation/typo_variants.py)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import unicodedata
 import pytest
 
 from app.guardrails.normalization import strip_accents
-from scripts.typo_variants import (
+from evaluation.typo_variants import (
     TYPO_TYPES,
     char_noise,
     drop_punct,

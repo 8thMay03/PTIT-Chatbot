@@ -14,7 +14,7 @@ from typing import Any
 
 from app.core.config import settings
 from app.generation.rag_chain import RagChain, rag_chain
-from scripts.eval_dataset import SPLITS, DatasetError, EvalCase, load_cases
+from evaluation.dataset import SPLITS, DatasetError, EvalCase, load_cases
 
 
 DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "eval_schema_v2_example.json"
@@ -600,7 +600,7 @@ def sample_from_case(case: EvalCase) -> dict:
 
 
 def load_dataset(path: Path, *, split: str | None = None) -> list[dict]:
-    """Load a schema v2 dataset (``scripts.eval_dataset``) as Ragas samples.
+    """Load a schema v2 dataset (``evaluation.dataset``) as Ragas samples.
 
     Ragas metrics need a reference answer, so cases with ``answerable: false`` are skipped.
     """
