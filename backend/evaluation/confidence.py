@@ -1,6 +1,6 @@
 """Đo tín hiệu confidence gate trên câu có đáp án và câu không có đáp án (RAG-18).
 
-Chạy cùng pipeline `eval_retrieval --mode full` (query rewrite + multi-query theo luật,
+Chạy cùng pipeline `evaluation.retrieval --mode full` (query rewrite + multi-query theo luật,
 hybrid, rerank theo cấu hình; không gọi LLM) rồi ghi cho từng câu:
 
 - kết quả scope guardrail (`check_scope`);
@@ -12,13 +12,13 @@ hybrid, rerank theo cấu hình; không gọi LLM) rồi ghi cho từng câu:
 `--sweep` quét lưới ngưỡng cho từng luật kết hợp và in tỉ lệ từ chối nhầm (câu có đáp
 án) / từ chối đúng (câu không có đáp án). Ví dụ::
 
-    python -m scripts.eval_confidence --output ../documents/rag-eval/rag-18/local.json --sweep
-    python -m scripts.eval_confidence --set multi_query_enabled=true --set reranker_enabled=true \
+    python -m evaluation.confidence --output ../documents/rag-eval/rag-18/local.json --sweep
+    python -m evaluation.confidence --set multi_query_enabled=true --set reranker_enabled=true \
         --set reranker_provider=heuristic --sweep
 
 Bước sửa câu bằng LLM (``--set query_correction_enabled=true``) chạy trước rewrite như trong
 app; câu đã sửa được kiểm ``check_scope`` lần hai. ``--perturb strip_all|strip_partial|typo
---seed N`` đo trên biến thể câu hỏi sinh lúc chạy (``scripts.typo_variants``), không ghi
+--seed N`` đo trên biến thể câu hỏi sinh lúc chạy (``evaluation.typo_variants``), không ghi
 fixture mới.
 Báo cáo thêm ``summary.correction``: số câu sửa, số câu bị bỏ theo điều kiện kiểm tra đầu ra,
 thời gian sửa câu (median, p95), qua gate và hit@4 theo bộ và theo loại lỗi gõ.
@@ -34,25 +34,30 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from scripts.eval_dataset import first_hit, group_ranks
-from scripts.eval_dataset import load_cases as load_dataset_file
-from scripts.eval_retrieval import (
+from evaluation.dataset import first_hit, group_ranks
+from evaluation.dataset import load_cases as load_dataset_file
+from evaluation.paths import (  # noqa: F401 — BACKEND_DIR, FIXTURES: giữ API cũ
     BACKEND_DIR,
     DEFAULT_CACHE_FILE,
+    DEFAULT_EXAMPLE_DATASET,
+    FIXTURES,
+)
+from evaluation.retrieval import (
     CachedEmbeddingModel,
     add_perturb_arguments,
     apply_perturbation,
     build_retrieval_fn,
+    warm_cache_texts,
+)
+from evaluation.run_info import (
     dataset_sha256,
     git_info,
     snapshot_config,
     snapshot_corpus,
-    warm_cache_texts,
 )
 
-FIXTURES = BACKEND_DIR / "tests" / "fixtures"
 # Một file v2 chứa cả câu có đáp án và câu `answerable: false`.
-DEFAULT_DATASETS = (FIXTURES / "eval_schema_v2_example.json",)
+DEFAULT_DATASETS = (DEFAULT_EXAMPLE_DATASET,)
 # v2: câu hỏi có thể là biến thể lỗi (`original_question`, `perturbations`), thêm `correction`.
 # v3: tín hiệu `bm25_folded_norm` (BM25 chỉ mục bỏ dấu), `bm25_index` của context top-1.
 SCHEMA_VERSION = 3

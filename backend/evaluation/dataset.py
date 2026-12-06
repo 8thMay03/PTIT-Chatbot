@@ -12,7 +12,7 @@
 
 CLI::
 
-    python -m scripts.eval_dataset validate tests/fixtures/*.json
+    python -m evaluation.dataset validate tests/fixtures/*.json
 """
 
 from __future__ import annotations

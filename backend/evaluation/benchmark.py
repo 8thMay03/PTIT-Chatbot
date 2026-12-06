@@ -1,6 +1,6 @@
 """Benchmark tách riêng retrieval và generation của pipeline RAG (chất lượng + độ trễ).
 
-``evaluate.py`` chấm retrieval và câu trả lời trong cùng một lượt nên câu trả lời sai không
+``evaluation.answers`` chấm retrieval và câu trả lời trong cùng một lượt nên câu trả lời sai không
 cho biết lỗi nằm ở truy xuất hay ở LLM. Script này đo hai giai đoạn độc lập:
 
 ``retrieval``
@@ -8,7 +8,7 @@ cho biết lỗi nằm ở truy xuất hay ở LLM. Script này đo hai giai đo
     multi-query, hybrid, rerank, gate căn cứ) nhưng **không gọi LLM sinh câu trả lời**.
     Đo độ trễ từng bước (p50/p95), hit@k/MRR/coverage/all_groups theo nhóm bằng chứng, tỉ lệ
     gate cho qua với câu có đáp án và chặn với câu không có đáp án. Không cache embedding
-    (khác ``eval_retrieval``) để độ trễ là độ trễ thật. Báo cáo lưu nguyên các context đã
+    (khác ``evaluation.retrieval``) để độ trễ là độ trễ thật. Báo cáo lưu nguyên các context đã
     chọn để giai đoạn generation phát lại.
 
 ``generation``
@@ -25,7 +25,7 @@ cho biết lỗi nằm ở truy xuất hay ở LLM. Script này đo hai giai đo
     có đáp án.
 
 ``score``
-    Chấm chuẩn Ragas (LLM judge, cùng metric/prompt với ``evaluate_ragas``) cho một báo cáo
+    Chấm chuẩn Ragas (LLM judge, cùng metric/prompt với ``evaluation.ragas_eval``) cho một báo cáo
     đã chạy, không cần pipeline: báo cáo retrieval → ``context_precision``, ``context_recall``;
     báo cáo generation → ``faithfulness``, ``answer_relevancy``, ``answer_correctness``. Chỉ chấm
     câu có đáp án (Ragas cần ``reference`` = ``ground_truth``). Tách thành lệnh riêng để thời gian
@@ -37,10 +37,10 @@ Hai giai đoạn đo nạp cấu hình admin đã lưu và mô hình nhúng đã
 
 Ví dụ::
 
-    python -m scripts.benchmark_rag retrieval --split test
-    python -m scripts.benchmark_rag generation --contexts storage/eval/benchmark/retrieval_<ts>.json
-    python -m scripts.benchmark_rag generation --contexts oracle --set llm_model=gpt-4.1-mini
-    python -m scripts.benchmark_rag score storage/eval/benchmark/retrieval_<ts>.json
+    python -m evaluation.benchmark retrieval --split test
+    python -m evaluation.benchmark generation --contexts storage/eval/benchmark/retrieval_<ts>.json
+    python -m evaluation.benchmark generation --contexts oracle --set llm_model=gpt-4.1-mini
+    python -m evaluation.benchmark score storage/eval/benchmark/retrieval_<ts>.json
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any
 
-from scripts.eval_dataset import (
+from evaluation.dataset import (
     SPLITS,
     UNKNOWN,
     EvalCase,
@@ -68,9 +68,15 @@ from scripts.eval_dataset import (
     load_cases,
     slot_coverage,
 )
+from evaluation.paths import BACKEND_DIR
+from evaluation.paths import DEFAULT_BENCHMARK_DATASET as DEFAULT_DATASET
+from evaluation.run_info import (
+    dataset_sha256,
+    git_info,
+    snapshot_config,
+    snapshot_corpus,
+)
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_DATASET = BACKEND_DIR / "tests" / "fixtures" / "ptit_d26_v2.json"
 DEFAULT_OUTPUT_DIR = BACKEND_DIR / "storage" / "eval" / "benchmark"
 SCHEMA_VERSION = 1
 RETRIEVAL_STEPS = ("guardrail", "query_rewrite", "multi_query", "retrieve", "rerank")
@@ -92,7 +98,7 @@ REPLAY_FIELDS = (
     "legal_points",
 )
 CITATION_RE = re.compile(r"\[(\d+)\]")
-# Metric Ragas của từng giai đoạn; định nghĩa và prompt dùng chung với scripts.evaluate_ragas.
+# Metric Ragas của từng giai đoạn; định nghĩa và prompt dùng chung với evaluation.ragas_eval.
 RAGAS_METRICS = {
     "retrieval": ("context_precision", "context_recall"),
     "generation": ("faithfulness", "answer_relevancy", "answer_correctness"),
@@ -308,8 +314,6 @@ def select_cases(path: Path, split: str | None, limit: int | None) -> tuple[list
         cases = cases[:limit]
     if not cases:
         raise SystemExit(f"{path} không có câu nào" + (f" thuộc split {split!r}" if split else ""))
-    from scripts.eval_retrieval import dataset_sha256
-
     info = {
         "path": str(path),
         "name": dataset.name,
@@ -335,8 +339,6 @@ def load_runtime_like_backend(*, embedding: bool) -> None:
 
 
 def report_header(stage: str, dataset_info: dict, overrides: dict) -> dict:
-    from scripts.eval_retrieval import git_info, snapshot_config, snapshot_corpus
-
     return {
         "schema_version": SCHEMA_VERSION,
         "stage": stage,
@@ -450,7 +452,7 @@ def contexts_from_report(path: Path, cases: list[EvalCase], respect_gate: bool) 
 
     report = json.loads(path.read_text(encoding="utf-8"))
     if report.get("stage") != "retrieval":
-        raise SystemExit(f"{path} không phải báo cáo retrieval của benchmark_rag")
+        raise SystemExit(f"{path} không phải báo cáo retrieval của evaluation.benchmark")
     by_id = {record["id"]: record for record in report.get("cases") or []}
     selected: dict[str, list[dict]] = {}
     skipped: dict[str, list[str]] = {"missing": [], "no_context": [], "gated": []}
@@ -632,7 +634,7 @@ def run_generation(
 
 
 def judge_settings(args: argparse.Namespace) -> dict:
-    """Judge/embedding của Ragas: tham số CLI, mặc định ``RAGAS_*`` như ``evaluate_ragas``."""
+    """Judge/embedding của Ragas: tham số CLI, mặc định ``RAGAS_*`` như ``evaluation.ragas_eval``."""
 
     from app.core.config import settings
 
@@ -646,7 +648,7 @@ def judge_settings(args: argparse.Namespace) -> dict:
 
 def build_ragas_metrics(judge: dict) -> dict[str, Any]:
     from app.core.config import settings
-    from scripts.evaluate_ragas import create_metrics
+    from evaluation.ragas_eval import create_metrics
 
     return create_metrics(
         judge["judge_model"],
@@ -668,7 +670,7 @@ def score_with_ragas(report: dict, judge: dict, concurrency: int) -> None:
     Chạy sau khi đo xong nên thời gian gọi judge không lẫn vào độ trễ của pipeline.
     """
 
-    from scripts.evaluate_ragas import _score_one_metric
+    from evaluation.ragas_eval import score_one_metric
 
     stage = report["stage"]
     names = RAGAS_METRICS[stage]
@@ -688,7 +690,7 @@ def score_with_ragas(report: dict, judge: dict, concurrency: int) -> None:
             nonlocal finished
             async with semaphore:
                 outcomes = await asyncio.gather(
-                    *(_score_one_metric(name, metrics[name], sample) for name in names)
+                    *(score_one_metric(name, metrics[name], sample) for name in names)
                 )
             record["ragas"] = {name: None if score is None else round(score, 6) for name, score, _ in outcomes}
             errors = {name: error for name, _, error in outcomes if error}
@@ -866,7 +868,7 @@ def run_score(args: argparse.Namespace) -> int:
     report = json.loads(args.report.read_text(encoding="utf-8"))
     printer = {"retrieval": print_retrieval, "generation": print_generation}.get(report.get("stage"))
     if printer is None:
-        raise SystemExit(f"{args.report} không phải báo cáo retrieval/generation của benchmark_rag")
+        raise SystemExit(f"{args.report} không phải báo cáo retrieval/generation của evaluation.benchmark")
     score_with_ragas(report, judge_settings(args), args.judge_concurrency)
     output = args.output or args.report
     write_report(report, output)
@@ -883,7 +885,7 @@ def main(argv: list[str] | None = None) -> int:
         return run_score(args)
 
     from app.core.config import settings
-    from scripts.eval_confidence import apply_overrides
+    from evaluation.confidence import apply_overrides
 
     cases, dataset_info = select_cases(args.dataset, args.split, args.limit)
     replay = args.stage == "generation" and args.contexts != "oracle"
@@ -901,7 +903,7 @@ def main(argv: list[str] | None = None) -> int:
         report["cases"] = records
         printer = print_retrieval
     else:
-        from scripts.eval_confidence import llm_snapshot
+        from evaluation.confidence import llm_snapshot
 
         if replay:
             contexts_by_id, source = contexts_from_report(Path(args.contexts), cases, args.respect_gate)

@@ -96,7 +96,7 @@ def corpus_header() -> dict:
 
     from app.db.models import Document
     from app.db.session import SessionLocal
-    from scripts.eval_retrieval import snapshot_corpus
+    from evaluation.retrieval import snapshot_corpus
 
     with SessionLocal() as session:
         content_hash = session.scalar(select(Document.content_hash).where(Document.file_name == DOC))

@@ -1,6 +1,6 @@
 """Chụp locator citation (Điều/Khoản/Điểm) của context top-k và so sánh hai lần chụp (RAG-22).
 
-Chạy cùng pipeline retrieval với ``eval_retrieval --mode full`` (cache embedding,
+Chạy cùng pipeline retrieval với ``evaluation.retrieval --mode full`` (cache embedding,
 fingerprint kho, git) rồi ghi cho mỗi câu, mỗi context: ``chunk_id``, ``heading``,
 ``section_path``, ``article``, ``clauses``, ``points``, ``locator`` theo
 ``app.generation.citations`` của commit đang checkout, và cờ context có khóa
@@ -8,9 +8,9 @@ fingerprint kho, git) rồi ghi cho mỗi câu, mỗi context: ``chunk_id``, ``h
 
 Ví dụ::
 
-    python -m scripts.dump_citation_locators --dataset tests/fixtures/<dataset-v2>.json \\
+    python -m evaluation.citation_locators --dataset tests/fixtures/<dataset-v2>.json \\
         --out ../documents/rag-eval/rag-22/locators_before_rag300.json
-    python -m scripts.dump_citation_locators --diff before.json after.json --out diff.json
+    python -m evaluation.citation_locators --diff before.json after.json --out diff.json
 
 Phân loại khi so sánh (ghép theo ``id`` câu + ``chunk_id``):
 
@@ -32,17 +32,18 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.eval_retrieval import (
-    DEFAULT_CACHE_FILE,
-    REPO_ROOT,
+from evaluation.paths import DEFAULT_CACHE_FILE, REPO_ROOT
+from evaluation.retrieval import (
     CachedEmbeddingModel,
     build_retrieval_fn,
+    load_dataset,
+    warm_cache_texts,
+)
+from evaluation.run_info import (
     dataset_sha256,
     git_info,
-    load_dataset,
     snapshot_config,
     snapshot_corpus,
-    warm_cache_texts,
 )
 
 SCHEMA_VERSION = 1

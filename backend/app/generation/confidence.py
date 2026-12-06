@@ -21,7 +21,7 @@ tín hiệu top-1 là max trên các context sau rerank:
 
 Ngưỡng chọn từ phân bố điểm đo trên ``ptit_rag_300``/``ptit_ragas_100`` và bộ câu không
 có đáp án ``ptit_no_answer_56`` — xem ``documents/rag-eval/rag-18/``. Kho đổi nhiều thì
-đo lại bằng ``python -m scripts.eval_confidence --sweep``.
+đo lại bằng ``python -m evaluation.confidence --sweep``.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def thresholds_from_settings() -> GateThresholds:
         _warn_once(
             f"vector:{model}",
             "Embedding model %r chưa có ngưỡng cosine hiệu chỉnh: confidence gate bỏ tín hiệu "
-            "vector. Đặt RETRIEVAL_MIN_VECTOR_SCORE hoặc chạy scripts.eval_confidence để hiệu chỉnh.",
+            "vector. Đặt RETRIEVAL_MIN_VECTOR_SCORE hoặc chạy evaluation.confidence để hiệu chỉnh.",
             model,
         )
 
@@ -112,7 +112,7 @@ def thresholds_from_settings() -> GateThresholds:
             _warn_once(
                 f"rerank:{provider}:{settings.reranker_model}",
                 "Reranker %r chưa có ngưỡng hiệu chỉnh: confidence gate bỏ tín hiệu rerank. "
-                "Đặt RETRIEVAL_MIN_RERANK_SCORE hoặc chạy scripts.eval_confidence để hiệu chỉnh.",
+                "Đặt RETRIEVAL_MIN_RERANK_SCORE hoặc chạy evaluation.confidence để hiệu chỉnh.",
                 settings.reranker_model,
             )
 

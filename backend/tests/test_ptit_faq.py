@@ -9,9 +9,9 @@ import pytest
 from app.core.config import settings
 from app.ingestion.chunker import Chunk, split_text
 from app.retrieval.bm25 import rank_bm25
-from scripts.eval_dataset import EvalCase, EvidenceGroup
-from scripts.evaluate import _citation_validity, evaluate_case, load_faq_cases
-from scripts.evaluate_ragas import _format_duration, build_sample, evaluate_ragas
+from evaluation.dataset import EvalCase, EvidenceGroup
+from evaluation.answers import _citation_validity, evaluate_case, load_faq_cases
+from evaluation.ragas_eval import _format_duration, build_sample, evaluate_ragas
 
 
 FAQ_PATH = Path(__file__).parent / "fixtures" / "ptit_faq.json"

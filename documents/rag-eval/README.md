@@ -3,7 +3,7 @@
 Bộ đánh giá retrieval riêng (không sinh câu trả lời, không cần LLM judge) để đo
 nhanh sau mỗi thay đổi về chunking, index hoặc cấu hình hybrid/rerank.
 
-Script: [`backend/scripts/eval_retrieval.py`](../../backend/scripts/eval_retrieval.py) ·
+Script: [`backend/evaluation/retrieval.py`](../../backend/evaluation/retrieval.py) ·
 Dataset: [`backend/tests/fixtures/ptit_ragas_100.json`](../../backend/tests/fixtures/ptit_ragas_100.json) (100 câu, sha256 `fa9d2d64f4045c0f…`)
 Unit test: [`backend/tests/test_eval_retrieval.py`](../../backend/tests/test_eval_retrieval.py) ·
 Schema dataset: [`dataset-schema-v2.md`](dataset-schema-v2.md) (mọi script đánh giá đọc được cả v1 lẫn v2)
@@ -12,8 +12,8 @@ Schema dataset: [`dataset-schema-v2.md`](dataset-schema-v2.md) (mọi script đ�
 
 ```powershell
 cd backend
-python -m scripts.eval_retrieval --mode bm25    # hoặc vector | hybrid | full
-python -m scripts.eval_retrieval --compare ..\documents\rag-eval\baseline_bm25.json ..\documents\rag-eval\baseline_hybrid.json
+python -m evaluation.retrieval --mode bm25    # hoặc vector | hybrid | full
+python -m evaluation.retrieval --compare ..\documents\rag-eval\baseline_bm25.json ..\documents\rag-eval\baseline_hybrid.json
 ```
 
 - Chỉ số:
@@ -139,14 +139,14 @@ Index: 1203 chunk / 749 parent (fingerprint `620d26fd0e0c…`), chi phí re-embe
 
 Báo cáo: [`rag-18/`](rag-18/) — mỗi cấu hình một JSON (từng câu: scope, tín hiệu top-1,
 rank trúng, quyết định gate cũ/mới, top-3 context) và một `.txt` (percentile, histogram,
-bảng quét ngưỡng). Script: [`backend/scripts/eval_confidence.py`](../../backend/scripts/eval_confidence.py);
+bảng quét ngưỡng). Script: [`backend/evaluation/confidence.py`](../../backend/evaluation/confidence.py);
 bộ câu không có đáp án: [`backend/tests/fixtures/ptit_no_answer_56.json`](../../backend/tests/fixtures/ptit_no_answer_56.json)
 (56 câu: 22 `in_domain_missing`, 20 `near_miss`, 14 `out_of_domain`; 51 câu lọt scope guardrail).
 
 ```powershell
 cd backend
-python -m scripts.eval_confidence --sweep --output ..\documents\rag-eval\rag-18\local_env.json
-python -m scripts.eval_confidence --set multi_query_enabled=true --set reranker_enabled=true `
+python -m evaluation.confidence --sweep --output ..\documents\rag-eval\rag-18\local_env.json
+python -m evaluation.confidence --set multi_query_enabled=true --set reranker_enabled=true `
   --set reranker_provider=cross-encoder --set hybrid_vector_weight=0.65 --sweep `
   --output ..\documents\rag-eval\rag-18\example_cross_encoder.json
 ```
@@ -216,7 +216,7 @@ Gate đạt khi **mọi tín hiệu đã hiệu chỉnh** đều vượt ngưỡ
 | cosine | ≥ **0.37** với `text-embedding-3-small` (bảng theo model, `RETRIEVAL_MIN_VECTOR_SCORE` ghi đè) | model có trong bảng hoặc có ghi đè; model khác thì bỏ tín hiệu + log cảnh báo |
 | cross-encoder | ≥ **−1.65** với `mmarco-mMiniLMv2-L12-H384-v1` (bảng theo model, `RETRIEVAL_MIN_RERANK_SCORE` ghi đè) | chỉ khi reranker bật và provider `cross-encoder` |
 
-Kết quả gate thật (không mô phỏng), chạy lại bằng `eval_confidence` sau khi cài:
+Kết quả gate thật (không mô phỏng), chạy lại bằng `evaluation.confidence` sau khi cài:
 
 | Cấu hình | Từ chối đúng gate-only | Từ chối đúng e2e | Từ chối nhầm `rag_300` gate / e2e | `rag_300` nhóm hit@4 | Từ chối nhầm `ragas_100` |
 |---|---:|---:|---:|---:|---:|
@@ -246,7 +246,7 @@ Lý do chọn và các phương án bị loại:
 
 ### Kiểm tra liên quan
 
-- `bm25_norm_score` không đổi thứ hạng: `eval_retrieval --mode full` và `--mode hybrid` trên
+- `bm25_norm_score` không đổi thứ hạng: `evaluation.retrieval --mode full` và `--mode hybrid` trên
   `ptit_rag_300`, commit nền `bcd6cd0` so với `4289a13`: 0/300 câu khác top-10 (chunk và điểm),
   hit@1/4/10, MRR giống hệt (full 0.617/0.823/0.887/0.709).
 - Chi phí cross-encoder: lần đo 456 câu mất 104 s so với 48 s của heuristic (CPU, cùng máy) —
@@ -270,17 +270,17 @@ Lý do chọn và các phương án bị loại:
 Báo cáo: [`rag-22/`](rag-22/) — `locators_before_*.json` (commit nền `e6981f149f0a`, index
 chưa backfill), `locators_after_*.json` (commit `c4bcd781e27d`, index đã chạy
 `refresh_legal_metadata --apply`), `locator_diff_*.json` (ghép theo câu + `chunk_id`, phân loại
-từng thay đổi). Script: [`backend/scripts/dump_citation_locators.py`](../../backend/scripts/dump_citation_locators.py).
+từng thay đổi). Script: [`backend/evaluation/citation_locators.py`](../../backend/evaluation/citation_locators.py).
 
 ```powershell
 cd backend
-python -m scripts.dump_citation_locators --dataset tests/fixtures/ptit_rag_300.json `
+python -m evaluation.citation_locators --dataset tests/fixtures/ptit_rag_300.json `
   --out documents/rag-eval/rag-22/locators_after_rag_300.json
-python -m scripts.dump_citation_locators --diff documents/rag-eval/rag-22/locators_before_rag_300.json `
+python -m evaluation.citation_locators --diff documents/rag-eval/rag-22/locators_before_rag_300.json `
   documents/rag-eval/rag-22/locators_after_rag_300.json --out documents/rag-eval/rag-22/locator_diff_rag_300.json
 ```
 
-Điều kiện đo: pipeline `full` của `eval_retrieval` (`.env` local: multi-query tắt, reranker tắt,
+Điều kiện đo: pipeline `full` của `evaluation.retrieval` (`.env` local: multi-query tắt, reranker tắt,
 hybrid vector 0.80), top-10 context mỗi câu, embedding `text-embedding-3-small` từ cache (0 lần
 gọi API). Index 1 tài liệu (Sổ tay D26, LlamaParse agentic, 1010 chunk), fingerprint
 `d33ac7329944…` ở cả hai lần chụp (backfill chỉ ghi metadata). Dataset sha256: `ptit_rag_300`
@@ -327,10 +327,10 @@ chỉ ghi khi tập id và `text` chunk khớp DB; tài liệu lệch phải chu
 ## Schema test case v2 và `all_groups@k` (2026-11-27)
 
 Đặc tả: [`dataset-schema-v2.md`](dataset-schema-v2.md). Loader dùng chung
-`scripts/eval_dataset.py`; báo cáo `eval_retrieval` lên schema v4 (thêm `all_groups@k`,
+`backend/evaluation/dataset.py`; báo cáo `evaluation.retrieval` lên schema v4 (thêm `all_groups@k`,
 `cases[].all_groups_rank`, `cases[].split`, `dataset.skipped_no_evidence`; `--split dev|test`).
 Dataset v1 đọc như cũ: chạy lại bm25/hybrid trên `ptit_ragas_100`, `ptit_rag_300` và
-`eval_confidence` mặc định cho kết quả từng câu giống hệt bản trước khi đổi loader (commit nền
+`evaluation.confidence` mặc định cho kết quả từng câu giống hệt bản trước khi đổi loader (commit nền
 `b890935`).
 
 `all_groups@k` = tỉ lệ câu có top-k chứa **mọi** nhóm bằng chứng. Với file v1 mỗi
@@ -351,22 +351,22 @@ tương đương) sẽ cho số đo đáng tin hơn cận dưới này.
 
 ## Benchmark tách retrieval / generation (2026-12-06)
 
-Script: [`backend/scripts/benchmark_rag.py`](../../backend/scripts/benchmark_rag.py) ·
+Script: [`backend/evaluation/benchmark.py`](../../backend/evaluation/benchmark.py) ·
 Unit test: [`backend/tests/test_benchmark_rag.py`](../../backend/tests/test_benchmark_rag.py).
-`evaluate.py` chấm retrieval và câu trả lời trong cùng một lượt nên không biết lỗi nằm ở bước
+`evaluation.answers` chấm retrieval và câu trả lời trong cùng một lượt nên không biết lỗi nằm ở bước
 nào; script này đo hai giai đoạn độc lập, cả chất lượng lẫn độ trễ (mean/p50/p95/max).
 
 ```powershell
 # Chạy trong container backend (chữ ký embedding khớp với vector trong DB)
-docker compose exec backend python -m scripts.benchmark_rag retrieval --dataset <v2.json> --split test
-docker compose exec backend python -m scripts.benchmark_rag generation --dataset <v2.json> --contexts storage/eval/benchmark/retrieval_<ts>.json
-docker compose exec backend python -m scripts.benchmark_rag generation --dataset <v2.json> --contexts oracle --set llm_model=<model>
+docker compose exec backend python -m evaluation.benchmark retrieval --dataset <v2.json> --split test
+docker compose exec backend python -m evaluation.benchmark generation --dataset <v2.json> --contexts storage/eval/benchmark/retrieval_<ts>.json
+docker compose exec backend python -m evaluation.benchmark generation --dataset <v2.json> --contexts oracle --set llm_model=<model>
 # Chấm Ragas ở máy có cài ragas (container không cài), embedding Ollama qua localhost
-python -m scripts.benchmark_rag score <báo cáo>.json --embedding-base-url http://localhost:11434/v1
+python -m evaluation.benchmark score <báo cáo>.json --embedding-base-url http://localhost:11434/v1
 ```
 
 - **Chuẩn Ragas** (`score`, hoặc `--ragas` khi đo): LLM judge `RAGAS_JUDGE_*`, cùng metric và
-  prompt với `evaluate_ragas`. Báo cáo retrieval → `context_precision` (context liên quan có được
+  prompt với `evaluation.ragas_eval`. Báo cáo retrieval → `context_precision` (context liên quan có được
   xếp trên cùng không) và `context_recall` (ý trong `ground_truth` được context hỗ trợ bao nhiêu);
   báo cáo generation → `faithfulness`, `answer_relevancy`, `answer_correctness`. Chỉ chấm câu có
   đáp án có `ground_truth`. Kết quả ghi vào `cases[].ragas` và `summary.ragas` của chính báo cáo
@@ -377,7 +377,7 @@ python -m scripts.benchmark_rag score <báo cáo>.json --embedding-base-url http
   multi-query, hybrid, rerank, gate) nhưng không gọi LLM sinh câu trả lời. Độ trễ theo bước
   `query_rewrite` / `multi_query` / `retrieve` / `rerank`; hit@k, MRR, coverage@k, all_groups@k;
   gate: tỉ lệ câu có đáp án được cho qua, câu không có đáp án bị chặn, câu cho qua mà top-k thiếu
-  bằng chứng. Không cache embedding (khác `eval_retrieval`) để đo độ trễ thật. Báo cáo lưu context
+  bằng chứng. Không cache embedding (khác `evaluation.retrieval`) để đo độ trễ thật. Báo cáo lưu context
   đã chọn để phát lại.
 - **generation** trên context cố định: `--contexts <báo cáo retrieval>` phát lại đúng context đã
   truy xuất (so LLM/prompt/`--reasoning-effort` trên cùng đầu vào; mặc định gửi cả câu bị gate chặn
@@ -388,9 +388,9 @@ python -m scripts.benchmark_rag score <báo cáo>.json --embedding-base-url http
   `citation_valid_rate`, và `correct_refusal_rate` cho câu không có đáp án.
 - Nạp cấu hình admin đã lưu và embedding đã chọn như lifespan backend; `--set KEY=VALUE` ghi đè
   cho phiên đo. Báo cáo mặc định ở `backend/storage/eval/benchmark/<stage>_<thời gian>.json`.
-- `slot_coverage` so khớp nguyên văn term bằng chứng trong câu trả lời (như `evaluate.py`). Term
+- `slot_coverage` so khớp nguyên văn term bằng chứng trong câu trả lời (như `evaluation.answers`). Term
   được viết để khớp context nên LLM diễn đạt lại thì bị chấm thấp, nhất là câu multi-hop; dùng
-  `evaluate_ragas` khi cần chấm ngữ nghĩa với `ground_truth`.
+  `evaluation.ragas_eval` khi cần chấm ngữ nghĩa với `ground_truth`.
 
 ## Hạn chế đã biết
 

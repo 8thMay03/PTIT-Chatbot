@@ -1,11 +1,11 @@
-"""Schema test case v2 (`scripts.eval_dataset`): validate và khớp bằng chứng."""
+"""Schema test case v2 (`evaluation.dataset`): validate và khớp bằng chứng."""
 
 import copy
 from pathlib import Path
 
 import pytest
 
-from scripts.eval_dataset import (
+from evaluation.dataset import (
     DatasetError,
     EvidenceGroup,
     all_groups_rank,

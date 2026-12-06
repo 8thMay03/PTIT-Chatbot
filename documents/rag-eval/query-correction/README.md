@@ -1,9 +1,9 @@
 # Sửa chính tả và dấu câu hỏi bằng LLM: số đo
 
-Task `2026-11-21-llm-query-correction`. Đo bằng `scripts/eval_confidence.py` (chạy từ `backend/`), mỗi bộ chạy hai lần: cờ `QUERY_CORRECTION_ENABLED` tắt và bật.
+Task `2026-11-21-llm-query-correction`. Đo bằng `python -m evaluation.confidence` (chạy từ `backend/`), mỗi bộ chạy hai lần: cờ `QUERY_CORRECTION_ENABLED` tắt và bật.
 
 ```bash
-python -m scripts.eval_confidence \
+python -m evaluation.confidence \
   --dataset tests/fixtures/ptit_rag_300.json --dataset tests/fixtures/ptit_faq.json \
   --dataset tests/fixtures/ptit_no_answer_56.json \
   --set query_correction_enabled=<false|true> --perturb <none|strip_all|typo> --seed 20261121 \
@@ -18,7 +18,7 @@ python -m scripts.eval_confidence \
 - `QUERY_REWRITE_USE_LLM=false`, `MULTI_QUERY_ENABLED=false`, `MULTI_QUERY_USE_LLM=false`, reranker tắt, top_k 4.
 - Embedding `text-embedding-3-small`; gate `min_vector_score=0.37` (calibrated), `min_bm25_norm_score=0.25`.
 - Corpus: 1 tài liệu, 1017 chunk, fingerprint `a43f1dd48c7f…`.
-- Bộ lỗi gõ: sinh lúc chạy bằng `scripts/typo_variants.py`, seed `20261121`, mỗi câu 1–3 loại lỗi trộn (không gây lỗi trên chữ có số hoặc viết hoa toàn bộ).
+- Bộ lỗi gõ: sinh lúc chạy bằng `backend/evaluation/typo_variants.py`, seed `20261121`, mỗi câu 1–3 loại lỗi trộn (không gây lỗi trên chữ có số hoặc viết hoa toàn bộ).
 
 ## Kết quả chính
 

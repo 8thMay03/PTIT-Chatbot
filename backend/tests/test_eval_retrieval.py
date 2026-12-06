@@ -1,4 +1,4 @@
-"""Unit test cho phần chấm điểm của scripts.eval_retrieval.
+"""Unit test cho phần chấm điểm của evaluation.retrieval.
 
 Toàn bộ test thuần, không cần mạng, không cần OPENAI_API_KEY, không cần DB:
 module chỉ import thư viện chuẩn ở top-level.
@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts.eval_dataset import EvidenceGroup
-from scripts.eval_retrieval import UNKNOWN_GROUP
+from evaluation.dataset import EvidenceGroup
+from evaluation.retrieval import UNKNOWN_GROUP
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -20,7 +20,7 @@ def _load_module(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_COMPATIBLE_API_KEY", raising=False)
-    module = importlib.import_module("scripts.eval_retrieval")
+    module = importlib.import_module("evaluation.retrieval")
     return importlib.reload(module)
 
 
@@ -31,7 +31,7 @@ def test_module_imports_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_normalize_text_strips_html_and_folds_case() -> None:
-    from scripts.eval_retrieval import normalize_text
+    from evaluation.retrieval import normalize_text
 
     assert normalize_text("<b>Học&nbsp;Phí</b>") == "học phí"
     assert normalize_text("  ĐẠI   học\n\nPTIT  ") == "đại học ptit"
@@ -39,7 +39,7 @@ def test_normalize_text_strips_html_and_folds_case() -> None:
 
 
 def test_normalize_text_keeps_text_after_literal_less_than() -> None:
-    from scripts.eval_retrieval import normalize_text
+    from evaluation.retrieval import normalize_text
 
     # Ô bảng TOEIC trong Sổ tay D26: "<225" không phải thẻ HTML, không được nuốt phần sau.
     cell = "|A1 (<225)\\*|A2 (225)\\*|\n|Course 3 Plus<br/>(2 tín chỉ)|"
@@ -48,7 +48,7 @@ def test_normalize_text_keeps_text_after_literal_less_than() -> None:
 
 
 def test_normalize_text_applies_nfkc_compatibility() -> None:
-    from scripts.eval_retrieval import normalize_text
+    from evaluation.retrieval import normalize_text
 
     # ﬁ (U+FB01) là ký tự tương thích, NFKC tách thành "fi".
     assert normalize_text("ﬁle") == "file"
@@ -65,7 +65,7 @@ def _term_groups(*terms: str) -> tuple[EvidenceGroup, ...]:
 
 
 def test_first_hit_matches_any_group_after_normalization() -> None:
-    from scripts.eval_dataset import first_hit, group_ranks
+    from evaluation.dataset import first_hit, group_ranks
 
     contexts = [
         {"text": "Thông tin thư viện và thẻ đọc."},
@@ -87,7 +87,7 @@ def test_first_hit_matches_any_group_after_normalization() -> None:
 
 
 def test_compute_metrics_hits_and_mrr() -> None:
-    from scripts.eval_retrieval import compute_metrics
+    from evaluation.retrieval import compute_metrics
 
     ranks = [1, None, 4, 10, None, 2]
     metrics = compute_metrics(ranks)
@@ -100,7 +100,7 @@ def test_compute_metrics_hits_and_mrr() -> None:
 
 
 def test_compute_metrics_empty_and_edge_values() -> None:
-    from scripts.eval_retrieval import compute_metrics
+    from evaluation.retrieval import compute_metrics
 
     empty = compute_metrics([])
     assert empty["cases"] == 0
@@ -116,8 +116,8 @@ def test_compute_metrics_empty_and_edge_values() -> None:
 
 
 def test_coverage_by_k_partial_and_full_coverage() -> None:
-    from scripts.eval_dataset import coverage_by_k, group_ranks
-    from scripts.eval_retrieval import METRIC_KS
+    from evaluation.dataset import coverage_by_k, group_ranks
+    from evaluation.retrieval import METRIC_KS
 
     contexts = [
         {"text": "Học phí tín chỉ năm 2026."},
@@ -143,7 +143,7 @@ def test_coverage_by_k_partial_and_full_coverage() -> None:
 
 
 def test_compute_coverage_metrics_mean_and_skips_missing() -> None:
-    from scripts.eval_retrieval import compute_coverage_metrics
+    from evaluation.retrieval import compute_coverage_metrics
 
     coverages = [
         {"coverage@1": 1.0, "coverage@4": 1.0, "coverage@10": 1.0},
@@ -159,7 +159,7 @@ def test_compute_coverage_metrics_mean_and_skips_missing() -> None:
 
 
 def test_diacritics_group_classification() -> None:
-    from scripts.eval_retrieval import diacritics_group
+    from evaluation.retrieval import diacritics_group
 
     assert diacritics_group("Học phí là bao nhiêu?") == "co_dau"
     assert diacritics_group("cho minh hoi thu tuc nhap hoc?") == "khong_dau"
@@ -167,7 +167,7 @@ def test_diacritics_group_classification() -> None:
 
 
 def test_aggregate_metrics_groups_and_overall() -> None:
-    from scripts.eval_retrieval import aggregate_metrics
+    from evaluation.retrieval import aggregate_metrics
 
     cases = [
         {
@@ -211,7 +211,7 @@ def test_aggregate_metrics_groups_and_overall() -> None:
 
 
 def test_section_dominance_counts_each_case_once_within_top_k() -> None:
-    from scripts.eval_retrieval import aggregate_metrics, section_dominance
+    from evaluation.retrieval import aggregate_metrics, section_dominance
 
     def retrieved(*sections: tuple[int, str]) -> list[dict]:
         return [
@@ -239,7 +239,7 @@ def test_section_dominance_counts_each_case_once_within_top_k() -> None:
 
 
 def test_section_dominance_falls_back_to_heading_for_old_reports() -> None:
-    from scripts.eval_retrieval import report_dominance
+    from evaluation.retrieval import report_dominance
 
     old_report = {
         "metrics": {"overall": {"cases": 2}},
@@ -256,7 +256,7 @@ def test_section_dominance_falls_back_to_heading_for_old_reports() -> None:
 
 
 def test_collect_metric_rows_flattens_groups_for_compare() -> None:
-    from scripts.eval_retrieval import collect_metric_rows
+    from evaluation.retrieval import collect_metric_rows
 
     # Báo cáo schema v1 (chưa có coverage): chỉ giữ các metric thực sự có.
     metrics_v1 = {
@@ -325,7 +325,7 @@ def test_cached_embedding_model_reuses_cache_and_persists(tmp_path, monkeypatch:
 
 
 def test_cache_key_is_model_and_text_sensitive() -> None:
-    from scripts.eval_retrieval import CachedEmbeddingModel
+    from evaluation.retrieval import CachedEmbeddingModel
 
     base = CachedEmbeddingModel.cache_key("openai", "m1", "text")
     assert base == CachedEmbeddingModel.cache_key("openai", "m1", "text")
@@ -336,7 +336,7 @@ def test_cache_key_is_model_and_text_sensitive() -> None:
 def test_load_dataset_reads_v2_and_rejects_other_formats(tmp_path) -> None:
     import json
 
-    from scripts.eval_retrieval import load_dataset
+    from evaluation.retrieval import load_dataset
 
     good = tmp_path / "good.json"
     good.write_text(
@@ -375,8 +375,8 @@ def test_load_dataset_reads_v2_and_rejects_other_formats(tmp_path) -> None:
 
 
 def test_select_cases_skips_cases_without_evidence_and_filters_split() -> None:
-    from scripts.eval_dataset import load_cases
-    from scripts.eval_retrieval import select_cases
+    from evaluation.dataset import load_cases
+    from evaluation.retrieval import select_cases
 
     dataset = load_cases(FIXTURES / "eval_schema_v2_example.json")
 
@@ -393,7 +393,7 @@ def test_select_cases_skips_cases_without_evidence_and_filters_split() -> None:
 
 
 def test_run_case_reports_all_groups_rank_for_multi_group_evidence() -> None:
-    from scripts.eval_retrieval import run_case
+    from evaluation.retrieval import run_case
 
     evidence = (EvidenceGroup(terms=(("25 tín chỉ",),)), EvidenceGroup(terms=(("12 tín chỉ",),)))
     contexts = [
@@ -412,7 +412,7 @@ def test_run_case_reports_all_groups_rank_for_multi_group_evidence() -> None:
 
 
 def test_aggregate_metrics_adds_all_groups_only_for_v4_cases() -> None:
-    from scripts.eval_retrieval import aggregate_metrics
+    from evaluation.retrieval import aggregate_metrics
 
     base = {"diacritics": "co_dau", "question_type": "multi_hop", "source": "x", "coverage": {}}
     cases = [
@@ -450,7 +450,7 @@ def _minimal_report(strategy: str | None, fingerprint: str) -> dict:
 def test_compare_explains_fingerprint_difference_by_chunk_strategy(tmp_path, capsys) -> None:
     import json
 
-    from scripts.eval_retrieval import compare_reports
+    from evaluation.retrieval import compare_reports
 
     legal, fixed, old = tmp_path / "legal.json", tmp_path / "fixed.json", tmp_path / "old.json"
     legal.write_text(json.dumps(_minimal_report("legal", "aaa")), encoding="utf-8")
@@ -468,7 +468,7 @@ def test_compare_explains_fingerprint_difference_by_chunk_strategy(tmp_path, cap
 
 
 def test_cli_accepts_chunk_strategy() -> None:
-    from scripts.eval_retrieval import CONFIG_FIELDS, parse_args
+    from evaluation.retrieval import CONFIG_FIELDS, parse_args
 
     assert parse_args(["--chunk-strategy", "fixed"]).chunk_strategy == "fixed"
     assert parse_args([]).chunk_strategy is None

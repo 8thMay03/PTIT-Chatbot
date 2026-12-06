@@ -1,4 +1,4 @@
-"""Unit test cho phần thống kê và phát lại context của scripts.benchmark_rag.
+"""Unit test cho phần thống kê và phát lại context của evaluation.benchmark.
 
 Test thuần: không cần DB, mạng hay LLM.
 """
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.benchmark_rag import (
+from evaluation.benchmark import (
     contexts_from_report,
     latency_stats,
     metric_ks,
@@ -19,7 +19,7 @@ from scripts.benchmark_rag import (
     summarize_ragas,
     summarize_retrieval,
 )
-from scripts.eval_dataset import EvalCase
+from evaluation.dataset import EvalCase
 
 
 def test_percentile_interpolates_and_handles_empty() -> None:

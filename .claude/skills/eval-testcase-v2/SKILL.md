@@ -1,6 +1,6 @@
 ---
 name: eval-testcase-v2
-description: Soạn, mở rộng, sửa và kiểm tra bộ test case đánh giá RAG theo schema v2 của PTIT Chatbot (nhóm bằng chứng, neo Điều/Khoản, câu multi-hop/so sánh/điều kiện/tổng hợp/global, câu không có đáp án), bám sát chunk thật trong index Postgres. Dùng skill này bất cứ khi nào người dùng muốn tạo testcase, golden set, bộ câu hỏi đánh giá, thêm câu cho ptit_d26_v2 hay một tài liệu mới được index, kiểm tra hoặc sửa nhãn một bộ testcase, viết câu không có đáp án, hoặc chuẩn bị dataset cho eval_retrieval / eval_confidence / evaluate.py / evaluate_ragas — kể cả khi họ không nói "schema v2" hay "skill".
+description: Soạn, mở rộng, sửa và kiểm tra bộ test case đánh giá RAG theo schema v2 của PTIT Chatbot (nhóm bằng chứng, neo Điều/Khoản, câu multi-hop/so sánh/điều kiện/tổng hợp/global, câu không có đáp án), bám sát chunk thật trong index Postgres. Dùng skill này bất cứ khi nào người dùng muốn tạo testcase, golden set, bộ câu hỏi đánh giá, thêm câu cho ptit_d26_v2 hay một tài liệu mới được index, kiểm tra hoặc sửa nhãn một bộ testcase, viết câu không có đáp án, hoặc chuẩn bị dataset cho evaluation.retrieval / evaluation.confidence / evaluation.answers / evaluation.ragas_eval — kể cả khi họ không nói "schema v2" hay "skill".
 ---
 
 # Soạn test case RAG schema v2
@@ -11,7 +11,7 @@ hỏi không lộ đáp án. Skill này đi kèm `scripts/corpus.py` để tra k
 chính index đang chạy — đừng gắn nhãn chỉ dựa vào file PDF/Markdown, vì text đã index (LlamaParse,
 có chunk `legal` và chunk `fixed`) khác bản chuyển đổi.
 
-Đặc tả đầy đủ: `documents/rag-eval/dataset-schema-v2.md`. Loader: `backend/scripts/eval_dataset.py`.
+Đặc tả đầy đủ: `documents/rag-eval/dataset-schema-v2.md`. Loader: `backend/evaluation/dataset.py`.
 Bộ mẫu đã kiểm: `backend/tests/fixtures/ptit_d26_v2.json` (Sổ tay D26, 152 câu).
 
 ## Chuẩn bị
@@ -109,7 +109,7 @@ PR nếu muốn tái tạo.
 ```bash
 $PY $C check backend/tests/fixtures/<file>.json                  # mọi tài liệu trong index
 $PY $C --source "Sổ tay" check backend/tests/fixtures/<file>.json   # chỉ tài liệu đích
-cd backend && .venv/Scripts/python -m scripts.eval_dataset validate tests/fixtures/<file>.json
+cd backend && .venv/Scripts/python -m evaluation.dataset validate tests/fixtures/<file>.json
 ```
 
 Yêu cầu: **0 lỗi** (lỗi = nhóm không khớp chunk nào, hoặc sai schema). Mỗi cảnh báo phải được
@@ -121,13 +121,13 @@ có thể tình cờ rơi vào bảng kế hoạch học tập thay vì quy ch�
 tốn API để chắc bộ câu đo được gì:
 
 ```bash
-cd backend && .venv/Scripts/python -m scripts.eval_retrieval --mode bm25 --dataset tests/fixtures/<file>.json --output <tạm>.json
+cd backend && .venv/Scripts/python -m evaluation.retrieval --mode bm25 --dataset tests/fixtures/<file>.json --output <tạm>.json
 ```
 
 ### 5. Bàn giao
 
 - File đặt tại `backend/tests/fixtures/<tên>.json`, header có `corpus` (tài liệu, `content_hash`,
-  `fingerprint` từ `scripts.eval_retrieval.snapshot_corpus()`, ngày gắn nhãn) để biết nhãn ứng
+  `fingerprint` từ `evaluation.retrieval.snapshot_corpus()`, ngày gắn nhãn) để biết nhãn ứng
   với bản index nào.
 - Thêm test offline giữ bất biến (xem `backend/tests/test_d26_testset.py`).
 - `metadata.created_by` ghi người/model soạn. Theo đặc tả, câu do model soạn chỉ coi là held-out

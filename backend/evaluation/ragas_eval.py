@@ -14,11 +14,11 @@ from typing import Any
 
 from app.core.config import settings
 from app.generation.rag_chain import RagChain, rag_chain
-from scripts.eval_dataset import SPLITS, DatasetError, EvalCase, load_cases
+from evaluation.dataset import SPLITS, DatasetError, EvalCase, load_cases
+from evaluation.paths import BACKEND_DIR
+from evaluation.paths import DEFAULT_EXAMPLE_DATASET as DEFAULT_DATASET
 
-
-DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "eval_schema_v2_example.json"
-DEFAULT_REPORT = Path(__file__).parents[1] / "report.json"
+DEFAULT_REPORT = BACKEND_DIR / "report.json"
 METRIC_NAMES = (
     "context_precision",
     "context_recall",
@@ -301,7 +301,7 @@ def _metric_inputs(metric_name: str, sample: dict) -> dict:
     raise ValueError(f"Unsupported Ragas metric: {metric_name}")
 
 
-async def _score_one_metric(
+async def score_one_metric(
     name: str,
     metric: Any,
     sample: dict,
@@ -324,6 +324,9 @@ async def _score_one_metric(
     return name, score, error
 
 
+_score_one_metric = score_one_metric  # tên cũ (private) trước khi benchmark dùng chung
+
+
 async def score_sample(
     sample: dict,
     metrics: dict[str, Any],
@@ -336,13 +339,13 @@ async def score_sample(
     if parallel_metrics and len(metrics) > 1:
         outcomes = await asyncio.gather(
             *(
-                _score_one_metric(name, metric, sample, progress_callback)
+                score_one_metric(name, metric, sample, progress_callback)
                 for name, metric in metrics.items()
             )
         )
     else:
         outcomes = [
-            await _score_one_metric(name, metric, sample, progress_callback)
+            await score_one_metric(name, metric, sample, progress_callback)
             for name, metric in metrics.items()
         ]
 
@@ -600,7 +603,7 @@ def sample_from_case(case: EvalCase) -> dict:
 
 
 def load_dataset(path: Path, *, split: str | None = None) -> list[dict]:
-    """Load a schema v2 dataset (``scripts.eval_dataset``) as Ragas samples.
+    """Load a schema v2 dataset (``evaluation.dataset``) as Ragas samples.
 
     Ragas metrics need a reference answer, so cases with ``answerable: false`` are skipped.
     """

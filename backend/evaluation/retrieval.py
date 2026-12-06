@@ -18,7 +18,7 @@ Chỉ số:
 - section_dominance: tỉ lệ câu có mỗi section (source + section_path) trong top-4 —
   phát hiện section quá lớn chiếm chỗ đáp án đúng.
 
-Dataset nạp qua ``scripts.eval_dataset`` (đặc tả: documents/rag-eval/dataset-schema-v2.md).
+Dataset nạp qua ``evaluation.dataset`` (đặc tả: documents/rag-eval/dataset-schema-v2.md).
 Term so khớp trên text của context sau khi chuẩn hóa NFKC + bỏ thẻ HTML + casefold. Câu không
 có bằng chứng (không có đáp án, câu global chỉ chấm bằng claim) bị bỏ qua và ghi vào
 ``dataset.skipped_no_evidence``. Nhãn không phụ thuộc chunk ID nên dùng được khi thay
@@ -27,13 +27,13 @@ có bằng chứng (không có đáp án, câu global chỉ chấm bằng claim)
 
 Ví dụ::
 
-    python -m scripts.eval_retrieval --mode hybrid
-    python -m scripts.eval_retrieval --mode full --output documents/rag-eval/full.json
-    python -m scripts.eval_retrieval --compare a.json b.json
-    python -m scripts.eval_retrieval --mode full --perturb typo --seed 20261121
+    python -m evaluation.retrieval --mode hybrid
+    python -m evaluation.retrieval --mode full --output documents/rag-eval/full.json
+    python -m evaluation.retrieval --compare a.json b.json
+    python -m evaluation.retrieval --mode full --perturb typo --seed 20261121
 
 ``--perturb strip_all|strip_partial|typo`` đo trên biến thể câu hỏi sinh lúc chạy
-(``scripts.typo_variants``, seed cố định) mà không ghi fixture mới. ``--split dev|test``
+(``evaluation.typo_variants``, seed cố định) mà không ghi fixture mới. ``--split dev|test``
 chỉ chạy các câu thuộc split đó.
 """
 
@@ -42,7 +42,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -50,7 +49,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any, Callable
 
-from scripts.eval_dataset import (
+from evaluation.dataset import (
     SPLITS,
     UNKNOWN,
     Dataset,
@@ -60,13 +59,18 @@ from scripts.eval_dataset import (
     load_cases,
     normalize_text,  # noqa: F401 — giữ API cũ, các test vẫn import normalize_text từ module này
 )
-from scripts.eval_dataset import coverage_by_k as group_coverage_by_k
+from evaluation.dataset import coverage_by_k as group_coverage_by_k
+from evaluation.paths import BACKEND_DIR, DEFAULT_CACHE_FILE, REPO_ROOT  # noqa: F401 — giữ API cũ
+from evaluation.paths import DEFAULT_EXAMPLE_DATASET as DEFAULT_DATASET
+from evaluation.run_info import (  # noqa: F401 — CONFIG_FIELDS: test/skill vẫn import từ module này
+    CONFIG_FIELDS,
+    dataset_sha256,
+    git_info,
+    snapshot_config,
+    snapshot_corpus,
+)
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = BACKEND_DIR.parent
-DEFAULT_DATASET = BACKEND_DIR / "tests" / "fixtures" / "eval_schema_v2_example.json"
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "documents" / "rag-eval"
-DEFAULT_CACHE_FILE = BACKEND_DIR / "storage" / "eval" / "embedding_cache.json"
 MODES = ("bm25", "vector", "hybrid", "full")
 METRIC_KS = (1, 4, 10)
 # v3: thêm `retrieved[].section_path` và `metrics.section_dominance`.
@@ -85,34 +89,6 @@ VIETNAMESE_DIACRITICS = set(
     "ơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
 )
 UNKNOWN_GROUP = UNKNOWN
-
-CONFIG_FIELDS = (
-    "chunk_strategy",
-    "chunk_size",
-    "chunk_overlap",
-    "parent_child_chunking_enabled",
-    "child_chunk_size",
-    "child_chunk_overlap",
-    "min_child_chunk_chars",
-    "hybrid_vector_weight",
-    "hybrid_candidate_multiplier",
-    "hybrid_rrf_k",
-    "retrieval_min_vector_score",
-    "retrieval_min_bm25_score",
-    "query_rewrite_use_llm",
-    "query_correction_enabled",
-    "multi_query_enabled",
-    "multi_query_use_llm",
-    "multi_query_count",
-    "reranker_enabled",
-    "reranker_provider",
-    "reranker_model",
-    "reranker_candidate_multiplier",
-    "reranker_vector_weight",
-    "reranker_bm25_weight",
-    "reranker_lexical_weight",
-    "retrieval_default_top_k",
-)
 
 
 # ---------------------------------------------------------------------------
@@ -308,70 +284,8 @@ class CachedEmbeddingModel:
         temp_file.replace(self.cache_file)
 
 
-def snapshot_corpus() -> dict:
-    """Fingerprint kho tài liệu: hash các content_hash của document + số chunk của bộ đoạn đang đo.
-
-    Chỉ đếm bộ đoạn của ``CHUNK_STRATEGY`` đang chạy, nên hai báo cáo ``legal``/``fixed``
-    trên cùng kho có fingerprint khác nhau (``compare`` ghi rõ lý do).
-    """
-
-    from sqlalchemy import func, select
-
-    from app.core.config import settings
-    from app.db.models import Chunk, Document
-    from app.db.session import SessionLocal
-
-    strategy = settings.chunk_strategy
-    in_strategy = Chunk.chunk_strategy == strategy
-    with SessionLocal() as session:
-        rows = session.execute(select(Document.id, Document.content_hash).order_by(Document.id)).all()
-        chunk_count = session.scalar(select(func.count()).select_from(Chunk).where(in_strategy))
-        embedded_count = session.scalar(
-            select(func.count()).select_from(Chunk).where(in_strategy, Chunk.embedding.is_not(None))
-        )
-
-    material = "\n".join(f"{document_id}:{content_hash}" for document_id, content_hash in rows)
-    material += f"|strategy={strategy}|chunks={chunk_count}|embedded={embedded_count}"
-    return {
-        "fingerprint": hashlib.sha256(material.encode("utf-8")).hexdigest(),
-        "documents": len(rows),
-        "chunk_strategy": strategy,
-        "chunks": int(chunk_count or 0),
-        "embedded_chunks": int(embedded_count or 0),
-        "method": "sha256(sorted document content_hash + chunk strategy + chunk counts)",
-    }
-
-
-def snapshot_config() -> dict:
-    from app.core.config import settings
-
-    return {field: getattr(settings, field) for field in CONFIG_FIELDS}
-
-
-def git_info() -> dict:
-    def run(*arguments: str) -> str:
-        try:
-            completed = subprocess.run(
-                ["git", *arguments],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                check=False,
-            )
-        except OSError:
-            return ""
-        return completed.stdout.strip() if completed.returncode == 0 else ""
-
-    commit = run("rev-parse", "HEAD") or None
-    branch = run("rev-parse", "--abbrev-ref", "HEAD") or None
-    status_lines = run("status", "--porcelain=v1").splitlines()
-    dirty = any(not line.startswith("??") for line in status_lines)
-    return {"commit": commit, "branch": branch, "dirty": dirty}
-
-
 def load_dataset(path: Path, split: str | None = None) -> list[dict]:
-    """Nạp dataset v2 (``scripts.eval_dataset``), chỉ giữ câu có bằng chứng."""
+    """Nạp dataset v2 (``evaluation.dataset``), chỉ giữ câu có bằng chứng."""
 
     return select_cases(load_cases(path), split)[0]
 
@@ -401,10 +315,6 @@ def select_cases(dataset: Dataset, split: str | None = None) -> tuple[list[dict]
         scope = f" thuộc split {split!r}" if split else ""
         raise ValueError(f"{dataset.origin} không có câu nào{scope} có bằng chứng để đo retrieval")
     return cases, skipped
-
-
-def dataset_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -681,7 +591,7 @@ def apply_perturbation(cases: list[dict], mode: str, seed: int) -> list[dict]:
 
     if mode == "none":
         return cases
-    from scripts.typo_variants import perturb_question
+    from evaluation.typo_variants import perturb_question
 
     perturbed = []
     for case in cases:
@@ -958,7 +868,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def add_perturb_arguments(parser: argparse.ArgumentParser) -> None:
-    from scripts.typo_variants import PERTURB_MODES
+    from evaluation.typo_variants import PERTURB_MODES
 
     parser.add_argument(
         "--perturb",

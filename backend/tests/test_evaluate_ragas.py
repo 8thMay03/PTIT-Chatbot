@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.evaluate_ragas import (
+from evaluation.ragas_eval import (
     _parse_args,
     _resolve_openai_client_kwargs,
     evaluate_ragas,

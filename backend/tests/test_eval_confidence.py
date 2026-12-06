@@ -1,10 +1,10 @@
-"""Phần tính toán thuần của `scripts/eval_confidence.py` (không cần DB/API)."""
+"""Phần tính toán thuần của `evaluation/confidence.py` (không cần DB/API)."""
 
 from pathlib import Path
 
 import pytest
 
-from scripts.eval_confidence import (
+from evaluation.confidence import (
     DEFAULT_DATASETS,
     build_summary,
     case_groups,
@@ -223,7 +223,7 @@ def _corrected_record(case_id, *, reason, strong, hit_rank=1, perturbations=(), 
 
 
 def test_correction_summary_counts_gate_hits_reasons_and_timing() -> None:
-    from scripts.eval_confidence import correction_summary
+    from evaluation.confidence import correction_summary
 
     records = [
         _corrected_record("a", reason="corrected", strong=True, perturbations=["wrong_tone"], elapsed=10),
@@ -262,7 +262,7 @@ def test_correction_summary_counts_gate_hits_reasons_and_timing() -> None:
 
 
 def test_apply_perturbation_keeps_original_question() -> None:
-    from scripts.eval_retrieval import apply_perturbation as perturb_cases
+    from evaluation.retrieval import apply_perturbation as perturb_cases
 
     cases = load_cases(EXAMPLE)
 
@@ -276,7 +276,7 @@ def test_apply_perturbation_keeps_original_question() -> None:
 
 
 def test_warm_cache_is_skipped_when_correction_uses_llm(monkeypatch) -> None:
-    from scripts.eval_retrieval import uses_llm_queries, warm_cache_texts
+    from evaluation.retrieval import uses_llm_queries, warm_cache_texts
 
     monkeypatch.setattr("app.core.config.settings.query_rewrite_use_llm", False)
     monkeypatch.setattr("app.core.config.settings.multi_query_use_llm", False)

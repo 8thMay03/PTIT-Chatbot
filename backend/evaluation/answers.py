@@ -9,10 +9,14 @@ from pathlib import Path
 from statistics import mean
 
 from app.generation.rag_chain import RagChain, rag_chain
-from scripts.eval_dataset import EvalCase, all_groups_rank, group_ranks, load_cases, slot_coverage
-
-
-DEFAULT_DATASET = Path(__file__).parents[1] / "tests" / "fixtures" / "eval_schema_v2_example.json"
+from evaluation.dataset import (
+    EvalCase,
+    all_groups_rank,
+    group_ranks,
+    load_cases,
+    slot_coverage,
+)
+from evaluation.paths import DEFAULT_EXAMPLE_DATASET as DEFAULT_DATASET
 
 
 @dataclass(frozen=True)
@@ -35,7 +39,7 @@ def load_faq_cases(path: Path) -> list[EvalCase]:
 
     A case hits once the top-k covers every evidence group. Cases without terms (anchor-only
     or claim-only) would score a free keyword recall of 1.0, so they are left to
-    `eval_retrieval` / `evaluate_ragas`.
+    `evaluation.retrieval` / `evaluation.ragas_eval`.
     """
 
     dataset = load_cases(path)

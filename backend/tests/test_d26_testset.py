@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.eval_dataset import QUERY_TYPES, load_cases, normalize_text
+from evaluation.dataset import QUERY_TYPES, load_cases, normalize_text
 
 DATASET_PATH = Path(__file__).parent / "fixtures" / "ptit_d26_v2.json"
 DOC_ID = "Sổ tay sinh viên D26 _1_.pdf"
