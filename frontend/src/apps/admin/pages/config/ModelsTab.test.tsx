@@ -432,6 +432,10 @@ describe("ConfigPage — tab", () => {
       experiment: {
         normalization_enabled: true,
         follow_up_rewrite_enabled: true,
+        query_correction_enabled: false,
+        query_rewrite_use_llm: false,
+        multi_query_enabled: true,
+        multi_query_use_llm: false,
         retrieval_mode: "hybrid",
         reranker_enabled: true,
         cache_enabled: true,

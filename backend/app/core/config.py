@@ -679,6 +679,11 @@ def get_runtime_config_dict() -> dict:
         "experiment": {
             "normalization_enabled": settings.normalization_enabled,
             "follow_up_rewrite_enabled": settings.follow_up_rewrite_enabled,
+            # Bước LLM trước truy xuất; vẫn có trong khối "retrieval" để client cũ đọc được.
+            "query_correction_enabled": settings.query_correction_enabled,
+            "query_rewrite_use_llm": settings.query_rewrite_use_llm,
+            "multi_query_enabled": settings.multi_query_enabled,
+            "multi_query_use_llm": settings.multi_query_use_llm,
             "retrieval_mode": settings.retrieval_mode,
             "reranker_enabled": settings.reranker_enabled,
             "cache_enabled": settings.cache_enabled,
@@ -848,7 +853,16 @@ def update_runtime_config(payload: dict) -> dict:
 
     # Cờ thực nghiệm (Bảng 2.25)
     experiment = payload.get("experiment") or {}
-    for key in ("normalization_enabled", "follow_up_rewrite_enabled", "reranker_enabled", "cache_enabled"):
+    for key in (
+        "normalization_enabled",
+        "follow_up_rewrite_enabled",
+        "query_correction_enabled",
+        "query_rewrite_use_llm",
+        "multi_query_enabled",
+        "multi_query_use_llm",
+        "reranker_enabled",
+        "cache_enabled",
+    ):
         if experiment.get(key) is not None:
             setattr(settings, key, bool(experiment[key]))
     previous_strategy = settings.chunk_strategy

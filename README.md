@@ -98,7 +98,7 @@ Quy trình chính:
 
 Kho tài liệu viết tiếng Việt có dấu, còn sinh viên hay gõ không dấu, sai dấu thanh, sót phím Telex (`hocj phis`), gõ nhầm ký tự hoặc dính chữ (`hocphi`). BM25 và vector nhận nguyên câu sai nên confidence gate từ chối gần hết các câu này. Bước sửa câu (`backend/app/generation/query_corrector.py`) chạy trước rewrite theo luật:
 
-- Cờ `QUERY_CORRECTION_ENABLED` (mặc định `false`; đổi trên màn Cấu hình qua khóa `retrieval.query_correction_enabled`, lưu trong `app_config_overrides`). Khi bật, **mọi câu có chữ cái** được gửi LLM đúng một lần, không có luật đoán câu nào sai; câu đã đúng thì LLM trả nguyên văn. Chuỗi chỉ có số/ký hiệu không gọi LLM.
+- Cờ `QUERY_CORRECTION_ENABLED` (mặc định `false`; đổi ở tab "Thực nghiệm" của màn Cấu hình, lưu trong `app_config_overrides`). Khi bật, **mọi câu có chữ cái** được gửi LLM đúng một lần, không có luật đoán câu nào sai; câu đã đúng thì LLM trả nguyên văn. Chuỗi chỉ có số/ký hiệu không gọi LLM.
 - Prompt chỉ cho sửa chính tả, dấu thanh, dấu câu, lỗi gõ; giữ nguyên ý, thứ tự từ, số, mã môn, tên riêng, từ viết tắt; coi câu hỏi là dữ liệu. `temperature=0`, `max_tokens` theo độ dài câu; mức suy luận theo [mô hình xử lý truy vấn](#mô-hình-xử-lý-truy-vấn).
 - **Kiểm tra đầu ra**: đầu ra LLM chỉ được dùng khi đủ cả ba điều kiện, không thì giữ câu gốc:
   1. Khoảng cách Levenshtein giữa hai khóa so sánh (NFC, viết thường, bỏ dấu, bỏ dấu câu và khoảng trắng) ≤ `max(3, 20% độ dài khóa câu gốc)`;
@@ -112,7 +112,7 @@ Kho tài liệu viết tiếng Việt có dấu, còn sinh viên hay gõ không 
 
 ### Mô hình xử lý truy vấn
 
-Ba bước LLM trước truy xuất (sửa câu `QUERY_CORRECTION_ENABLED`, viết lại truy vấn `QUERY_REWRITE_USE_LLM`, multi-query `MULTI_QUERY_USE_LLM`) dùng chung một "mô hình xử lý truy vấn", tách khỏi model sinh câu trả lời:
+Ba bước LLM trước truy xuất (sửa câu `QUERY_CORRECTION_ENABLED`, viết lại truy vấn `QUERY_REWRITE_USE_LLM`, multi-query `MULTI_QUERY_USE_LLM`) dùng chung một "mô hình xử lý truy vấn", tách khỏi model sinh câu trả lời. Bật/tắt từng bước (cùng `MULTI_QUERY_ENABLED`) ở tab "Thực nghiệm" của màn Cấu hình, tức khối `experiment` của `PUT /api/config`; khối `retrieval` vẫn nhận các khoá này để tương thích.
 
 - **Chọn mô hình**: trang admin "Mô hình", thẻ "Mô hình xử lý truy vấn", chọn một hồ sơ LLM có sẵn. Không chọn thì dùng model chat. Nên chọn model nhỏ, nhanh, không suy luận: các bước này ngắn và đặt `max_tokens` thấp (rewrite 100, multi-query 180). Trường của hồ sơ được chép vào `settings.query_llm_*` và lưu trong `app_config_overrides` (khoá mã hoá); sửa hồ sơ thì áp lại ngay, hồ sơ đang được chọn không xoá được. API: `POST /api/model-profiles/query-llm` với `{"profile_id": ..., "reasoning_effort": ...}`.
 - **Mức suy luận**: `QUERY_LLM_REASONING_EFFORT` (mặc định `none`; đổi trên cùng thẻ) áp cho cả ba bước, dù dùng model riêng hay model chat. Model suy luận như `qwen3.8-27b` dùng hết `max_tokens` cho phần suy luận thì trả rỗng và bước đó lặng lẽ về rule-based; `none` tránh lỗi này. Với provider OpenAI-compatible, `none` gửi thêm `chat_template_kwargs.enable_thinking=false` cho model chạy sau vLLM/SGLang; Gemini 2.5 dùng `thinkingBudget=0`. Model trả 400/422 vì tham số này thì gọi lại không kèm nó, và lần sau không gửi nữa.

@@ -488,11 +488,12 @@ def test_embedding_coverage_counts_both_strategies(api_db) -> None:
 def test_config_experiment_flags_round_trip_and_clear_cache(api_db, admin_client, monkeypatch) -> None:
     calls = {"clear": 0}
     monkeypatch.setattr(answer_cache, "clear_all", lambda session: calls.__setitem__("clear", calls["clear"] + 1) or 0)
-    original = (settings.retrieval_mode, settings.cache_enabled)
+    original = (settings.retrieval_mode, settings.cache_enabled, settings.query_rewrite_use_llm, settings.multi_query_use_llm)
     try:
         assert set(admin_client.get("/api/config").json()["experiment"]) == {
             "normalization_enabled", "follow_up_rewrite_enabled", "retrieval_mode",
             "reranker_enabled", "cache_enabled", "chunk_strategy",
+            "query_correction_enabled", "query_rewrite_use_llm", "multi_query_enabled", "multi_query_use_llm",
         }
         response = admin_client.put("/api/config", json={"experiment": {"retrieval_mode": "vector", "cache_enabled": False}})
         assert response.status_code == 200, response.text
@@ -500,8 +501,22 @@ def test_config_experiment_flags_round_trip_and_clear_cache(api_db, admin_client
         assert response.json()["experiment"]["cache_enabled"] is False
         assert calls["clear"] == 1
         assert admin_client.put("/api/config", json={"experiment": {"retrieval_mode": "khac"}}).status_code == 422
+
+        response = admin_client.put(
+            "/api/config", json={"experiment": {"query_rewrite_use_llm": True, "multi_query_use_llm": False}}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["experiment"]["query_rewrite_use_llm"] is True
+        assert response.json()["experiment"]["multi_query_use_llm"] is False
+        assert response.json()["retrieval"]["query_rewrite_use_llm"] is True
+        assert settings.query_rewrite_use_llm is True
     finally:
-        settings.retrieval_mode, settings.cache_enabled = original
+        (
+            settings.retrieval_mode,
+            settings.cache_enabled,
+            settings.query_rewrite_use_llm,
+            settings.multi_query_use_llm,
+        ) = original
 
 
 def test_source_file_missing_on_disk_is_404(api_db, student_client, admin_client) -> None:

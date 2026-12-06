@@ -47,11 +47,11 @@ export function QueryLlmCard({
         </CardTitle>
         <CardDescription className="text-[13px]">
           Dùng cho sửa chính tả, viết lại truy vấn và multi-query trước khi tìm kiếm. Nên chọn mô hình nhỏ, nhanh, không
-          suy luận: các bước này giới hạn số token thấp nên mô hình suy luận dễ trả rỗng.
+          suy luận: các bước này giới hạn số token thấp nên mô hình suy luận dễ trả rỗng. Bật/tắt từng bước ở tab Thực nghiệm.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2">
-        <div className="grid gap-1.5">
+        <div className="grid content-start gap-1.5">
           <Label htmlFor={`${uid}-profile`}>Hồ sơ LLM</Label>
           <select
             id={`${uid}-profile`}
@@ -68,7 +68,7 @@ export function QueryLlmCard({
             ))}
           </select>
         </div>
-        <div className="grid gap-1.5">
+        <div className="grid content-start gap-1.5">
           <Label htmlFor={`${uid}-effort`}>Mức suy luận</Label>
           <select
             id={`${uid}-effort`}

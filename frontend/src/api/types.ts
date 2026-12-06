@@ -288,6 +288,10 @@ export interface FeedbackListItem {
 export interface ExperimentConfig {
   normalization_enabled: boolean;
   follow_up_rewrite_enabled: boolean;
+  query_correction_enabled: boolean;
+  query_rewrite_use_llm: boolean;
+  multi_query_enabled: boolean;
+  multi_query_use_llm: boolean;
   retrieval_mode: "vector" | "bm25" | "hybrid";
   reranker_enabled: boolean;
   cache_enabled: boolean;

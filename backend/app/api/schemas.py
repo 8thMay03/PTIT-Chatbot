@@ -459,6 +459,10 @@ class ExperimentConfigPayload(BaseModel):
 
     normalization_enabled: bool = True
     follow_up_rewrite_enabled: bool = True
+    query_correction_enabled: bool = False
+    query_rewrite_use_llm: bool = False
+    multi_query_enabled: bool = True
+    multi_query_use_llm: bool = False
     retrieval_mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
     reranker_enabled: bool = True
     cache_enabled: bool = True
@@ -468,6 +472,10 @@ class ExperimentConfigPayload(BaseModel):
 class UpdateExperimentConfig(BaseModel):
     normalization_enabled: bool | None = None
     follow_up_rewrite_enabled: bool | None = None
+    query_correction_enabled: bool | None = None
+    query_rewrite_use_llm: bool | None = None
+    multi_query_enabled: bool | None = None
+    multi_query_use_llm: bool | None = None
     retrieval_mode: Literal["vector", "bm25", "hybrid"] | None = None
     reranker_enabled: bool | None = None
     cache_enabled: bool | None = None

@@ -1,4 +1,12 @@
-type FlagKey = "normalization_enabled" | "follow_up_rewrite_enabled" | "reranker_enabled" | "cache_enabled";
+type FlagKey =
+  | "normalization_enabled"
+  | "follow_up_rewrite_enabled"
+  | "query_correction_enabled"
+  | "query_rewrite_use_llm"
+  | "multi_query_enabled"
+  | "multi_query_use_llm"
+  | "reranker_enabled"
+  | "cache_enabled";
 type ChoiceKey = "retrieval_mode" | "chunk_strategy";
 
 export type ConfigRow =
@@ -17,6 +25,32 @@ export type ConfigRow =
 export const CONFIG_ROWS: ConfigRow[] = [
   { kind: "flag", key: "normalization_enabled", label: "Xử lý câu không dấu, viết tắt", name: "NORMALIZATION_ENABLED", component: "bộ chuẩn hóa" },
   { kind: "flag", key: "follow_up_rewrite_enabled", label: "Viết lại câu hỏi nối tiếp", name: "FOLLOW_UP_REWRITE_ENABLED", component: "bộ viết lại câu hỏi" },
+  // Bước LLM trước truy xuất: dùng mô hình và mức suy luận chọn ở thẻ "Mô hình xử lý truy vấn" (tab Mô hình).
+  {
+    kind: "flag",
+    key: "query_correction_enabled",
+    label: "Sửa chính tả câu hỏi bằng LLM",
+    name: "QUERY_CORRECTION_ENABLED",
+    component: "bộ sửa câu hỏi",
+    note: "Mỗi câu hỏi thêm một lần gọi LLM.",
+  },
+  {
+    kind: "flag",
+    key: "query_rewrite_use_llm",
+    label: "Viết lại truy vấn bằng LLM",
+    name: "QUERY_REWRITE_USE_LLM",
+    component: "bộ viết lại câu hỏi",
+    note: "Tắt thì viết lại theo luật. Mỗi câu hỏi thêm một lần gọi LLM.",
+  },
+  { kind: "flag", key: "multi_query_enabled", label: "Tạo nhiều truy vấn", name: "MULTI_QUERY_ENABLED", component: "bộ tạo nhiều truy vấn" },
+  {
+    kind: "flag",
+    key: "multi_query_use_llm",
+    label: "Tạo nhiều truy vấn bằng LLM",
+    name: "MULTI_QUERY_USE_LLM",
+    component: "bộ tạo nhiều truy vấn",
+    note: "Chỉ có tác dụng khi bật Tạo nhiều truy vấn. Tắt thì tạo biến thể theo luật.",
+  },
   {
     kind: "choice",
     key: "retrieval_mode",
