@@ -38,9 +38,9 @@ Hai giai đoạn đo nạp cấu hình admin đã lưu và mô hình nhúng đã
 Ví dụ::
 
     python -m evaluation.benchmark retrieval --split test
-    python -m evaluation.benchmark generation --contexts storage/eval/benchmark/retrieval_<ts>.json
+    python -m evaluation.benchmark generation --contexts evaluation/reports/retrieval_<ts>.json
     python -m evaluation.benchmark generation --contexts oracle --set llm_model=gpt-4.1-mini
-    python -m evaluation.benchmark score storage/eval/benchmark/retrieval_<ts>.json
+    python -m evaluation.benchmark score evaluation/reports/retrieval_<ts>.json
 """
 
 from __future__ import annotations
@@ -68,8 +68,8 @@ from evaluation.dataset import (
     load_cases,
     slot_coverage,
 )
-from evaluation.paths import BACKEND_DIR
 from evaluation.paths import DEFAULT_BENCHMARK_DATASET as DEFAULT_DATASET
+from evaluation.paths import DEFAULT_REPORTS_DIR as DEFAULT_OUTPUT_DIR
 from evaluation.run_info import (
     dataset_sha256,
     git_info,
@@ -78,7 +78,6 @@ from evaluation.run_info import (
     snapshot_corpus,
 )
 
-DEFAULT_OUTPUT_DIR = BACKEND_DIR / "storage" / "eval" / "benchmark"
 SCHEMA_VERSION = 1
 RETRIEVAL_STEPS = ("guardrail", "query_rewrite", "multi_query", "retrieve", "rerank")
 # Trường context cần để dựng lại prompt + citation khi phát lại (không lưu điểm debug).
