@@ -231,6 +231,9 @@ def create_llm_provider_from_config(
     """Create a temporary provider instance with explicit credentials for testing/dry-run."""
     name = provider.strip().lower()
     default_base = PROVIDER_DEFAULT_BASE_URLS.get(name)
+    if name == "ollama":
+        # Hồ sơ Ollama không có Base URL: luôn gọi máy chủ OLLAMA_BASE_URL của backend.
+        base_url = settings.ollama_base_url
 
     if name in ("gemini", "google"):
         return GeminiProvider(

@@ -22,6 +22,7 @@ import {
   FIELD_LABELS,
   KIND_LABELS,
   PROVIDERS,
+  autoListsModels,
   buildProfilePayload,
   buildTestPayload,
   canTestConnection,
@@ -100,10 +101,21 @@ export function ProfileDialog({
   };
 
   const changeProvider = (provider: string) => {
-    setForm((prev) => switchProvider(kind, prev, provider));
+    const next = switchProvider(kind, form, provider);
+    setForm(next);
     setModelList(null);
     setTestResult(null);
+    if (autoListsModels(kind, provider)) void fetchModels(next);
+    // Đổi sang hãng khác thì huỷ lượt tải tự động còn dở, để danh sách cũ không hiện lại.
+    else pending.current?.abort();
   };
+
+  // Mở hộp thoại sửa hồ sơ Ollama: tải sẵn danh sách mô hình như khi vừa chọn nhà cung cấp.
+  useEffect(() => {
+    if (autoListsModels(kind, form.provider)) void fetchModels();
+    // Chỉ chạy lúc mở hộp thoại; đổi nhà cung cấp đã tự tải trong changeProvider.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const startRequest = () => {
     pending.current?.abort();
@@ -112,15 +124,15 @@ export function ProfileDialog({
     return controller;
   };
 
-  const fetchModels = async () => {
+  const fetchModels = async (current: ProfileForm = form) => {
     const controller = startRequest();
     setListing(true);
     try {
-      const testPayload = buildTestPayload(kind, form, keyProfileId);
+      const testPayload = buildTestPayload(kind, current, keyProfileId);
       const result = await modelsApi.listProviderModels(
         {
           kind,
-          provider: form.provider,
+          provider: current.provider,
           base_url: testPayload.base_url,
           api_key: testPayload.api_key,
           profile_id: testPayload.profile_id,
@@ -225,13 +237,16 @@ export function ProfileDialog({
             const inputId = `${uid}-${field}`;
             const hintId = `${inputId}-hint`;
             const isModel = field === "model";
-            const canList = isModel && spec?.listModels !== undefined;
+            const serverUrl = Boolean(spec?.serverUrl);
+            const canList = isModel && (spec?.listModels !== undefined || serverUrl);
             const hint =
               field === "dimension"
                 ? dimensionHint(dimIssue, storeDim)
-                : isModel && canList
-                  ? "Chọn từ danh sách nhà cung cấp trả về, hoặc gõ tên mô hình."
-                  : "";
+                : isModel && serverUrl
+                  ? "Mô hình đã tải trên máy chủ Ollama của backend (OLLAMA_BASE_URL); không cần Base URL hay API key."
+                  : isModel && canList
+                    ? "Chọn từ danh sách nhà cung cấp trả về, hoặc gõ tên mô hình."
+                    : "";
             return (
               <div key={field} className="grid gap-1.5">
                 <Label htmlFor={inputId}>
@@ -255,11 +270,11 @@ export function ProfileDialog({
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={fetchModels}
+                      onClick={() => void fetchModels()}
                       disabled={listing || (spec?.listModels === "required" && !form.base_url.trim())}
                     >
                       {listing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
-                      Lấy danh sách
+                      {serverUrl && modelList ? "Tải lại" : "Lấy danh sách"}
                     </Button>
                   ) : null}
                 </div>

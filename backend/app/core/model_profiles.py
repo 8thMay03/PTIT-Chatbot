@@ -55,6 +55,8 @@ _PROVIDER_FIELDS: dict[tuple[str, str], dict[str, bool]] = {
     ("llm", "gemini"): {"model": True},
     ("llm", "azure"): {"endpoint": True, "deployment_name": True, "api_version": True},
     ("llm", "openai_compatible"): {"base_url": True, "model": True},
+    # Ollama cục bộ: Base URL lấy từ OLLAMA_BASE_URL nên hồ sơ không lưu URL.
+    ("llm", "ollama"): {"model": True},
     ("embedding", "openai"): {"model": True, "dimension": True},
     ("embedding", "sentence-transformers"): {"model": True, "dimension": True},
     ("embedding", "voyage"): {"model": True, "dimension": True},
@@ -62,6 +64,7 @@ _PROVIDER_FIELDS: dict[tuple[str, str], dict[str, bool]] = {
     ("embedding", "gemini"): {"model": True, "dimension": True},
     ("embedding", "jina"): {"model": True, "dimension": True},
     ("embedding", "openai_compatible"): {"base_url": True, "model": True, "dimension": True},
+    ("embedding", "ollama"): {"model": True, "dimension": True},
     ("reranker", "cross-encoder"): {"model": True},
     ("reranker", "rerank_api"): {"base_url": True, "model": True},
     ("reranker", "cohere"): {"model": True},
@@ -76,12 +79,14 @@ _PROVIDER_FIELDS: dict[tuple[str, str], dict[str, bool]] = {
 PROVIDERS: dict[str, tuple[str, ...]] = {
     kind: tuple(provider for (k, provider) in _PROVIDER_FIELDS if k == kind) for kind in KINDS
 }
-# Profile được phép có API key (cross-encoder và sentence-transformers chạy cục bộ).
-_KEYED = (
-    {("llm", p) for p in PROVIDERS["llm"]}
-    | {("embedding", p) for p in PROVIDERS["embedding"] if p != "sentence-transformers"}
-    | {("reranker", p) for p in PROVIDERS["reranker"] if p != "cross-encoder"}
-)
+# Profile không có API key: mô hình chạy trong backend và máy chủ Ollama cục bộ.
+_KEYLESS = {
+    ("embedding", "sentence-transformers"),
+    ("reranker", "cross-encoder"),
+    ("llm", "ollama"),
+    ("embedding", "ollama"),
+}
+_KEYED = set(_PROVIDER_FIELDS) - _KEYLESS
 # Profile bắt buộc có API key: embedding/reranker qua API của từng hãng không dự phòng khoá
 # `.env` (D-04).
 _KEY_REQUIRED = {("embedding", p) for p in ("voyage", "cohere", "gemini", "jina")} | {
@@ -106,6 +111,7 @@ _LLM_KEY_FIELDS = {
     "gemini": "gemini_api_key",
     "azure": "azure_openai_api_key",
     "openai_compatible": "openai_compatible_api_key",
+    "ollama": "openai_compatible_api_key",
 }
 _LLM_ENV_KEY_FALLBACK = frozenset({"openai", "gemini", "azure"})
 
@@ -305,12 +311,20 @@ def _restore_llm_env() -> None:
     settings.llm_profile_id = None
 
 
+def _profile_base_url(row: ModelProfile) -> str | None:
+    """Base URL hồ sơ sẽ gọi: Ollama dùng ``OLLAMA_BASE_URL``, còn lại lấy từ params."""
+    if row.provider == "ollama":
+        return settings.ollama_base_url
+    return (row.params or {}).get("base_url")
+
+
 def _llm_profile_key(row: ModelProfile) -> str | None:
     """Kiểm URL của profile LLM qua allowlist rồi trả khoá sẽ dùng (dự phòng khoá `.env`)."""
     params = row.params or {}
     # Allowlist có thể đã bị thu hẹp sau khi lưu profile.
     for field in _URL_FIELDS:
         validate_llm_url(params.get(field))
+    validate_llm_url(_profile_base_url(row))
     key = _profile_key_or_422(row)
     if key is None and row.provider in _LLM_ENV_KEY_FALLBACK:
         key = _INITIAL_SETTINGS[_LLM_KEY_FIELDS[row.provider]]
@@ -335,7 +349,7 @@ def _apply_llm(row: ModelProfile) -> None:
         settings.azure_openai_deployment_name = params.get("deployment_name")
         settings.azure_openai_api_version = params.get("api_version")
     else:
-        settings.openai_compatible_base_url = params.get("base_url")
+        settings.openai_compatible_base_url = _profile_base_url(row)
         settings.openai_compatible_model = row.model
     settings.llm_provider = provider
     settings.llm_profile_id = row.id
@@ -373,7 +387,7 @@ def _apply_query_llm(row: ModelProfile | None) -> None:
     key = _llm_profile_key(row)
     settings.query_llm_provider = row.provider
     settings.query_llm_model = row.model
-    settings.query_llm_base_url = params.get("base_url")
+    settings.query_llm_base_url = _profile_base_url(row)
     settings.query_llm_endpoint = params.get("endpoint")
     settings.query_llm_deployment_name = params.get("deployment_name")
     settings.query_llm_api_version = params.get("api_version")
@@ -689,10 +703,13 @@ def _embedding_values(row: ModelProfile | None) -> tuple:
         return tuple(_INITIAL_SETTINGS[field] for field in _EMBEDDING_SETTINGS_FIELDS)
     params = row.params or {}
     _check_embedding_dimension(row)
+    base_url = _profile_base_url(row)
     # Allowlist có thể đã bị thu hẹp sau khi lưu profile.
-    validate_llm_url(params.get("base_url"))
+    validate_llm_url(base_url)
     key = _profile_key_or_422(row)
-    return (row.provider, row.model, key, params.get("base_url"), params.get("dimension"))
+    # Ollama gọi `/embeddings` chuẩn OpenAI: dùng chung client và chữ ký vector với tương thích OpenAI.
+    provider = "openai_compatible" if row.provider == "ollama" else row.provider
+    return (provider, row.model, key, base_url, params.get("dimension"))
 
 
 def _load_embedding(values: tuple) -> None:

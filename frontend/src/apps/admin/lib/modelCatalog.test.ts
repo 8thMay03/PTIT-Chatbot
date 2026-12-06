@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelProfile, ModelRegistry } from "@/api/types";
 import {
   PROVIDERS,
+  autoListsModels,
   buildProfilePayload,
   buildTestPayload,
   canTestConnection,
@@ -26,7 +27,7 @@ const geminiEmbedding: ModelProfile = {
 
 describe("modelCatalog", () => {
   it("bảng nhà cung cấp khớp backend: đủ cặp và trường bắt buộc", () => {
-    expect(PROVIDERS.llm.map((p) => p.id)).toEqual(["openai", "gemini", "azure", "openai_compatible"]);
+    expect(PROVIDERS.llm.map((p) => p.id)).toEqual(["openai", "gemini", "azure", "openai_compatible", "ollama"]);
     expect(PROVIDERS.embedding.map((p) => p.id)).toEqual([
       "openai",
       "sentence-transformers",
@@ -35,6 +36,7 @@ describe("modelCatalog", () => {
       "gemini",
       "jina",
       "openai_compatible",
+      "ollama",
     ]);
     expect(PROVIDERS.reranker.map((p) => p.id)).toEqual(["cross-encoder", "rerank_api", "cohere", "jina", "voyage", "pinecone", "tei", "qwen"]);
     expect(providerFields("llm", "azure")).toEqual([
@@ -96,6 +98,32 @@ describe("modelCatalog", () => {
     expect(keyStatus({ ...geminiEmbedding, provider: "sentence-transformers", has_api_key: false }).label).toBe("Chạy cục bộ");
     expect(keyStatus({ id: "l", kind: "llm", name: "GPT", provider: "openai", model: "gpt-4o-mini", has_api_key: false }).label).toBe("Dùng khoá .env");
     expect(keyStatus({ id: "o", kind: "llm", name: "Ollama", provider: "openai_compatible", model: "qwen3:8b" }).label).toBe("Không dùng khoá");
+  });
+});
+
+describe("Ollama cục bộ", () => {
+  it("không có ô Base URL/khoá, vẫn kiểm tra kết nối và tự lấy danh sách mô hình", () => {
+    expect(providerFields("llm", "ollama")).toEqual([{ field: "model", required: true }]);
+    expect(providerFields("embedding", "ollama")).toEqual([
+      { field: "model", required: true },
+      { field: "dimension", required: true },
+    ]);
+    expect(canTestConnection("llm", "ollama")).toBe(true);
+    expect(canTestConnection("embedding", "ollama")).toBe(true);
+    expect(canTestConnection("embedding", "sentence-transformers")).toBe(false);
+    expect(autoListsModels("llm", "ollama")).toBe(true);
+    expect(autoListsModels("llm", "openai_compatible")).toBe(false);
+  });
+
+  it("đổi sang Ollama bỏ Base URL và khoá; payload chỉ có tên mô hình", () => {
+    const compatible = { ...initialForm("llm", null), provider: "openai_compatible", base_url: "http://ollama:11434/v1", apiKey: "sk-x" };
+    const switched = switchProvider("llm", compatible, "ollama");
+    expect(switched.base_url).toBe("");
+    expect(switched.apiKey).toBe("");
+    const form = { ...switched, name: "Qwen3 · Ollama", model: "qwen3:8b" };
+    expect(buildProfilePayload("llm", form, false)).toEqual({ name: "Qwen3 · Ollama", provider: "ollama", model: "qwen3:8b" });
+    expect(buildTestPayload("llm", form, null)).toEqual({ provider: "ollama", model: "qwen3:8b" });
+    expect(keyStatus({ id: "o", kind: "llm", name: "Ollama", provider: "ollama", model: "qwen3:8b" }).label).toBe("Chạy cục bộ");
   });
 });
 
@@ -175,6 +203,22 @@ describe("mô hình đang chạy", () => {
       pendingRestart: true,
       loadError: null,
     });
+  });
+
+  it("embedder của hồ sơ Ollama hiện nhà cung cấp Ollama, không phải client tương thích OpenAI", () => {
+    const ollama: ModelProfile = { id: "emb-ollama", kind: "embedding", name: "Qwen3 · Ollama", provider: "ollama", model: "qwen3-embedding:0.6b", dimension: 1024 };
+    const base = registry();
+    const running = runningModel(
+      {
+        ...base,
+        profiles: [...base.profiles, ollama],
+        active: { llm: "llm-gpt", embedding: "emb-ollama", reranker: null },
+        embedding_runtime: { ...base.embedding_runtime!, provider: "openai_compatible", model: "qwen3-embedding:0.6b", profile_id: "emb-ollama" },
+      },
+      "embedding"
+    );
+    expect(running.provider).toBe("ollama");
+    expect(runningProviderLabel("embedding", running.provider)).toBe("Ollama (cục bộ)");
   });
 
   it("embedder nạp từ .env thì nguồn là tệp .env", () => {

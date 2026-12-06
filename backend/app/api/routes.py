@@ -727,8 +727,8 @@ def test_model_profile_reranker(
 
 # Câu mẫu cho "Kiểm tra kết nối" embedding (nhúng như một câu hỏi).
 _EMBEDDING_TEST_TEXT = "Học phí một tín chỉ là bao nhiêu?"
-_EMBEDDING_TEST_PROVIDERS = ("openai", *API_PROVIDERS)
-_EMBEDDING_TEST_LABELS = {"openai": "OpenAI", **PROVIDER_LABELS}
+_EMBEDDING_TEST_PROVIDERS = ("openai", "ollama", *API_PROVIDERS)
+_EMBEDDING_TEST_LABELS = {"openai": "OpenAI", "ollama": "Ollama", **PROVIDER_LABELS}
 _EMBEDDING_TEST_HINTS = {
     401: " Kiểm tra API key.",
     403: " Kiểm tra API key.",
@@ -746,7 +746,9 @@ def _embed_test_sample(provider: str, model: str, api_key: str | None, base_url:
             openai_model.client = openai_model.client.with_options(timeout=QUERY_TIMEOUT_SECONDS, max_retries=0)
             vectors = openai_model.embed_query([_EMBEDDING_TEST_TEXT])
         else:
-            config = EmbeddingAPIConfig(provider, model, api_key, base_url, dimension)
+            # Ollama nhúng qua `/embeddings` chuẩn OpenAI, như embedder đang chạy (app.core.model_profiles).
+            api_provider = "openai_compatible" if provider == "ollama" else provider
+            config = EmbeddingAPIConfig(api_provider, model, api_key, base_url, dimension)
             vectors = embed_texts(config, [_EMBEDDING_TEST_TEXT], input_type="query")
     except EmbeddingAPIError as exc:
         return None, f"{exc.reason}{_EMBEDDING_TEST_HINTS.get(exc.status_code, '')}"
@@ -779,7 +781,11 @@ def test_model_profile_embedding(
     model = (request.model or "").strip()
     if not model:
         raise HTTPException(status_code=422, detail="Thiếu tên mô hình.")
-    base_url = (request.base_url or "").strip() or None if provider == "openai_compatible" else None
+    if provider == "ollama":
+        # Hồ sơ Ollama không có Base URL: luôn gọi máy chủ OLLAMA_BASE_URL của backend.
+        base_url = settings.ollama_base_url
+    else:
+        base_url = (request.base_url or "").strip() or None if provider == "openai_compatible" else None
     if provider == "openai_compatible" and not base_url:
         raise HTTPException(status_code=422, detail="Thiếu Base URL.")
     try:
