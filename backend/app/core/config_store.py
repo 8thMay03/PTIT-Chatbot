@@ -70,6 +70,8 @@ PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
         "multi_query_count",
         "query_rewrite_use_llm",
         "query_correction_enabled",
+        "query_decomposition_enabled",
+        "query_decomposition_max_queries",
         "retrieval_default_top_k",
         "hybrid_vector_weight",
         "reranker_enabled",

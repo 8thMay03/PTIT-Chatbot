@@ -1,5 +1,7 @@
+import math
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from app.core.config import settings
@@ -14,11 +16,15 @@ from app.generation.llm import answer_with_llm
 from app.generation.citations import public_citations
 from app.generation.multi_query import VietnameseMultiQueryGenerator
 from app.generation.query_corrector import QueryCorrectionResult
+from app.generation.query_decomposer import (
+    QueryDecompositionResult,
+    VietnameseQueryDecomposer,
+)
 from app.generation.query_rewriter import VietnameseQueryRewriter
 from app.generation.refusal import NO_CONTEXT_ANSWER, is_refusal
 from app.retrieval import Retriever, retriever
-from app.retrieval.multi_query import fuse_multi_query_results
-from app.retrieval.reranker import Reranker
+from app.retrieval.multi_query import fuse_multi_query_results, merge_decomposed_results
+from app.retrieval.reranker import API_RERANK_PROVIDERS, Reranker
 
 DEBUG_CHUNK_FIELDS = (
     "chunk_id",
@@ -127,12 +133,14 @@ class RagChain:
         multi_query_generator: VietnameseMultiQueryGenerator | None = None,
         reranker: Reranker | None = None,
         llm_provider: BaseLLMProvider | None = None,
+        query_decomposer: VietnameseQueryDecomposer | None = None,
     ) -> None:
         self.retriever = retriever_ or retriever
         self.query_rewriter = query_rewriter or VietnameseQueryRewriter()
         self.multi_query_generator = multi_query_generator or VietnameseMultiQueryGenerator()
         self.reranker = reranker or Reranker()
         self.llm_provider = llm_provider
+        self.query_decomposer = query_decomposer or VietnameseQueryDecomposer()
 
     def answer(
         self,
@@ -358,50 +366,106 @@ class RagChain:
 
         timer = _StepTimer()
         rewritten_query = prepared.rewritten_query
-        queries = self.multi_query_generator.generate(rewritten_query, budget=budget)
-        yield timer.event("multi_query", {"queries": queries})
-        candidate_count = (
-            max(top_k, top_k * settings.reranker_candidate_multiplier)
-            if settings.reranker_enabled
-            else top_k
-        )
-        result_sets = [
-            self.retriever.retrieve(query, top_k=candidate_count, dataset_ids=dataset_ids)
-            for query in queries
-        ]
-        contexts = fuse_multi_query_results(result_sets, top_k=candidate_count)
-        unsafe_context_count = sum(
-            contains_prompt_injection(str(context.get("text", "")))
-            for context in contexts
-        )
-        contexts = [
-            context
-            for context in contexts
-            if not contains_prompt_injection(str(context.get("text", "")))
-        ]
-        retrieved_chunks = [
-            _debug_chunk(context, rank)
-            for rank, context in enumerate(contexts, start=1)
-        ]
-        # Tên tài liệu distinct (giữ thứ tự xuất hiện) để UI gợi ý kho đang hit.
-        hit_sources: list[str] = []
-        for context in contexts:
-            name = context.get("source_name") or context.get("source")
-            if name and name not in hit_sources:
-                hit_sources.append(str(name))
-        yield timer.event(
-            "retrieve",
-            {
-                "candidate_count": len(contexts),
-                "queries": queries,
-                "sources": hit_sources[:3],
-                "unsafe_contexts_removed": unsafe_context_count,
-            },
-        )
-        if settings.reranker_enabled:
-            contexts = self.reranker.rerank(rewritten_query, contexts, top_k=top_k)
+
+        decomposition = QueryDecompositionResult(sub_queries=[rewritten_query])
+        if settings.query_decomposition_enabled:
+            decomposition = self.query_decomposer.decompose(rewritten_query, budget=budget)
+            yield timer.event(
+                "query_decomposition",
+                {
+                    "decomposed": decomposition.decomposed,
+                    "sub_queries": decomposition.sub_queries if decomposition.decomposed else [],
+                    "reason": decomposition.reason,
+                },
+            )
+
+        if decomposition.decomposed:
+            queries = decomposition.sub_queries
+            # Giữ step "multi_query" trong chuỗi event: consumer (UI, log) kỳ vọng bước này.
+            yield timer.event(
+                "multi_query",
+                {"queries": queries, "skipped_by_decomposition": True},
+            )
+            candidate_count = (
+                max(top_k, top_k * settings.reranker_candidate_multiplier)
+                if settings.reranker_enabled
+                else top_k
+            )
+            # Mỗi ý chỉ cần một phần ứng viên: reranker chấm ít đoạn hơn, tổng chi phí gần như không tăng.
+            per_query_candidates = max(top_k, math.ceil(candidate_count / len(queries)))
+            filtered_sets: list[list[dict]] = []
+            unsafe_context_count = 0
+            for query in queries:
+                candidates = self.retriever.retrieve(
+                    query, top_k=per_query_candidates, dataset_ids=dataset_ids
+                )
+                safe = [
+                    context
+                    for context in candidates
+                    if not contains_prompt_injection(str(context.get("text", "")))
+                ]
+                unsafe_context_count += len(candidates) - len(safe)
+                filtered_sets.append(safe)
+            contexts = merge_decomposed_results(filtered_sets, top_k=candidate_count)
+            retrieved_chunks = [
+                _debug_chunk(context, rank)
+                for rank, context in enumerate(contexts, start=1)
+            ]
+            yield timer.event(
+                "retrieve",
+                {
+                    "candidate_count": len(contexts),
+                    "queries": queries,
+                    "sources": _hit_sources(contexts)[:3],
+                    "unsafe_contexts_removed": unsafe_context_count,
+                },
+            )
+            if settings.reranker_enabled:
+                reranked_sets = self._rerank_sub_queries(queries, filtered_sets)
+                contexts = merge_decomposed_results(reranked_sets, top_k=top_k)
+            else:
+                contexts = contexts[:top_k]
         else:
-            contexts = contexts[:top_k]
+            queries = self.multi_query_generator.generate(rewritten_query, budget=budget)
+            yield timer.event("multi_query", {"queries": queries})
+            candidate_count = (
+                max(top_k, top_k * settings.reranker_candidate_multiplier)
+                if settings.reranker_enabled
+                else top_k
+            )
+            result_sets = [
+                self.retriever.retrieve(query, top_k=candidate_count, dataset_ids=dataset_ids)
+                for query in queries
+            ]
+            contexts = fuse_multi_query_results(result_sets, top_k=candidate_count)
+            unsafe_context_count = sum(
+                contains_prompt_injection(str(context.get("text", "")))
+                for context in contexts
+            )
+            contexts = [
+                context
+                for context in contexts
+                if not contains_prompt_injection(str(context.get("text", "")))
+            ]
+            retrieved_chunks = [
+                _debug_chunk(context, rank)
+                for rank, context in enumerate(contexts, start=1)
+            ]
+            hit_sources = _hit_sources(contexts)
+            yield timer.event(
+                "retrieve",
+                {
+                    "candidate_count": len(contexts),
+                    "queries": queries,
+                    "sources": hit_sources[:3],
+                    "unsafe_contexts_removed": unsafe_context_count,
+                },
+            )
+            if settings.reranker_enabled:
+                contexts = self.reranker.rerank(rewritten_query, contexts, top_k=top_k)
+            else:
+                contexts = contexts[:top_k]
+
         selected_chunks = [
             _debug_chunk(context, rank)
             for rank, context in enumerate(contexts, start=1)
@@ -428,6 +492,9 @@ class RagChain:
             },
             "guardrail": prepared.guardrail,
             "unsafe_contexts_removed": unsafe_context_count,
+            "query_decomposed": decomposition.decomposed,
+            "sub_queries": decomposition.sub_queries if decomposition.decomposed else [],
+            "decomposition_reason": decomposition.reason,
         }
         if prepared.user_context is not None:
             retrieval_debug["user_context"] = prepared.user_context.as_dict()
@@ -436,6 +503,52 @@ class RagChain:
                 contexts=contexts, retrieval_debug=retrieval_debug, strong_context=strong_context
             )
         }
+
+    def _rerank_sub_queries(
+        self,
+        queries: list[str],
+        filtered_sets: list[list[dict]],
+    ) -> list[list[dict]]:
+        """Rerank riêng từng truy vấn con trên tập ứng viên của chính nó.
+
+        Reranker API (``rerank_api``, Cohere, Jina, Voyage, Pinecone, TEI, Qwen) chỉ gọi
+        ``httpx.post`` nên chạy song song được: độ trễ mạng gần như không tăng khi tách 2–3 ý.
+        ``heuristic`` và ``cross-encoder`` chạy tuần tự: ``CrossEncoder`` nạp model lazy nên
+        chạy song song dễ race ở lần nạp đầu.
+        """
+
+        # Giữ trọn tập ứng viên của từng ý: rerank rồi mới cắt top_k khi trộn.
+        indexed = [
+            (index, query, contexts)
+            for index, (query, contexts) in enumerate(zip(queries, filtered_sets))
+            if contexts
+        ]
+        if not indexed:
+            return [[] for _ in queries]
+
+        if settings.reranker_provider in API_RERANK_PROVIDERS and len(indexed) > 1:
+            with ThreadPoolExecutor(max_workers=len(indexed)) as executor:
+                futures = {
+                    index: executor.submit(self.reranker.rerank, query, contexts, len(contexts))
+                    for index, query, contexts in indexed
+                }
+                results = {index: future.result() for index, future in futures.items()}
+        else:
+            results = {
+                index: self.reranker.rerank(query, contexts, len(contexts))
+                for index, query, contexts in indexed
+            }
+        return [results.get(index, []) for index in range(len(queries))]
+
+
+def _hit_sources(contexts: list[dict]) -> list[str]:
+    """Tên tài liệu distinct (giữ thứ tự xuất hiện) để UI gợi ý kho đang hit."""
+    sources: list[str] = []
+    for context in contexts:
+        name = context.get("source_name") or context.get("source")
+        if name and name not in sources:
+            sources.append(str(name))
+    return sources
 
 
 class _StepTimer:

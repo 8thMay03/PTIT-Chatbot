@@ -397,6 +397,8 @@ class RetrievalConfigPayload(BaseModel):
     multi_query_count: int = 3
     query_rewrite_use_llm: bool = False
     query_correction_enabled: bool = False
+    query_decomposition_enabled: bool = False
+    query_decomposition_max_queries: int = 3
     top_k: int = 4
     max_top_k: int = 10
     hybrid_vector_weight: float = 0.65
@@ -463,6 +465,7 @@ class ExperimentConfigPayload(BaseModel):
     query_rewrite_use_llm: bool = False
     multi_query_enabled: bool = True
     multi_query_use_llm: bool = False
+    query_decomposition_enabled: bool = False
     retrieval_mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
     reranker_enabled: bool = True
     cache_enabled: bool = True
@@ -476,6 +479,7 @@ class UpdateExperimentConfig(BaseModel):
     query_rewrite_use_llm: bool | None = None
     multi_query_enabled: bool | None = None
     multi_query_use_llm: bool | None = None
+    query_decomposition_enabled: bool | None = None
     retrieval_mode: Literal["vector", "bm25", "hybrid"] | None = None
     reranker_enabled: bool | None = None
     cache_enabled: bool | None = None
@@ -528,6 +532,9 @@ class UpdateRetrievalConfig(BaseModel):
     multi_query_count: int | None = None
     query_rewrite_use_llm: bool | None = None
     query_correction_enabled: bool | None = None
+    query_decomposition_enabled: bool | None = None
+    # Giới hạn 2..5; giá trị ngoài khoảng bị kẹp về biên (như MULTI_QUERY_COUNT).
+    query_decomposition_max_queries: int | None = None
     top_k: int | None = None
     hybrid_vector_weight: float | None = None
 

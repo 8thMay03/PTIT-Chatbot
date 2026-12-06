@@ -224,6 +224,12 @@ class Settings(BaseSettings):
     multi_query_enabled: bool = Field(default=True, alias="MULTI_QUERY_ENABLED")
     multi_query_use_llm: bool = Field(default=False, alias="MULTI_QUERY_USE_LLM")
     multi_query_count: int = Field(default=3, ge=1, le=8, alias="MULTI_QUERY_COUNT")
+    # Tách câu hỏi nhiều ý thành các truy vấn con độc lập (app.generation.query_decomposer).
+    # Bật thì câu tách được (>= 2 ý) bỏ qua multi-query và rerank riêng từng ý.
+    query_decomposition_enabled: bool = Field(default=False, alias="QUERY_DECOMPOSITION_ENABLED")
+    query_decomposition_max_queries: int = Field(
+        default=3, ge=2, le=5, alias="QUERY_DECOMPOSITION_MAX_QUERIES"
+    )
     conversation_memory_enabled: bool = Field(default=True, alias="CONVERSATION_MEMORY_ENABLED")
     conversation_memory_max_messages: int = Field(
         default=6,
@@ -667,6 +673,8 @@ def get_runtime_config_dict() -> dict:
             "multi_query_count": settings.multi_query_count,
             "query_rewrite_use_llm": settings.query_rewrite_use_llm,
             "query_correction_enabled": settings.query_correction_enabled,
+            "query_decomposition_enabled": settings.query_decomposition_enabled,
+            "query_decomposition_max_queries": settings.query_decomposition_max_queries,
             "top_k": settings.retrieval_default_top_k,
             "max_top_k": settings.retrieval_max_top_k,
             "hybrid_vector_weight": settings.hybrid_vector_weight,
@@ -690,6 +698,7 @@ def get_runtime_config_dict() -> dict:
             "query_rewrite_use_llm": settings.query_rewrite_use_llm,
             "multi_query_enabled": settings.multi_query_enabled,
             "multi_query_use_llm": settings.multi_query_use_llm,
+            "query_decomposition_enabled": settings.query_decomposition_enabled,
             "retrieval_mode": settings.retrieval_mode,
             "reranker_enabled": settings.reranker_enabled,
             "cache_enabled": settings.cache_enabled,
@@ -834,6 +843,15 @@ def update_runtime_config(payload: dict) -> dict:
         settings.query_rewrite_use_llm = bool(retrieval["query_rewrite_use_llm"])
     if "query_correction_enabled" in retrieval and retrieval["query_correction_enabled"] is not None:
         settings.query_correction_enabled = bool(retrieval["query_correction_enabled"])
+    if "query_decomposition_enabled" in retrieval and retrieval["query_decomposition_enabled"] is not None:
+        settings.query_decomposition_enabled = bool(retrieval["query_decomposition_enabled"])
+    if (
+        "query_decomposition_max_queries" in retrieval
+        and retrieval["query_decomposition_max_queries"] is not None
+    ):
+        settings.query_decomposition_max_queries = max(
+            2, min(5, int(retrieval["query_decomposition_max_queries"]))
+        )
     if "top_k" in retrieval and retrieval["top_k"] is not None:
         settings.retrieval_default_top_k = max(1, min(20, int(retrieval["top_k"])))
     if "hybrid_vector_weight" in retrieval and retrieval["hybrid_vector_weight"] is not None:
@@ -866,6 +884,7 @@ def update_runtime_config(payload: dict) -> dict:
         "query_rewrite_use_llm",
         "multi_query_enabled",
         "multi_query_use_llm",
+        "query_decomposition_enabled",
         "reranker_enabled",
         "cache_enabled",
     ):

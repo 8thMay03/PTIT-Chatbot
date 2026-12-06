@@ -127,6 +127,42 @@ def test_query_correction_flag_persists_and_survives_restart(admin_client, confi
     assert admin_client.get("/api/config").json()["retrieval"]["query_correction_enabled"] is enabled
 
 
+def test_query_decomposition_flags_persist_and_survive_restart(admin_client, config_store_db) -> None:
+    enabled = not _INITIAL_SETTINGS["query_decomposition_enabled"]
+    max_queries = _different("query_decomposition_max_queries", 2, 5)
+
+    response = admin_client.put(
+        "/api/config",
+        json={"experiment": {"query_decomposition_enabled": enabled},
+              "retrieval": {"query_decomposition_max_queries": max_queries}},
+    )
+    assert response.status_code == 200, response.text
+
+    rows = _rows(config_store_db)
+    assert rows["query_decomposition_enabled"].value is enabled
+    assert rows["query_decomposition_max_queries"].value == max_queries
+
+    applied = _simulate_restart()
+    assert set(applied) == {"query_decomposition_enabled", "query_decomposition_max_queries"}
+    assert settings.query_decomposition_enabled is enabled
+    assert settings.query_decomposition_max_queries == max_queries
+
+
+def test_reset_restores_query_decomposition_defaults(admin_client, config_store_db) -> None:
+    admin_client.put(
+        "/api/config",
+        json={"experiment": {"query_decomposition_enabled": not _INITIAL_SETTINGS["query_decomposition_enabled"]}},
+    )
+    assert "query_decomposition_enabled" in _rows(config_store_db)
+
+    response = admin_client.post("/api/config/reset")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["experiment"]["query_decomposition_enabled"] is _INITIAL_SETTINGS["query_decomposition_enabled"]
+    assert data["retrieval"]["query_decomposition_max_queries"] == _INITIAL_SETTINGS["query_decomposition_max_queries"]
+    assert "query_decomposition_enabled" not in _rows(config_store_db)
+
+
 def test_reset_clears_saved_config(admin_client, config_store_db) -> None:
     admin_client.put("/api/config", json={"retrieval": {"top_k": _different("retrieval_default_top_k", 7, 8)}})
     assert _rows(config_store_db)
