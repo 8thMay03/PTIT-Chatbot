@@ -318,3 +318,68 @@ def test_endpoint_reports_upstream_error(admin_client, config_store_db, monkeypa
     data = response.json()
     assert data["success"] is False and data["models"] == []
     assert data["message"] == "HTTP 401. Kiểm tra API key."
+
+
+# ==========================================
+# Ollama cục bộ (task ollama-local-provider)
+# ==========================================
+OLLAMA_TAGS = {"models": [{"name": "qwen3:8b", "model": "qwen3:8b"}, {"name": "qwen3-embedding:0.6b"}, {"name": "old:1b"}]}
+OLLAMA_CAPABILITIES = {
+    "qwen3:8b": {"capabilities": ["completion", "tools"]},
+    "qwen3-embedding:0.6b": {"capabilities": ["embedding"]},
+    # Ollama cũ không báo capabilities: giữ ở cả hai loại.
+    "old:1b": {"details": {}},
+}
+
+
+def _fake_ollama(monkeypatch, show=OLLAMA_CAPABILITIES):
+    get = _fake(monkeypatch, OLLAMA_TAGS)
+    posts: list[tuple[str, dict, dict]] = []
+
+    def fake_post(url, headers=None, json=None, timeout=None, **kwargs):
+        assert "follow_redirects" not in kwargs
+        posts.append((url, dict(headers or {}), json))
+        item = show[json["model"]]
+        if isinstance(item, int):
+            return httpx.Response(item, request=httpx.Request("POST", url))
+        return httpx.Response(200, json=item, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(provider_models.httpx, "post", fake_post)
+    return get, posts
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [("llm", ["old:1b", "qwen3:8b"]), ("embedding", ["old:1b", "qwen3-embedding:0.6b"])],
+)
+def test_ollama_lists_from_server_url_by_capability(monkeypatch, kind, expected) -> None:
+    monkeypatch.setattr(settings, "ollama_base_url", "http://ollama.local:11434/v1/")
+    get, posts = _fake_ollama(monkeypatch)
+    # Base URL client gửi bị bỏ qua: chỉ gọi OLLAMA_BASE_URL.
+    assert provider_models.list_models(kind, "ollama", api_key=None, base_url="https://evil.example.com") == expected
+    assert get.calls == [("http://ollama.local:11434/api/tags", {})]
+    assert {url for url, _, _ in posts} == {"http://ollama.local:11434/api/show"}
+    assert all("Authorization" not in headers for _, headers, _ in posts)
+
+
+def test_ollama_keeps_model_when_show_fails(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ollama_base_url", LOCAL_URL)
+    _fake_ollama(monkeypatch, show={**OLLAMA_CAPABILITIES, "qwen3:8b": 500})
+    assert "qwen3:8b" in provider_models.list_models("embedding", "ollama", api_key=None, base_url=None)
+
+
+def test_ollama_url_outside_allowlist_is_rejected(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ollama_base_url", "http://169.254.169.254/v1")
+    fake = _fake(monkeypatch)
+    with pytest.raises(provider_models.ModelListError, match="OLLAMA_BASE_URL"):
+        provider_models.list_models("llm", "ollama", api_key=None, base_url=None)
+    assert fake.calls == []
+
+
+def test_endpoint_lists_ollama_without_url_or_key(admin_client, config_store_db, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ollama_base_url", LOCAL_URL)
+    get, _ = _fake_ollama(monkeypatch)
+    response = admin_client.post(ENDPOINT, json={"kind": "llm", "provider": "ollama"})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"success": True, "message": None, "models": ["old:1b", "qwen3:8b"]}
+    assert "Authorization" not in get.calls[0][1]

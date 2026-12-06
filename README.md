@@ -27,7 +27,7 @@ Thay vì để mô hình trả lời hoàn toàn từ kiến thức có sẵn, c
 |---|---|
 | Frontend | React 18, Vite 5, Lucide React |
 | Backend API | Python 3.10+, FastAPI, Uvicorn, Pydantic |
-| LLM | Đa provider: OpenAI (`gpt-4.1-mini`), Google Gemini, Azure OpenAI, OpenAI-Compatible (Ollama, vLLM) |
+| LLM | Đa provider: OpenAI (`gpt-4.1-mini`), Google Gemini, Azure OpenAI, Ollama cục bộ, OpenAI-Compatible (vLLM…) |
 | Embedding | OpenAI `text-embedding-3-small`; hỗ trợ Voyage AI, Cohere, Google Gemini, Jina AI, máy chủ tương thích OpenAI (Mistral, Ollama, vLLM, HF TEI), Sentence Transformers hoặc hash embedding. Mô hình ít hơn 1536 chiều được đệm 0 cho vừa cột vector |
 | Vector database | **`pgvector`** (Tích hợp trực tiếp trong PostgreSQL 16 với HNSW Index) |
 | Keyword retrieval | BM25 với `rank-bm25` |
@@ -191,6 +191,10 @@ OPENAI_MODEL=gpt-4.1-mini
 # OPENAI_COMPATIBLE_BASE_URL=http://localhost:11434/v1
 # OPENAI_COMPATIBLE_API_KEY=ollama
 # OPENAI_COMPATIBLE_MODEL=llama3
+
+# 5. Hồ sơ mô hình "Ollama (cục bộ)" (LLM/Embedding) gọi máy chủ này; admin không nhập URL/khoá,
+# danh sách mô hình tự tải khi chọn. docker-compose mặc định http://host.docker.internal:11434/v1.
+# OLLAMA_BASE_URL=http://localhost:11434/v1
 
 EMBEDDING_PROVIDER=openai
 EMBEDDING_MODEL=text-embedding-3-small
@@ -383,7 +387,7 @@ Hội thoại của khách gắn với phiên ẩn danh qua cookie `ptit_sid` (`
 LLM_BASE_URL_ALLOWLIST=https://api.openai.com,http://localhost:11434,https://*.openai.azure.com
 ```
 
-- Để trống: allowlist gồm `https://api.openai.com`, các dịch vụ rerank công khai `https://api.cohere.com`, `https://api.cohere.ai`, `https://api.jina.ai` và origin của `OPENAI_BASE_URL`, `OPENAI_COMPATIBLE_BASE_URL`, `AZURE_OPENAI_ENDPOINT`, `RERANKER_BASE_URL` đọc từ env lúc khởi động.
+- Để trống: allowlist gồm `https://api.openai.com`, các dịch vụ rerank công khai `https://api.cohere.com`, `https://api.cohere.ai`, `https://api.jina.ai` và origin của `OPENAI_BASE_URL`, `OPENAI_COMPATIBLE_BASE_URL`, `OLLAMA_BASE_URL`, `AZURE_OPENAI_ENDPOINT`, `RERANKER_BASE_URL` đọc từ env lúc khởi động.
 - Đặt giá trị thì chỉ danh sách đó được dùng (mặc định ở trên bị thay thế); khi đó tự thêm origin Cohere/Jina nếu cần.
 - Chỉ nhận `http`/`https`, không chứa `user:pass@`; cổng phải khớp (mục không ghi cổng chỉ khớp cổng mặc định 80/443). Giá trị rỗng được phép (dùng mặc định của SDK).
 

@@ -71,6 +71,11 @@ class Settings(BaseSettings):
         default="default",
         alias="OPENAI_COMPATIBLE_MODEL",
     )
+    # Máy chủ Ollama cho hồ sơ mô hình "Ollama (cục bộ)": admin không nhập URL/khoá, chỉ cấu hình qua env.
+    ollama_base_url: str = Field(
+        default="http://localhost:11434/v1",
+        alias="OLLAMA_BASE_URL",
+    )
 
     ragas_judge_model: str = Field(default="gpt-4.1-mini", alias="RAGAS_JUDGE_MODEL")
     ragas_judge_base_url: str | None = Field(default=None, alias="RAGAS_JUDGE_BASE_URL")
@@ -515,6 +520,7 @@ def _default_llm_url_allowlist() -> list[str]:
     for field in (
         "openai_base_url",
         "openai_compatible_base_url",
+        "ollama_base_url",
         "azure_openai_endpoint",
         "reranker_base_url",
         "embedding_base_url",

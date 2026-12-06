@@ -300,3 +300,43 @@ def test_test_embedding_openai_compatible_without_key(admin_client, config_store
     data = response.json()
     assert data["success"] is True, data
     assert "Authorization" not in fake_http.calls[-1]["headers"]
+
+
+# ==========================================
+# Ollama cục bộ (task ollama-local-provider)
+# ==========================================
+def test_ollama_profile_uses_server_url_without_key(admin_client, config_store_db, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ollama_base_url", LOCAL_URL)
+    base = {"name": "Ollama", "provider": "ollama", "model": "qwen3-embedding:0.6b", "dimension": 1024}
+    assert _post(admin_client, **base, api_key="local-key").status_code == 422  # không dùng khoá
+    # Base URL client gửi bị bỏ: hồ sơ không lưu URL.
+    profile = _create(admin_client, **base, base_url="https://evil.example.com/v1")
+    assert profile["base_url"] is None and profile["has_api_key"] is False
+
+    seen = {}
+
+    class _Fake(EmbeddingModel):
+        def embed(self, texts):
+            return [[0.0] * settings.vector_dim for _ in texts]
+
+    def factory():
+        seen.update(provider=settings.embedding_provider, key=settings.embedding_api_key, base_url=settings.embedding_base_url)
+        return _Fake()
+
+    monkeypatch.setattr("app.embeddings.create_embedding_model", factory)
+    assert _activate(admin_client, profile["id"]).status_code == 200
+    # Cùng client và chữ ký vector với tương thích OpenAI.
+    assert seen == {"provider": "openai_compatible", "key": None, "base_url": LOCAL_URL}
+
+
+def test_test_embedding_ollama_calls_server_url(admin_client, config_store_db, fake_http, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ollama_base_url", LOCAL_URL)
+    response = admin_client.post(
+        "/api/model-profiles/test-embedding",
+        json={"provider": "ollama", "model": "qwen3-embedding:0.6b", "base_url": "https://evil.example.com/v1"},
+    )
+    data = response.json()
+    assert data["success"] is True, data
+    assert "Ollama (qwen3-embedding:0.6b)" in data["message"]
+    assert fake_http.calls[-1]["url"] == f"{LOCAL_URL}/embeddings"
+    assert "Authorization" not in fake_http.calls[-1]["headers"]

@@ -324,6 +324,62 @@ describe("ModelsTab", () => {
     expect(editor.textContent).toContain("không kiểm tra kết nối qua API được");
   });
 
+  it("chọn Ollama (cục bộ): tự tải danh sách mô hình, không có ô Base URL/API key", async () => {
+    await renderTab(makeRegistry());
+    mockModels.listProviderModels.mockResolvedValue({ success: true, models: ["llama3.2:3b", "qwen3:8b"] });
+    mockModels.create.mockResolvedValue(makeRegistry());
+
+    const llmCard = container.querySelector('[aria-labelledby="models-llm-title"]')!;
+    await act(async () => {
+      buttonByText(llmCard, "Thêm hồ sơ")!.click();
+    });
+    const editor = await dialog();
+    expect(mockModels.listProviderModels).not.toHaveBeenCalled();
+    const providerSelect = editor.querySelector("select")!;
+    await act(async () => {
+      providerSelect.value = "ollama";
+      providerSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(mockModels.listProviderModels).toHaveBeenCalledTimes(1);
+    expect(mockModels.listProviderModels.mock.calls[0][0]).toEqual({
+      kind: "llm",
+      provider: "ollama",
+      base_url: undefined,
+      api_key: undefined,
+      profile_id: undefined,
+    });
+    expect(() => inputByLabel(editor, "Base URL")).toThrow();
+    expect(() => inputByLabel(editor, "API key")).toThrow();
+    expect(buttonByText(editor, "Kiểm tra kết nối")).toBeDefined();
+    await vi.waitFor(() => expect(buttonByText(editor, "qwen3:8b")).toBeDefined());
+    expect(buttonByText(editor, "Tải lại")).toBeDefined();
+
+    await act(async () => {
+      typeInto(inputByLabel(editor, "Tên hiển thị"), "Qwen3 · Ollama");
+      buttonByText(editor, "qwen3:8b")!.click();
+    });
+    await act(async () => {
+      buttonByText(editor, "Thêm hồ sơ")!.click();
+    });
+    expect(mockModels.create).toHaveBeenCalledWith("llm", { name: "Qwen3 · Ollama", provider: "ollama", model: "qwen3:8b" });
+  });
+
+  it("mở sửa hồ sơ Ollama thì tải sẵn danh sách mô hình", async () => {
+    const registry = makeRegistry();
+    registry.profiles.push({ id: "emb-ollama", kind: "embedding", name: "Ollama Embedding", provider: "ollama", model: "bge-m3", dimension: 1024, has_api_key: false });
+    await renderTab(registry);
+    mockModels.listProviderModels.mockResolvedValue({ success: true, models: ["bge-m3", "qwen3-embedding:0.6b"] });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Sửa Ollama Embedding"]')!.click();
+    });
+    const editor = await dialog();
+    await vi.waitFor(() => expect(buttonByText(editor, "qwen3-embedding:0.6b")).toBeDefined());
+    expect(mockModels.listProviderModels.mock.calls[0][0]).toMatchObject({ kind: "embedding", provider: "ollama" });
+    expect(buttonByText(editor, "bge-m3")!.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("lỗi lưu (422) hiện trong hộp thoại và giữ dữ liệu đã nhập", async () => {
     await renderTab(makeRegistry());
     mockModels.create.mockRejectedValue(new ApiError({ status: 422, detail: "Nhập Base URL." }));

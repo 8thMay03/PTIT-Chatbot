@@ -26,6 +26,8 @@ from app.embeddings import (
 )
 from app.embeddings.models import EmbeddingModel
 from app.ingestion import ingestion_pipeline
+from app.llm import OpenAICompatibleProvider, get_llm_provider, get_query_llm_provider
+from app.llm.factory import create_llm_provider_from_config
 from app.retrieval.retriever import retriever
 
 TEST_API_KEY = "sk-unit-test-profile-key-0123456789"
@@ -777,3 +779,70 @@ def test_test_llm_uses_stored_profile_key(admin_client, config_store_db, encrypt
         json={"provider": "openai_compatible", "base_url": "https://evil.example.com/v1", "profile_id": profile["id"]},
     )
     assert response.status_code == 422
+
+
+# ==========================================
+# Ollama cục bộ (task ollama-local-provider)
+# ==========================================
+OLLAMA_URL = "http://ollama.local:11434/v1"
+
+
+@pytest.fixture
+def ollama_server(monkeypatch) -> str:
+    monkeypatch.setattr(settings, "ollama_base_url", OLLAMA_URL)
+    monkeypatch.setattr(settings, "llm_base_url_allowlist", "https://api.openai.com,http://ollama.local:11434")
+    return OLLAMA_URL
+
+
+def test_ollama_llm_profile_applies_server_url(admin_client, config_store_db, ollama_server, monkeypatch) -> None:
+    monkeypatch.setitem(_INITIAL_SETTINGS, "openai_compatible_api_key", "sk-env-compatible")
+    body = {"kind": "llm", "name": "Qwen3 · Ollama", "provider": "ollama", "model": "qwen3:8b"}
+    response = admin_client.post("/api/model-profiles", json={**body, "api_key": "sk-typed"})
+    assert response.status_code == 422  # Ollama không dùng khoá
+    profile = _create(admin_client, **body, base_url="https://evil.example.com/v1")
+    assert profile["base_url"] is None and profile["has_api_key"] is False
+
+    assert _activate(admin_client, "llm", profile["id"]).status_code == 200
+    assert settings.llm_provider == "ollama"
+    assert settings.openai_compatible_base_url == ollama_server
+    assert settings.openai_compatible_model == "qwen3:8b"
+    # Không gửi khoá `.env` của máy chủ tương thích sang Ollama.
+    assert settings.openai_compatible_api_key is None
+    provider = get_llm_provider()
+    assert isinstance(provider, OpenAICompatibleProvider) and provider.base_url == ollama_server
+
+    response = admin_client.post(
+        "/api/model-profiles/query-llm", json={"profile_id": profile["id"], "reasoning_effort": "none"}
+    )
+    assert response.status_code == 200, response.text
+    assert settings.query_llm_base_url == ollama_server
+    query_provider = get_query_llm_provider()
+    assert isinstance(query_provider, OpenAICompatibleProvider) and query_provider.base_url == ollama_server
+
+    _simulate_restart()
+    assert settings.llm_provider == "ollama"
+    assert settings.openai_compatible_base_url == ollama_server
+
+
+def test_test_llm_ollama_uses_server_url(admin_client, config_store_db, ollama_server, monkeypatch) -> None:
+    captured = {}
+
+    class _Provider:
+        def is_configured(self):
+            return True
+
+        def generate(self, *_args, **_kwargs):
+            return "OK PTIT"
+
+    def fake_factory(**kwargs):
+        captured["provider"] = create_llm_provider_from_config(**kwargs)
+        return _Provider()
+
+    monkeypatch.setattr(routes, "create_llm_provider_from_config", fake_factory)
+    response = admin_client.post("/api/model-profiles/test-llm", json={"provider": "ollama", "model": "qwen3:8b"})
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+    built = captured["provider"]
+    assert built.base_url == ollama_server
+    assert built.model_name == "qwen3:8b"
+    assert built.api_key == "not-needed"

@@ -22,6 +22,11 @@ interface ProviderSpec {
   listModels?: ListModelsMode;
   /** Gợi ý trong ô nhập, thay gợi ý chung của trường. */
   placeholders?: Partial<Record<ProfileField, string>>;
+  /**
+   * Máy chủ do backend cấu hình (OLLAMA_BASE_URL): không có ô Base URL/khoá nhưng vẫn gọi qua API,
+   * nên kiểm tra kết nối được và tự lấy danh sách mô hình khi chọn.
+   */
+  serverUrl?: boolean;
 }
 
 export const KIND_LABELS: Record<ModelKind, string> = {
@@ -42,10 +47,19 @@ export const PROVIDERS: Record<ModelKind, ProviderSpec[]> = {
     },
     {
       id: "openai_compatible",
-      label: "Tương thích OpenAI (Ollama, vLLM…)",
+      label: "Tương thích OpenAI (vLLM, LM Studio…)",
       fields: { base_url: true, model: true },
       key: "optional",
       listModels: "required",
+    },
+    {
+      id: "ollama",
+      label: "Ollama (cục bộ)",
+      fields: { model: true },
+      key: "none",
+      listModels: null,
+      serverUrl: true,
+      placeholders: { model: "qwen3:8b" },
     },
   ],
   embedding: [
@@ -62,10 +76,19 @@ export const PROVIDERS: Record<ModelKind, ProviderSpec[]> = {
     { id: "jina", label: "Jina AI", fields: { model: true, dimension: true }, key: "required" },
     {
       id: "openai_compatible",
-      label: "Tương thích OpenAI (Ollama, vLLM…)",
+      label: "Tương thích OpenAI (vLLM, LM Studio…)",
       fields: { base_url: true, model: true, dimension: true },
       key: "optional",
       listModels: "required",
+    },
+    {
+      id: "ollama",
+      label: "Ollama (cục bộ)",
+      fields: { model: true, dimension: true },
+      key: "none",
+      listModels: null,
+      serverUrl: true,
+      placeholders: { model: "qwen3-embedding:0.6b" },
     },
   ],
   reranker: [
@@ -202,9 +225,15 @@ export function buildTestPayload(kind: ModelKind, form: ProfileForm, profileId: 
   return payload;
 }
 
-/** Mô hình chạy trong backend (key "none") không kiểm tra kết nối qua API được: backend trả 422. */
+/** Mô hình chạy trong backend (key "none", trừ máy chủ do backend cấu hình) không kiểm tra kết nối qua API được: backend trả 422. */
 export function canTestConnection(kind: ModelKind, provider: string): boolean {
-  return providerSpec(kind, provider)?.key !== "none";
+  const spec = providerSpec(kind, provider);
+  return spec?.key !== "none" || Boolean(spec.serverUrl);
+}
+
+/** Nhà cung cấp không cần nhập gì để lấy danh sách mô hình: hộp thoại tự tải khi chọn. */
+export function autoListsModels(kind: ModelKind, provider: string): boolean {
+  return Boolean(providerSpec(kind, provider)?.serverUrl);
 }
 
 /**
@@ -270,7 +299,8 @@ export function runningModel(registry: ModelRegistry, kind: ModelKind): RunningM
     // Hiện mô hình đã nạp, không hiện hồ sơ vừa chọn: đó mới là mô hình đang phục vụ.
     const running = runtime.profile_id ? registry.profiles.find((item) => item.id === runtime.profile_id) : undefined;
     return {
-      provider: runtime.provider,
+      // Hồ sơ Ollama chạy qua client tương thích OpenAI: hiện nhà cung cấp của hồ sơ, không phải client.
+      provider: running?.provider ?? runtime.provider,
       model: runtime.model,
       source: running ? `Hồ sơ “${running.name}”` : "Tệp .env",
       pendingRestart: runtime.restart_required,

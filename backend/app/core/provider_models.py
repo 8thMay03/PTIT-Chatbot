@@ -7,6 +7,8 @@ Chỉ đọc, không lưu gì. Gọi bằng ``httpx``, không thêm SDK của t�
 - Cohere: ``GET /v1/models?endpoint=embed|rerank``.
 - Pinecone: ``GET /models?type=rerank``.
 - HF TEI: ``GET {base_url}/info`` (một mô hình, ``model_id``).
+- Ollama: ``GET /api/tags`` trên máy chủ ``OLLAMA_BASE_URL``, lọc theo ``capabilities`` của
+  ``POST /api/show`` (bản Ollama cũ không báo thì giữ nguyên). Không gửi khoá.
 - Azure, Voyage, Jina và mô hình chạy cục bộ không có API liệt kê dùng được → không hỗ trợ.
 
 Hãng có URL cố định bỏ qua Base URL client gửi, để khoá không đi tới host khác. Base URL do
@@ -21,7 +23,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from app.core.config import ConfigValidationError, validate_llm_url
+from app.core.config import ConfigValidationError, settings, validate_llm_url
 from app.retrieval.reranker import PINECONE_API_VERSION
 
 LIST_TIMEOUT_SECONDS = 10.0
@@ -40,10 +42,12 @@ SUPPORTED: dict[tuple[str, str], str | None] = {
     ("llm", "openai"): "optional",
     ("llm", "gemini"): None,
     ("llm", "openai_compatible"): "required",
+    ("llm", "ollama"): None,
     ("embedding", "openai"): None,
     ("embedding", "gemini"): None,
     ("embedding", "cohere"): None,
     ("embedding", "openai_compatible"): "required",
+    ("embedding", "ollama"): None,
     ("reranker", "cohere"): None,
     ("reranker", "pinecone"): None,
     ("reranker", "tei"): "required",
@@ -122,7 +126,9 @@ def list_models(kind: str, provider: str, *, api_key: str | None, base_url: str 
         except ConfigValidationError as exc:
             raise ModelListError(str(exc).rstrip(".")) from None
 
-    if provider == "gemini":
+    if provider == "ollama":
+        names = _list_ollama(kind)
+    elif provider == "gemini":
         names = _list_gemini(kind, api_key)
     elif provider == "cohere":
         names = _list_cohere("embed" if kind == "embedding" else "rerank", api_key)
@@ -139,9 +145,13 @@ def list_models(kind: str, provider: str, *, api_key: str | None, base_url: str 
 # ==========================================
 # Gọi HTTP
 # ==========================================
-def _get_json(url: str, headers: dict[str, str]) -> Any:
+def _get_json(url: str, headers: dict[str, str], body: dict | None = None) -> Any:
+    """GET ``url`` (hoặc POST ``body`` nếu có) và trả JSON; lỗi thành ``ModelListError``."""
     try:
-        response = httpx.get(url, headers=headers, timeout=LIST_TIMEOUT_SECONDS)
+        if body is None:
+            response = httpx.get(url, headers=headers, timeout=LIST_TIMEOUT_SECONDS)
+        else:
+            response = httpx.post(url, headers=headers, json=body, timeout=LIST_TIMEOUT_SECONDS)
     except httpx.TimeoutException:
         raise ModelListError("Hết thời gian chờ") from None
     except httpx.HTTPError as exc:
@@ -234,6 +244,44 @@ def _list_tei(base: str, api_key: str | None) -> list[str]:
     if not isinstance(payload, dict) or not isinstance(payload.get("model_id"), str):
         raise _invalid()
     return [payload["model_id"]]
+
+
+# Khả năng Ollama báo trong `/api/show` cho mô hình dùng được ở từng loại.
+_OLLAMA_CAPABILITY = {"llm": "completion", "embedding": "embedding"}
+
+
+def _ollama_native_base(base_url: str) -> str:
+    """Gốc API riêng của Ollama (`/api/...`) từ Base URL chuẩn OpenAI (`.../v1`)."""
+    base = base_url.strip().rstrip("/")
+    return base.removesuffix("/v1")
+
+
+def _list_ollama(kind: str) -> list[str]:
+    base_url = settings.ollama_base_url
+    try:
+        validate_llm_url(base_url)
+    except ConfigValidationError as exc:
+        raise ModelListError(f"OLLAMA_BASE_URL: {str(exc).rstrip('.')}") from None
+    base = _ollama_native_base(base_url)
+    payload = _get_json(f"{base}/api/tags", {})
+    items = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        raise _invalid()
+    names = [item.get("model") or item.get("name") for item in items if isinstance(item, dict)]
+    wanted = _OLLAMA_CAPABILITY[kind]
+    return [name for name in names if isinstance(name, str) and _ollama_has_capability(base, name, wanted)]
+
+
+def _ollama_has_capability(base: str, model: str, capability: str) -> bool:
+    """Mô hình có ``capability``; không đọc được hoặc Ollama không báo thì coi là có."""
+    try:
+        info = _get_json(f"{base}/api/show", {}, body={"model": model})
+    except ModelListError:
+        return True
+    capabilities = info.get("capabilities") if isinstance(info, dict) else None
+    if not isinstance(capabilities, list):
+        return True
+    return capability in capabilities
 
 
 def _clean(names: list[Any]) -> list[str]:
