@@ -315,6 +315,20 @@ def test_merge_uses_parent_id_as_key() -> None:
     assert merged[0]["query_hits"] == 2
 
 
+def test_merge_keeps_first_round_robin_copy_and_max_scores() -> None:
+    """Bản đại diện là bản xuất hiện đầu tiên; điểm vẫn là max (R-11)."""
+    first = [{"chunk_id": "x", "text": "from-A", "score": 0.2, "vector_score": 0.2, "rerank_score": 0.2}]
+    second = [{"chunk_id": "x", "text": "from-B", "score": 0.8, "vector_score": 0.8, "rerank_score": 0.9}]
+
+    merged = merge_decomposed_results([first, second], top_k=4)
+
+    assert len(merged) == 1
+    assert merged[0]["text"] == "from-A"
+    assert merged[0]["score"] == 0.8
+    assert merged[0]["vector_score"] == 0.8
+    assert merged[0]["rerank_score"] == 0.9
+
+
 def test_merge_respects_top_k_and_empty_input() -> None:
     first = [_chunk(f"a{index}", 0.9 - index / 100) for index in range(5)]
 

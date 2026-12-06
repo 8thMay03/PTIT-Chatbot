@@ -196,7 +196,7 @@ def summarize_retrieval(records: list[dict], top_k: int) -> dict:
         "decomposition": {
             # Số câu bộ phân rã tách được thành >= 2 ý (bỏ qua multi-query cho các câu đó).
             "cases": sum(bool(item.get("query_decomposed")) for item in records),
-            # Độ trễ chỉ đo được trên các câu bật cờ (bước không phát event khi tắt).
+            # Số truy vấn con trung bình, chỉ tính các câu được tách.
             "mean_sub_queries": mean_or_none(
                 [float(len(item.get("sub_queries") or [])) for item in records if item.get("query_decomposed")]
             ),

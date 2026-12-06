@@ -77,8 +77,9 @@ def merge_decomposed_results(result_sets: list[list[dict]], top_k: int) -> list[
 
     Lấy lần lượt hạng 1 của mọi truy vấn con, rồi hạng 2, ... cho tới khi đủ ``top_k``: mỗi ý
     có suất như nhau nên một ý không chiếm hết ``top_k``. Chunk xuất hiện ở nhiều truy vấn con
-    chỉ vào một lần, giữ giá trị ``max`` của mọi loại điểm (và cộng ``query_hits``) để
-    ``assess_context`` nhận đúng tín hiệu mạnh nhất.
+    chỉ vào một lần; bản đại diện là bản xuất hiện đầu tiên theo thứ tự round-robin (cùng
+    chunk/parent nên text và metadata giống nhau), còn mọi loại điểm giữ giá trị ``max``
+    (và cộng ``query_hits``) để ``assess_context`` nhận đúng tín hiệu mạnh nhất.
     """
 
     merged: dict[str, dict] = {}
@@ -103,11 +104,6 @@ def merge_decomposed_results(result_sets: list[list[dict]], top_k: int) -> list[
                 entry["result"][field_name] = _maximum(
                     entry["result"].get(field_name), result.get(field_name)
                 )
-            # Bản sao đại diện cho chunk: giữ text/metadata của truy vấn con xếp nó cao nhất.
-            if float(result.get("score") or 0) > float(entry["result"].get("score") or 0):
-                best_score = entry["result"].get("score")
-                entry["result"].update(result.copy())
-                entry["result"]["score"] = _maximum(best_score, result.get("score"))
 
     output = []
     for key in order[: max(int(top_k), 0)]:

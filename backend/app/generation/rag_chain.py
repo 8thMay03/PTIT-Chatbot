@@ -94,6 +94,19 @@ class UserContext:
 
 
 @dataclass(frozen=True)
+class CandidateSet:
+    """Ứng viên của một lượt truy xuất, trước rerank.
+
+    ``per_query_sets`` chỉ có khi câu được phân rã: mỗi truy vấn con giữ tập ứng viên riêng để
+    rerank theo đúng ý của nó; câu đơn ý để ``None`` (rerank trên tập đã fuse).
+    """
+
+    contexts: list[dict]
+    unsafe_context_count: int
+    per_query_sets: list[list[dict]] | None = None
+
+
+@dataclass(frozen=True)
 class PreparedQuery:
     """Kết quả prepare_query: câu đã chuẩn hóa và viết lại, hoặc trạng thái chặn của guardrail."""
 
@@ -391,75 +404,36 @@ class RagChain:
                 "multi_query",
                 {"queries": queries, "skipped_by_decomposition": True},
             )
-            # Mỗi ý chỉ cần một phần ứng viên: reranker chấm ít đoạn hơn, tổng chi phí gần như không tăng.
-            per_query_candidates = max(top_k, math.ceil(candidate_count / len(queries)))
-            filtered_sets: list[list[dict]] = []
-            unsafe_context_count = 0
-            for query in queries:
-                candidates = self.retriever.retrieve(
-                    query, top_k=per_query_candidates, dataset_ids=dataset_ids
-                )
-                safe = [
-                    context
-                    for context in candidates
-                    if not contains_prompt_injection(str(context.get("text", "")))
-                ]
-                unsafe_context_count += len(candidates) - len(safe)
-                filtered_sets.append(safe)
-            contexts = merge_decomposed_results(filtered_sets, top_k=candidate_count)
-            retrieved_chunks = [
-                _debug_chunk(context, rank)
-                for rank, context in enumerate(contexts, start=1)
-            ]
-            yield timer.event(
-                "retrieve",
-                {
-                    "candidate_count": len(contexts),
-                    "queries": queries,
-                    "sources": _hit_sources(contexts)[:3],
-                    "unsafe_contexts_removed": unsafe_context_count,
-                },
+            candidates = self._collect_decomposed(
+                queries, candidate_count=candidate_count, top_k=top_k, dataset_ids=dataset_ids
             )
-            if settings.reranker_enabled:
-                reranked_sets = self._rerank_sub_queries(queries, filtered_sets)
-                contexts = merge_decomposed_results(reranked_sets, top_k=top_k)
-            else:
-                contexts = contexts[:top_k]
         else:
             queries = self.multi_query_generator.generate(rewritten_query, budget=budget)
             yield timer.event("multi_query", {"queries": queries})
-            result_sets = [
-                self.retriever.retrieve(query, top_k=candidate_count, dataset_ids=dataset_ids)
-                for query in queries
-            ]
-            contexts = fuse_multi_query_results(result_sets, top_k=candidate_count)
-            unsafe_context_count = sum(
-                contains_prompt_injection(str(context.get("text", "")))
-                for context in contexts
-            )
-            contexts = [
-                context
-                for context in contexts
-                if not contains_prompt_injection(str(context.get("text", "")))
-            ]
-            retrieved_chunks = [
-                _debug_chunk(context, rank)
-                for rank, context in enumerate(contexts, start=1)
-            ]
-            hit_sources = _hit_sources(contexts)
-            yield timer.event(
-                "retrieve",
-                {
-                    "candidate_count": len(contexts),
-                    "queries": queries,
-                    "sources": hit_sources[:3],
-                    "unsafe_contexts_removed": unsafe_context_count,
-                },
-            )
-            if settings.reranker_enabled:
-                contexts = self.reranker.rerank(rewritten_query, contexts, top_k=top_k)
-            else:
-                contexts = contexts[:top_k]
+            candidates = self._collect_multi_query(queries, candidate_count, dataset_ids)
+
+        contexts = candidates.contexts
+        retrieved_chunks = [
+            _debug_chunk(context, rank)
+            for rank, context in enumerate(contexts, start=1)
+        ]
+        yield timer.event(
+            "retrieve",
+            {
+                "candidate_count": len(contexts),
+                "queries": queries,
+                "sources": _hit_sources(contexts)[:3],
+                "unsafe_contexts_removed": candidates.unsafe_context_count,
+            },
+        )
+        if not settings.reranker_enabled:
+            contexts = contexts[:top_k]
+        elif candidates.per_query_sets is None:
+            contexts = self.reranker.rerank(rewritten_query, contexts, top_k=top_k)
+        else:
+            # Mỗi ý xếp hạng trên tập ứng viên của chính nó, rồi trộn round-robin vào top_k.
+            reranked_sets = self._rerank_sub_queries(queries, candidates.per_query_sets)
+            contexts = merge_decomposed_results(reranked_sets, top_k=top_k)
 
         selected_chunks = [
             _debug_chunk(context, rank)
@@ -486,7 +460,7 @@ class RagChain:
                 "thresholds": thresholds.as_dict(),
             },
             "guardrail": prepared.guardrail,
-            "unsafe_contexts_removed": unsafe_context_count,
+            "unsafe_contexts_removed": candidates.unsafe_context_count,
             "query_decomposed": decomposition.decomposed,
             "sub_queries": decomposition.sub_queries if decomposition.decomposed else [],
             "decomposition_reason": decomposition.reason,
@@ -498,6 +472,64 @@ class RagChain:
                 contexts=contexts, retrieval_debug=retrieval_debug, strong_context=strong_context
             )
         }
+
+    def _collect_decomposed(
+        self,
+        queries: list[str],
+        *,
+        candidate_count: int,
+        top_k: int,
+        dataset_ids: list[str] | None,
+    ) -> "CandidateSet":
+        """Truy xuất ứng viên thu gọn cho từng truy vấn con, trả về cả tập theo từng ý.
+
+        Mỗi ý cần phần ứng viên riêng, nhưng không ít hơn ``2 * top_k`` để reranker còn chỗ cứu
+        đoạn đúng ở hạng ngoài top-k (tách 3 ý với mặc định chỉ còn 4 = top_k).
+        """
+        per_query_candidates = max(2 * top_k, top_k, math.ceil(candidate_count / len(queries)))
+        per_query_sets: list[list[dict]] = []
+        # Đếm theo chunk distinct: một đoạn độc bị nhiều ý truy xuất chỉ tính một lần,
+        # như nhánh thường đếm sau khi đã fuse.
+        unsafe_chunk_keys: set[str] = set()
+        for query in queries:
+            candidates = self.retriever.retrieve(
+                query, top_k=per_query_candidates, dataset_ids=dataset_ids
+            )
+            safe = []
+            for context in candidates:
+                if contains_prompt_injection(str(context.get("text", ""))):
+                    unsafe_chunk_keys.add(_chunk_key(context))
+                else:
+                    safe.append(context)
+            per_query_sets.append(safe)
+        return CandidateSet(
+            contexts=merge_decomposed_results(per_query_sets, top_k=candidate_count),
+            unsafe_context_count=len(unsafe_chunk_keys),
+            per_query_sets=per_query_sets,
+        )
+
+    def _collect_multi_query(
+        self,
+        queries: list[str],
+        candidate_count: int,
+        dataset_ids: list[str] | None,
+    ) -> "CandidateSet":
+        """Hợp nhất biến thể đa truy vấn bằng RRF rồi lọc prompt injection (nhánh hiện có)."""
+        result_sets = [
+            self.retriever.retrieve(query, top_k=candidate_count, dataset_ids=dataset_ids)
+            for query in queries
+        ]
+        contexts = fuse_multi_query_results(result_sets, top_k=candidate_count)
+        unsafe_context_count = sum(
+            contains_prompt_injection(str(context.get("text", "")))
+            for context in contexts
+        )
+        contexts = [
+            context
+            for context in contexts
+            if not contains_prompt_injection(str(context.get("text", "")))
+        ]
+        return CandidateSet(contexts=contexts, unsafe_context_count=unsafe_context_count)
 
     def _rerank_sub_queries(
         self,
@@ -534,6 +566,15 @@ class RagChain:
                 for index, query, contexts in indexed
             }
         return [results.get(index, []) for index in range(len(queries))]
+
+
+def _chunk_key(context: dict) -> str:
+    """Khóa nhận diện chunk, khớp khóa khử trùng lặp của ``merge_decomposed_results``."""
+    return str(
+        context.get("parent_id")
+        or context.get("chunk_id")
+        or f"{context.get('document_id', '')}:{context.get('chunk_index', '')}"
+    )
 
 
 def _hit_sources(contexts: list[dict]) -> list[str]:

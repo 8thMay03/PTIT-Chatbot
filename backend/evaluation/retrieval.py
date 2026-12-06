@@ -469,7 +469,10 @@ def build_retrieval_fn(
         )
         if decomposition is not None and decomposition.decomposed:
             queries = decomposition.sub_queries
-            per_query_candidates = max(top_k, math.ceil(candidate_count_full / len(queries)))
+            # Sàn ``2 * top_k`` như ``RagChain``: đủ dư cho reranker cứu đoạn ngoài top-k.
+            per_query_candidates = max(
+                2 * top_k, top_k, math.ceil(candidate_count_full / len(queries))
+            )
             filtered_sets = [
                 [
                     context
