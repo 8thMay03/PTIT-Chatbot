@@ -10,6 +10,7 @@ const mockModels = {
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
+  setQueryLlm: vi.fn(),
   listProviderModels: vi.fn(),
   test: vi.fn(),
 };
@@ -368,6 +369,56 @@ describe("ModelsTab", () => {
     expect(editor.textContent).toContain("CONFIG_ENCRYPTION_KEY");
     expect(buttonByText(editor, "Thêm hồ sơ")!.disabled).toBe(true);
   });
+
+  function queryCard(): HTMLElement {
+    const title = [...container.querySelectorAll("[id]")].find((el) => el.textContent?.trim() === "Mô hình xử lý truy vấn");
+    if (!title) throw new Error("Không thấy thẻ Mô hình xử lý truy vấn");
+    return container.querySelector<HTMLElement>(`[aria-labelledby="${title.id}"]`)!;
+  }
+
+  async function choose(select: HTMLSelectElement, value: string) {
+    await act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  it("thẻ xử lý truy vấn: mặc định dùng mô hình trả lời, chọn hồ sơ thì lưu ngay và khoá nút xóa", async () => {
+    await renderTab(makeRegistry({ query_llm: { profile_id: null, reasoning_effort: "none" } }));
+    const card = queryCard();
+    const [profileSelect, effortSelect] = [...card.querySelectorAll("select")];
+    expect(profileSelect.value).toBe("");
+    expect(profileSelect.options[0].textContent).toBe("Dùng mô hình trả lời (qwen3:8b)");
+    expect([...profileSelect.options].map((option) => option.value)).toEqual(["", "llm-qwen", "llm-gpt"]);
+    expect(effortSelect.value).toBe("none");
+    expect(rowOf(container, "GPT-4o mini").textContent).not.toContain("Xử lý truy vấn");
+
+    mockModels.setQueryLlm.mockResolvedValue(makeRegistry({ query_llm: { profile_id: "llm-gpt", reasoning_effort: "none" } }));
+    await choose(profileSelect, "llm-gpt");
+
+    expect(mockModels.setQueryLlm).toHaveBeenCalledWith("llm-gpt", "none");
+    await vi.waitFor(() => expect(rowOf(container, "GPT-4o mini").textContent).toContain("Xử lý truy vấn"));
+    expect(mockNotify.success).toHaveBeenCalledWith("Đã cập nhật mô hình xử lý truy vấn");
+    const lockedDelete = container.querySelector<HTMLButtonElement>('[aria-label="Không xóa được GPT-4o mini: hồ sơ đang dùng"]');
+    expect(lockedDelete?.disabled).toBe(true);
+  });
+
+  it("thẻ xử lý truy vấn: đổi mức suy luận giữ hồ sơ; lỗi lưu thì báo và giữ lựa chọn cũ", async () => {
+    await renderTab(makeRegistry({ query_llm: { profile_id: "llm-gpt", reasoning_effort: "none" } }));
+    const effortSelect = queryCard().querySelectorAll("select")[1];
+
+    mockModels.setQueryLlm.mockResolvedValue(makeRegistry({ query_llm: { profile_id: "llm-gpt", reasoning_effort: null } }));
+    await choose(effortSelect, "");
+    expect(mockModels.setQueryLlm).toHaveBeenCalledWith("llm-gpt", null);
+    await vi.waitFor(() => expect(queryCard().querySelectorAll("select")[1].value).toBe(""));
+
+    mockModels.setQueryLlm.mockRejectedValue(new ApiError({ status: 422, detail: "Mức suy luận không hợp lệ." }));
+    await choose(queryCard().querySelectorAll("select")[1], "low");
+    await vi.waitFor(() =>
+      expect(mockNotify.error).toHaveBeenCalledWith("Không đổi được mô hình xử lý truy vấn", "Mức suy luận không hợp lệ.")
+    );
+    expect(queryCard().querySelectorAll("select")[1].value).toBe("");
+  });
 });
 
 describe("ConfigPage — tab", () => {
@@ -381,6 +432,10 @@ describe("ConfigPage — tab", () => {
       experiment: {
         normalization_enabled: true,
         follow_up_rewrite_enabled: true,
+        query_correction_enabled: false,
+        query_rewrite_use_llm: false,
+        multi_query_enabled: true,
+        multi_query_use_llm: false,
         retrieval_mode: "hybrid",
         reranker_enabled: true,
         cache_enabled: true,
@@ -398,13 +453,13 @@ describe("ConfigPage — tab", () => {
     container.remove();
   });
 
-  it("tab Thực nghiệm chỉ hiển thị mô hình đang dùng; bấm tab Mô hình đổi URL", async () => {
+  it("tab Chatbot chỉ hiển thị mô hình đang dùng; bấm tab Mô hình đổi URL", async () => {
     await act(async () => {
       root.render(<ConfigPage tab="experiment" />);
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Mô hình đang dùng"));
     expect(container.textContent).toContain("Qwen3 8B");
-    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe("Thực nghiệm");
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe("Chatbot");
 
     const modelsLink = [...container.querySelectorAll("a")].find((a) => a.textContent === "Mô hình")!;
     await act(async () => {

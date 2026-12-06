@@ -43,6 +43,20 @@ LLM_SETTINGS_FIELDS: tuple[str, ...] = (
 _provider_cache: dict[str, tuple[tuple, BaseLLMProvider]] = {}
 _provider_cache_lock = threading.Lock()
 
+# Như LLM_SETTINGS_FIELDS, cho provider của bước xử lý truy vấn (``get_query_llm_provider``).
+QUERY_LLM_SETTINGS_FIELDS: tuple[str, ...] = (
+    "query_llm_provider",
+    "query_llm_model",
+    "query_llm_base_url",
+    "query_llm_api_key",
+    "query_llm_endpoint",
+    "query_llm_deployment_name",
+    "query_llm_api_version",
+    "llm_timeout",
+    "llm_max_retries",
+)
+_query_provider_cache: tuple[tuple, BaseLLMProvider] | None = None
+
 
 def register_llm_provider(name: str, factory_fn: Callable[[], BaseLLMProvider]) -> None:
     """Register a custom LLM provider factory."""
@@ -54,8 +68,10 @@ def register_llm_provider(name: str, factory_fn: Callable[[], BaseLLMProvider]) 
 
 def reset_llm_provider_cache() -> None:
     """Bỏ mọi provider đã cache (test)."""
+    global _query_provider_cache
     with _provider_cache_lock:
         _provider_cache.clear()
+        _query_provider_cache = None
 
 
 def create_openai_provider() -> OpenAIProvider:
@@ -153,6 +169,52 @@ def get_llm_provider(provider_name: str | None = None) -> BaseLLMProvider:
             return cached[1]
         provider = factory()
         _provider_cache[name] = (fingerprint, provider)
+        return provider
+
+
+def create_query_llm_provider() -> BaseLLMProvider:
+    """Provider từ các trường ``query_llm_*`` (profile LLM chọn cho bước xử lý truy vấn).
+
+    Không dự phòng khoá/URL của model chat: khoá đã được giải quyết lúc chọn profile
+    (app.core.model_profiles), nên khoá `.env` không bị gửi sang máy chủ khác.
+    """
+    name = (settings.query_llm_provider or "").strip().lower()
+    model = settings.query_llm_model or ""
+    common = {"timeout": settings.llm_timeout, "max_retries": settings.llm_max_retries}
+    if name == "gemini":
+        return GeminiProvider(api_key=settings.query_llm_api_key, model_name=model, **common)
+    if name == "azure":
+        azure: dict = {"api_version": settings.query_llm_api_version} if settings.query_llm_api_version else {}
+        return AzureOpenAIProvider(
+            api_key=settings.query_llm_api_key,
+            endpoint=settings.query_llm_endpoint,
+            deployment_name=settings.query_llm_deployment_name,
+            **azure,
+            **common,
+        )
+    if name == "openai":
+        return OpenAIProvider(
+            api_key=settings.query_llm_api_key, model_name=model, base_url=settings.query_llm_base_url, **common
+        )
+    return OpenAICompatibleProvider(
+        base_url=settings.query_llm_base_url, api_key=settings.query_llm_api_key, model_name=model, **common
+    )
+
+
+def get_query_llm_provider() -> BaseLLMProvider:
+    """Provider cho các bước xử lý truy vấn: profile riêng nếu admin đã chọn, ngược lại model chat.
+
+    Cache theo giá trị ``QUERY_LLM_SETTINGS_FIELDS`` như ``get_llm_provider``.
+    """
+    global _query_provider_cache
+    if not settings.query_llm_profile_id:
+        return get_llm_provider()
+    fingerprint = tuple(getattr(settings, field) for field in QUERY_LLM_SETTINGS_FIELDS)
+    with _provider_cache_lock:
+        if _query_provider_cache is not None and _query_provider_cache[0] == fingerprint:
+            return _query_provider_cache[1]
+        provider = create_query_llm_provider()
+        _query_provider_cache = (fingerprint, provider)
         return provider
 
 

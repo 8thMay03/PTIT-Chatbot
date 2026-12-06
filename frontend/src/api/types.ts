@@ -288,6 +288,10 @@ export interface FeedbackListItem {
 export interface ExperimentConfig {
   normalization_enabled: boolean;
   follow_up_rewrite_enabled: boolean;
+  query_correction_enabled: boolean;
+  query_rewrite_use_llm: boolean;
+  multi_query_enabled: boolean;
+  multi_query_use_llm: boolean;
   retrieval_mode: "vector" | "bm25" | "hybrid";
   reranker_enabled: boolean;
   cache_enabled: boolean;
@@ -325,11 +329,21 @@ export interface EmbeddingRuntime {
   load_error: string | null;
 }
 
+/** Mức suy luận của các bước xử lý truy vấn; null = không gửi, model tự quyết. */
+export type QueryReasoningEffort = "none" | "low" | "medium" | "high";
+
+/** Mô hình cho sửa câu, viết lại truy vấn và multi-query; profile_id null = dùng model trả lời. */
+export interface QueryLlmSelection {
+  profile_id: string | null;
+  reasoning_effort: QueryReasoningEffort | null;
+}
+
 export interface ModelRegistry {
   profiles: ModelProfile[];
   active: Record<ModelKind, string | null>;
   embedding_runtime?: EmbeddingRuntime;
   env_defaults?: Record<ModelKind, { provider: string; model: string | null }>;
+  query_llm?: QueryLlmSelection;
   secret_encryption_enabled: boolean;
 }
 

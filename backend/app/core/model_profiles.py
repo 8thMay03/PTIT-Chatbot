@@ -14,6 +14,9 @@ profile đang được chọn (``settings.<kind>_profile_id``):
   chưa có embedder chạy được thì vẫn lưu lựa chọn và ghi lý do lỗi (BE-13).
   ``load_selected_embedding`` áp profile đã chọn lúc khởi động. Số chiều không được lớn hơn
   ``VECTOR_DIM``; ít hơn thì vector được đệm 0.
+- Xử lý truy vấn (sửa câu, rewrite, multi-query LLM): admin chọn thêm một profile LLM
+  (``settings.query_llm_profile_id``) và mức suy luận cho các bước này; trường của profile
+  được chép vào ``settings.query_llm_*`` như LLM. ``None`` = dùng model chat.
 
 API key chỉ lưu dạng bản mã (app.core.config_crypto) và không bao giờ trả về client.
 Lỗi bất kỳ để DB và settings đang chạy như trước thao tác.
@@ -39,6 +42,7 @@ from app.core.config_crypto import (
     is_secret_encryption_configured,
 )
 from app.db.models import ModelProfile
+from app.llm.base import QUERY_REASONING_EFFORTS
 
 logger = logging.getLogger(__name__)
 
@@ -273,6 +277,10 @@ def registry_state(session: Session) -> dict:
             },
             "reranker": {"provider": "heuristic", "model": None},
         },
+        "query_llm": {
+            "profile_id": settings.query_llm_profile_id,
+            "reasoning_effort": settings.query_llm_reasoning_effort,
+        },
         "secret_encryption_enabled": is_secret_encryption_configured(),
     }
 
@@ -297,18 +305,25 @@ def _restore_llm_env() -> None:
     settings.llm_profile_id = None
 
 
-def _apply_llm(row: ModelProfile) -> None:
+def _llm_profile_key(row: ModelProfile) -> str | None:
+    """Kiểm URL của profile LLM qua allowlist rồi trả khoá sẽ dùng (dự phòng khoá `.env`)."""
     params = row.params or {}
     # Allowlist có thể đã bị thu hẹp sau khi lưu profile.
     for field in _URL_FIELDS:
         validate_llm_url(params.get(field))
     key = _profile_key_or_422(row)
+    if key is None and row.provider in _LLM_ENV_KEY_FALLBACK:
+        key = _INITIAL_SETTINGS[_LLM_KEY_FIELDS[row.provider]]
+    return key
+
+
+def _apply_llm(row: ModelProfile) -> None:
+    params = row.params or {}
+    key = _llm_profile_key(row)
 
     # Về `.env` trước để override không giữ trường của nhà cung cấp cũ.
     _restore_llm_env()
     provider = row.provider
-    if key is None and provider in _LLM_ENV_KEY_FALLBACK:
-        key = _INITIAL_SETTINGS[_LLM_KEY_FIELDS[provider]]
     setattr(settings, _LLM_KEY_FIELDS[provider], key)
     if provider == "openai":
         settings.openai_model = row.model
@@ -345,6 +360,41 @@ def _apply_reranker(row: ModelProfile | None) -> None:
     settings.reranker_base_url = base_url
     settings.reranker_api_key = key
     settings.reranker_profile_id = row.id
+
+
+def _apply_query_llm(row: ModelProfile | None) -> None:
+    """Chép profile LLM vào ``settings.query_llm_*``; ``None`` = các bước truy vấn dùng model chat."""
+    for field in config_store.QUERY_LLM_PROFILE_FIELDS:
+        setattr(settings, field, None)
+    settings.query_llm_profile_id = None
+    if row is None:
+        return
+    params = row.params or {}
+    key = _llm_profile_key(row)
+    settings.query_llm_provider = row.provider
+    settings.query_llm_model = row.model
+    settings.query_llm_base_url = params.get("base_url")
+    settings.query_llm_endpoint = params.get("endpoint")
+    settings.query_llm_deployment_name = params.get("deployment_name")
+    settings.query_llm_api_version = params.get("api_version")
+    settings.query_llm_api_key = key
+    settings.query_llm_profile_id = row.id
+
+
+def select_query_llm(session: Session, profile_id: str | None, reasoning_effort: str | None) -> None:
+    """Chọn profile LLM (hoặc ``None`` = model chat) và mức suy luận cho các bước xử lý truy vấn."""
+    if reasoning_effort is not None and reasoning_effort not in QUERY_REASONING_EFFORTS:
+        raise ConfigValidationError("Mức suy luận không hợp lệ.")
+    row = _get(session, profile_id) if profile_id else None
+    if row is not None and row.kind != "llm":
+        raise ConfigValidationError("Mô hình xử lý truy vấn phải là một cấu hình LLM.")
+    with config_store.settings_transaction(session):
+        _apply_query_llm(row)
+        settings.query_llm_reasoning_effort = reasoning_effort
+
+
+def _is_query_llm(row: ModelProfile) -> bool:
+    return row.kind == "llm" and settings.query_llm_profile_id == row.id
 
 
 def _check_embedding_dimension(row: ModelProfile) -> None:
@@ -420,9 +470,12 @@ def update_profile(session: Session, profile_id: str, data: dict) -> ModelProfil
         row.model = model
         row.params = params
         row.encrypted_api_key = encrypted
-        if _is_active(row) and row.kind == "llm":
+        if row.kind == "llm" and (_is_active(row) or _is_query_llm(row)):
             with config_store.settings_transaction(session):
-                _apply_llm(row)
+                if _is_active(row):
+                    _apply_llm(row)
+                if _is_query_llm(row):
+                    _apply_query_llm(row)
         elif _is_active(row) and row.kind == "reranker":
             with config_store.settings_transaction(session):
                 _apply_reranker(row)
@@ -452,6 +505,10 @@ def delete_profile(session: Session, profile_id: str) -> None:
     row = _get(session, profile_id)
     if _is_active(row):
         raise ProfileConflict(f"'{row.name}' đang được dùng. Chọn mô hình khác trước khi xoá.")
+    if _is_query_llm(row):
+        raise ProfileConflict(
+            f"'{row.name}' đang được dùng cho xử lý truy vấn. Chọn mô hình khác trước khi xoá."
+        )
     session.delete(row)
     session.commit()
 

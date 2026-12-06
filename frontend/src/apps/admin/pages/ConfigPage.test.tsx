@@ -53,6 +53,10 @@ describe("ConfigPage", () => {
       experiment: {
         normalization_enabled: true,
         follow_up_rewrite_enabled: true,
+        query_correction_enabled: false,
+        query_rewrite_use_llm: false,
+        multi_query_enabled: true,
+        multi_query_use_llm: false,
         retrieval_mode: "hybrid",
         reranker_enabled: true,
         cache_enabled: true,
@@ -78,6 +82,10 @@ describe("ConfigPage", () => {
       experiment: {
         normalization_enabled: true,
         follow_up_rewrite_enabled: true,
+        query_correction_enabled: false,
+        query_rewrite_use_llm: false,
+        multi_query_enabled: true,
+        multi_query_use_llm: false,
         retrieval_mode: "vector",
         reranker_enabled: false,
         cache_enabled: true,
@@ -159,5 +167,33 @@ describe("ConfigPage", () => {
     const toggle = await vi.waitFor(() => container.querySelector('[aria-label="Cách chia đoạn"]'));
     expect(toggle).not.toBeNull();
     expect(container.textContent).toContain("Chưa có tác dụng, đang chờ bộ đoạn chia cố định");
+  });
+
+  it("bật/tắt các bước LLM trước truy xuất và lưu cùng cờ thực nghiệm", async () => {
+    mockExperiment.save.mockImplementation(async (payload) => ({ experiment: payload }));
+    await act(async () => {
+      root.render(<ConfigPage />);
+    });
+
+    const rewriteSwitch = await vi.waitFor(
+      () => container.querySelector<HTMLButtonElement>('[aria-label="Viết lại truy vấn bằng LLM"]')!
+    );
+    expect(rewriteSwitch.getAttribute("aria-checked")).toBe("false");
+    for (const label of ["Sửa chính tả câu hỏi bằng LLM", "Tạo nhiều truy vấn", "Tạo nhiều truy vấn bằng LLM"]) {
+      expect(container.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
+    }
+    expect(container.textContent).toContain("MULTI_QUERY_USE_LLM");
+
+    await act(async () => {
+      rewriteSwitch.click();
+    });
+    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    await act(async () => {
+      buttonByText(bar, "Lưu cấu hình")!.click();
+    });
+
+    await vi.waitFor(() =>
+      expect(mockExperiment.save).toHaveBeenCalledWith(expect.objectContaining({ query_rewrite_use_llm: true }))
+    );
   });
 });

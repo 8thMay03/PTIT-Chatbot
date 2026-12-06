@@ -459,6 +459,10 @@ class ExperimentConfigPayload(BaseModel):
 
     normalization_enabled: bool = True
     follow_up_rewrite_enabled: bool = True
+    query_correction_enabled: bool = False
+    query_rewrite_use_llm: bool = False
+    multi_query_enabled: bool = True
+    multi_query_use_llm: bool = False
     retrieval_mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
     reranker_enabled: bool = True
     cache_enabled: bool = True
@@ -468,6 +472,10 @@ class ExperimentConfigPayload(BaseModel):
 class UpdateExperimentConfig(BaseModel):
     normalization_enabled: bool | None = None
     follow_up_rewrite_enabled: bool | None = None
+    query_correction_enabled: bool | None = None
+    query_rewrite_use_llm: bool | None = None
+    multi_query_enabled: bool | None = None
+    multi_query_use_llm: bool | None = None
     retrieval_mode: Literal["vector", "bm25", "hybrid"] | None = None
     reranker_enabled: bool | None = None
     cache_enabled: bool | None = None
@@ -602,6 +610,18 @@ class ActivateModelProfileRequest(BaseModel):
     profile_id: str | None = None
 
 
+QueryReasoningEffort = Literal["none", "low", "medium", "high"]
+
+
+class SelectQueryLLMRequest(BaseModel):
+    """Chọn mô hình cho các bước xử lý truy vấn; gửi đủ cả hai khoá."""
+
+    # None: các bước truy vấn dùng model chat.
+    profile_id: str | None
+    # None: không gửi mức suy luận, model tự quyết.
+    reasoning_effort: QueryReasoningEffort | None
+
+
 class TestModelProfileLLMRequest(TestLLMRequest):
     # Không nhập api_key thì dùng khoá đã lưu của profile này.
     profile_id: str | None = None
@@ -687,11 +707,17 @@ class EnvModelDefaults(BaseModel):
     reranker: EnvModelDefault
 
 
+class QueryLLMInfo(BaseModel):
+    profile_id: str | None = None
+    reasoning_effort: QueryReasoningEffort | None = None
+
+
 class ModelRegistryResponse(BaseModel):
     profiles: list[ModelProfileItem]
     active: ActiveModelProfiles
     embedding_runtime: EmbeddingRuntimeInfo
     env_defaults: EnvModelDefaults
+    query_llm: QueryLLMInfo = Field(default_factory=QueryLLMInfo)
     secret_encryption_enabled: bool = False
 
 

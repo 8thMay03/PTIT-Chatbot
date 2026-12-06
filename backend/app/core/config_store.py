@@ -45,6 +45,7 @@ SECRET_FIELDS = frozenset(
         "azure_openai_api_key",
         "openai_compatible_api_key",
         "reranker_api_key",
+        "query_llm_api_key",
     }
 )
 
@@ -90,6 +91,14 @@ PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
         "llm_profile_id",
         "reranker_profile_id",
         "embedding_profile_id",
+        "query_llm_profile_id",
+        "query_llm_provider",
+        "query_llm_model",
+        "query_llm_base_url",
+        "query_llm_endpoint",
+        "query_llm_deployment_name",
+        "query_llm_api_version",
+        "query_llm_reasoning_effort",
     }
 )
 
@@ -111,11 +120,28 @@ LLM_PROFILE_FIELDS = (
     "openai_compatible_model",
 )
 RERANKER_PROFILE_FIELDS = ("reranker_provider", "reranker_model", "reranker_base_url", "reranker_api_key")
+# Trường copy từ profile LLM được chọn cho các bước xử lý truy vấn (không gồm mức suy luận).
+QUERY_LLM_PROFILE_FIELDS = (
+    "query_llm_provider",
+    "query_llm_model",
+    "query_llm_base_url",
+    "query_llm_api_key",
+    "query_llm_endpoint",
+    "query_llm_deployment_name",
+    "query_llm_api_version",
+)
 
 # URL LLM/reranker đọc từ DB vẫn phải qua allowlist hiện hành: allowlist trong `.env` có
 # thể đã bị thu hẹp sau lần lưu.
 _URL_FIELDS = frozenset(
-    {"openai_base_url", "openai_compatible_base_url", "azure_openai_endpoint", "reranker_base_url"}
+    {
+        "openai_base_url",
+        "openai_compatible_base_url",
+        "azure_openai_endpoint",
+        "reranker_base_url",
+        "query_llm_base_url",
+        "query_llm_endpoint",
+    }
 )
 
 # Dòng metadata ghi lần lưu/khôi phục gần nhất. Không phải trường Settings nên không

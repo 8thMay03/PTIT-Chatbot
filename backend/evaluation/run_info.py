@@ -32,6 +32,11 @@ CONFIG_FIELDS = (
     "multi_query_enabled",
     "multi_query_use_llm",
     "multi_query_count",
+    # Model của các bước xử lý truy vấn; profile_id/provider/model None = dùng model chat.
+    "query_llm_profile_id",
+    "query_llm_provider",
+    "query_llm_model",
+    "query_llm_reasoning_effort",
     "reranker_enabled",
     "reranker_provider",
     "reranker_model",

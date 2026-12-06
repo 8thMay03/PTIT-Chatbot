@@ -22,6 +22,7 @@ import type {
   ParseJob,
   ParserOption,
   ProviderModelList,
+  QueryReasoningEffort,
   Rating,
   SkippedDocument,
 } from "./types";
@@ -157,6 +158,11 @@ export const models = {
   update: (profileId: string, payload: ModelProfilePayload) =>
     api<ModelRegistry>(`model-profiles/${id(profileId)}`, { method: "PUT", body: payload }),
   remove: (profileId: string) => api<ModelRegistry>(`model-profiles/${id(profileId)}`, { method: "DELETE" }),
+  setQueryLlm: (profileId: string | null, reasoningEffort: QueryReasoningEffort | null) =>
+    api<ModelRegistry>("model-profiles/query-llm", {
+      method: "POST",
+      body: { profile_id: profileId, reasoning_effort: reasoningEffort },
+    }),
   listProviderModels: (
     payload: { kind: ModelKind; provider: string; base_url?: string | null; api_key?: string; profile_id?: string },
     signal?: AbortSignal
