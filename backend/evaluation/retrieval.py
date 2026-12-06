@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 import time
 from datetime import datetime, timezone
@@ -323,7 +324,7 @@ def select_cases(dataset: Dataset, split: str | None = None) -> tuple[list[dict]
 
 
 def uses_llm_queries() -> bool:
-    """Bước tạo truy vấn có gọi LLM (sửa câu, rewrite, multi-query) nên không đoán trước được."""
+    """Bước tạo truy vấn có gọi LLM (sửa câu, rewrite, multi-query, phân rã) nên không đoán trước được."""
 
     from app.core.config import settings
 
@@ -331,6 +332,7 @@ def uses_llm_queries() -> bool:
         settings.query_correction_enabled
         or settings.query_rewrite_use_llm
         or (settings.multi_query_enabled and settings.multi_query_use_llm)
+        or settings.query_decomposition_enabled
     )
 
 
@@ -355,7 +357,8 @@ def build_retrieval_fn(
     """Dựng hàm retrieval dùng đúng component của app cho từng chế độ.
 
     ``trace``: chế độ full ghi kết quả bước sửa câu của lần gọi gần nhất vào
-    ``trace["correction"]`` (xem :func:`correction_trace`).
+    ``trace["correction"]`` (xem :func:`correction_trace`) và bước phân rã câu hỏi vào
+    ``trace["decomposition"]`` (kèm ``elapsed_ms`` của bước đó).
     """
 
     from app.core.config import settings
@@ -398,9 +401,10 @@ def build_retrieval_fn(
     # mode == "full": tái dựng RagChain.retrieve_context nhưng bỏ guardrail scope
     # (không thuộc retrieval) và bỏ lọc strong_context (chỉ dùng khi chốt câu trả lời).
     from app.generation.multi_query import VietnameseMultiQueryGenerator
+    from app.generation.query_decomposer import VietnameseQueryDecomposer
     from app.generation.query_rewriter import VietnameseQueryRewriter
     from app.guardrails import contains_prompt_injection
-    from app.retrieval.multi_query import fuse_multi_query_results
+    from app.retrieval.multi_query import fuse_multi_query_results, merge_decomposed_results
     from app.retrieval.reranker import Reranker
 
     if embedding_model is None:
@@ -412,12 +416,28 @@ def build_retrieval_fn(
     )
     rewriter = VietnameseQueryRewriter()
     multi_query_generator = VietnameseMultiQueryGenerator()
+    decomposer = VietnameseQueryDecomposer() if settings.query_decomposition_enabled else None
     reranker = Reranker() if settings.reranker_enabled else None
     if uses_llm_queries():
         print(
-            "Cảnh báo: sửa câu/query rewrite/multi-query dùng LLM nên kết quả có thể không lặp lại được.",
+            "Cảnh báo: sửa câu/query rewrite/multi-query/phân rã câu hỏi dùng LLM nên kết quả có thể không lặp lại được.",
             file=sys.stderr,
         )
+
+    def _rerank_sub_queries(queries: list[str], filtered_sets: list[list[dict]]) -> list[list[dict]]:
+        """Rerank riêng từng truy vấn con, giống ``RagChain._rerank_sub_queries``."""
+        indexed = [
+            (index, query, contexts)
+            for index, (query, contexts) in enumerate(zip(queries, filtered_sets))
+            if contexts
+        ]
+        if not indexed:
+            return [[] for _ in queries]
+        results = {
+            index: reranker.rerank(query, contexts, len(contexts))
+            for index, query, contexts in indexed
+        }
+        return [results.get(index, []) for index in range(len(queries))]
 
     def retrieve_full(query: str) -> list[dict]:
         started = time.perf_counter()
@@ -425,12 +445,44 @@ def build_retrieval_fn(
         if trace is not None:
             trace["correction"] = correction_trace(correction, (time.perf_counter() - started) * 1000)
         rewritten = rewriter.rewrite(query, history=None, correction=correction)
-        queries = multi_query_generator.generate(rewritten)
+
+        decomposition = None
+        decomposition_started = time.perf_counter()
+        if decomposer is not None:
+            decomposition = decomposer.decompose(rewritten)
+        if trace is not None and decomposition is not None:
+            trace["decomposition"] = {
+                "decomposed": decomposition.decomposed,
+                "sub_queries": decomposition.sub_queries if decomposition.decomposed else [],
+                "reason": decomposition.reason,
+                # Bước riêng của chế độ full (RagChain phát event "query_decomposition").
+                "elapsed_ms": round((time.perf_counter() - decomposition_started) * 1000, 1),
+            }
+
         candidate_count_full = (
             max(top_k, top_k * settings.reranker_candidate_multiplier)
             if settings.reranker_enabled
             else top_k
         )
+        if decomposition is not None and decomposition.decomposed:
+            queries = decomposition.sub_queries
+            per_query_candidates = max(top_k, math.ceil(candidate_count_full / len(queries)))
+            filtered_sets = [
+                [
+                    context
+                    for context in retriever.retrieve(item, top_k=per_query_candidates)
+                    if not contains_prompt_injection(str(context.get("text", "")))
+                ]
+                for item in queries
+            ]
+            contexts = merge_decomposed_results(filtered_sets, top_k=candidate_count_full)
+            if reranker is not None:
+                contexts = merge_decomposed_results(_rerank_sub_queries(queries, filtered_sets), top_k=top_k)
+            else:
+                contexts = contexts[:top_k]
+            return contexts
+
+        queries = multi_query_generator.generate(rewritten)
         result_sets = [retriever.retrieve(item, top_k=candidate_count_full) for item in queries]
         contexts = fuse_multi_query_results(result_sets, top_k=candidate_count_full)
         contexts = [
@@ -533,6 +585,7 @@ def evaluate(mode: str, cases: list[dict], top_k: int, cache_file: Path) -> dict
     case_results: list[dict] = []
     for index, case in enumerate(cases, start=1):
         trace.pop("correction", None)
+        trace.pop("decomposition", None)
         outcome = run_case(case["question"], retrieval_fn, case["evidence"])
         extra: dict = {}
         if "original_question" in case:
@@ -540,6 +593,8 @@ def evaluate(mode: str, cases: list[dict], top_k: int, cache_file: Path) -> dict
             extra["perturbations"] = case["perturbations"]
         if "correction" in trace:
             extra["correction"] = trace["correction"]
+        if trace.get("decomposition") is not None:
+            extra["decomposition"] = trace["decomposition"]
         case_results.append(
             {
                 "id": case["id"],
@@ -581,9 +636,34 @@ def evaluate(mode: str, cases: list[dict], top_k: int, cache_file: Path) -> dict
         "config": snapshot_config(),
         "eval": {"top_k": top_k, "metric_ks": list(METRIC_KS)},
         "metrics": aggregate_metrics(case_results),
+        "decomposition": decomposition_summary(case_results),
         "cases": case_results,
     }
     return report
+
+
+def decomposition_summary(case_results: list[dict]) -> dict:
+    """Tổng hợp bước phân rã câu hỏi: số câu tách được, số truy vấn con, độ trễ trung bình.
+
+    Chỉ có dữ liệu khi chế độ full bật ``QUERY_DECOMPOSITION_ENABLED``; chế độ khác hoặc
+    cờ tắt thì ``enabled=False`` và mọi số đếm bằng 0.
+    """
+
+    traced = [case["decomposition"] for case in case_results if isinstance(case.get("decomposition"), dict)]
+    decomposed = [item for item in traced if item.get("decomposed")]
+    latencies = [float(item["elapsed_ms"]) for item in traced if item.get("elapsed_ms") is not None]
+    counts = [len(item.get("sub_queries") or []) for item in decomposed]
+    return {
+        "enabled": bool(traced),
+        "cases": len(traced),
+        "decomposed": len(decomposed),
+        "mean_sub_queries": round(fmean(counts), 3) if counts else 0.0,
+        "mean_latency_ms": round(fmean(latencies), 1) if latencies else None,
+        "reasons": {
+            reason: sum(1 for item in traced if item.get("reason") == reason)
+            for reason in sorted({str(item.get("reason")) for item in traced})
+        },
+    }
 
 
 def apply_perturbation(cases: list[dict], mode: str, seed: int) -> list[dict]:
@@ -684,6 +764,16 @@ def print_summary(report: dict) -> None:
             print(format_metric_line(label, metrics, COVERAGE_METRICS))
             print(format_metric_line(label, metrics, ALL_GROUPS_METRICS))
     print_dominance(report_dominance(report))
+    decomposition = report.get("decomposition") or {}
+    if decomposition.get("enabled"):
+        print(
+            f"phân rã câu hỏi: {decomposition['decomposed']}/{decomposition['cases']} câu được tách, "
+            f"trung bình {decomposition['mean_sub_queries']:.2f} truy vấn con, "
+            f"độ trễ trung bình {decomposition['mean_latency_ms']} ms"
+        )
+        if decomposition.get("reasons"):
+            reasons = ", ".join(f"{name}={count}" for name, count in decomposition["reasons"].items())
+            print(f"  lý do: {reasons}")
 
 
 def report_dominance(report: dict) -> dict:

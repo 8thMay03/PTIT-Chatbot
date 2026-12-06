@@ -97,6 +97,90 @@ def test_summarize_retrieval_separates_quality_and_gate() -> None:
     assert summary["latency_ms"]["rerank"]["n"] == 0
 
 
+def test_retrieval_steps_include_query_decomposition() -> None:
+    from evaluation.benchmark import RETRIEVAL_STEPS
+
+    assert RETRIEVAL_STEPS == (
+        "guardrail",
+        "query_rewrite",
+        "query_decomposition",
+        "multi_query",
+        "retrieve",
+        "rerank",
+    )
+
+
+def test_summarize_retrieval_measures_query_decomposition_step() -> None:
+    records = [
+        _retrieval_record(
+            id="split",
+            latency_ms={"total": 300.0, "query_decomposition": 120.0},
+            query_decomposed=True,
+            sub_queries=["ý một", "ý hai"],
+            decomposition_reason="decomposed",
+        ),
+        _retrieval_record(
+            id="single",
+            latency_ms={"total": 200.0, "query_decomposition": 60.0},
+            query_decomposed=False,
+            sub_queries=[],
+            decomposition_reason="single_intent",
+        ),
+        _retrieval_record(id="flag-off", latency_ms={"total": 180.0}),
+    ]
+
+    summary = summarize_retrieval(records, top_k=4)
+
+    # Chỉ các câu có event mới có số đo; tắt cờ thì bước không xuất hiện.
+    assert summary["latency_ms"]["query_decomposition"]["n"] == 2
+    assert summary["latency_ms"]["query_decomposition"]["mean"] == 90.0
+    assert summary["decomposition"]["cases"] == 1
+    assert summary["decomposition"]["mean_sub_queries"] == 2.0
+
+
+def test_retrieve_case_records_decomposition_debug(monkeypatch) -> None:
+    from evaluation.benchmark import retrieve_case
+
+    class EvalCase:
+        id = "q"
+        query = "câu ghép nhiều ý"
+        query_type = "multi_hop"
+        answerable = True
+        split = "dev"
+        ground_truth = ""
+        evidence: tuple = ()
+
+    class Chain:
+        def iter_retrieve_context(self, question, top_k):
+            yield {
+                "step": "query_decomposition",
+                "detail": {"decomposed": True, "sub_queries": ["ý một", "ý hai"], "reason": "decomposed"},
+                "elapsed_ms": 42,
+            }
+            yield {
+                "result": {
+                    "contexts": [],
+                    "guardrail_allowed": True,
+                    "strong_context": False,
+                    "rewritten_query": "câu ghép nhiều ý",
+                    "retrieval_debug": {
+                        "retrieval_queries": ["ý một", "ý hai"],
+                        "query_decomposed": True,
+                        "sub_queries": ["ý một", "ý hai"],
+                        "decomposition_reason": "decomposed",
+                        "confidence": {"reason": "no_context"},
+                    },
+                }
+            }
+
+    record = retrieve_case(Chain(), EvalCase(), top_k=4)
+
+    assert record["latency_ms"]["query_decomposition"] == 42.0
+    assert record["query_decomposed"] is True
+    assert record["sub_queries"] == ["ý một", "ý hai"]
+    assert record["decomposition_reason"] == "decomposed"
+
+
 def _generation_record(**overrides) -> dict:
     record = {
         "id": "q",
