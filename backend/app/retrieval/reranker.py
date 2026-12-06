@@ -18,7 +18,7 @@ RERANK_API_TIMEOUT_SECONDS = 8.0
 
 # Reranker gọi dịch vụ ngoài: điểm tuyệt đối (dùng được cho confidence gate) và gửi nội dung
 # đoạn tài liệu ra ngoài. ``rerank_api`` là endpoint chuẩn Cohere bất kỳ do admin nhập.
-API_RERANK_PROVIDERS = ("rerank_api", "cohere", "jina", "voyage", "pinecone", "tei")
+API_RERANK_PROVIDERS = ("rerank_api", "cohere", "jina", "voyage", "pinecone", "tei", "qwen")
 RERANK_PROVIDER_LABELS = {
     "rerank_api": "Rerank API",
     "cohere": "Cohere",
@@ -26,6 +26,7 @@ RERANK_PROVIDER_LABELS = {
     "voyage": "Voyage AI",
     "pinecone": "Pinecone",
     "tei": "HF TEI",
+    "qwen": "Qwen (DashScope)",
 }
 # Dịch vụ của từng hãng: URL cố định trong code (không qua allowlist) và bắt buộc API key.
 FIXED_RERANK_URLS = {
@@ -34,11 +35,15 @@ FIXED_RERANK_URLS = {
     "voyage": "https://api.voyageai.com/v1/rerank",
     "pinecone": "https://api.pinecone.io/rerank",
 }
-KEY_REQUIRED_RERANK_PROVIDERS = frozenset(FIXED_RERANK_URLS)
-# Base URL do admin nhập (tới trước ``/rerank``), kiểm qua allowlist mỗi lần gọi.
-BASE_URL_RERANK_PROVIDERS = frozenset({"rerank_api", "tei"})
+# Qwen: domain theo vùng (và workspace) nên admin nhập Base URL, nhưng vẫn bắt buộc khoá.
+KEY_REQUIRED_RERANK_PROVIDERS = frozenset({*FIXED_RERANK_URLS, "qwen"})
+# Base URL do admin nhập, kiểm qua allowlist mỗi lần gọi. ``rerank_api``/``tei``: tới trước
+# ``/rerank``; ``qwen``: tới ``/api/v1`` (xem ``qwen_rerank_url``).
+BASE_URL_RERANK_PROVIDERS = frozenset({"rerank_api", "tei", "qwen"})
 # Pinecone bắt buộc chọn phiên bản API; thiếu header thì dùng bản cũ nhất còn hỗ trợ.
 PINECONE_API_VERSION = "2026-07"
+# API native của DashScope (Model Studio/Qwen Cloud), nối sau ``{base}/api/v1``.
+QWEN_RERANK_PATH = "/services/rerank/text-rerank/text-rerank"
 
 
 class RerankAPIError(Exception):
@@ -177,9 +182,9 @@ def build_rerank_request(
         raise RerankAPIError("unsupported_provider")
     if not model:
         raise RerankAPIError("missing_config")
-    if provider in KEY_REQUIRED_RERANK_PROVIDERS:
-        if not api_key:
-            raise RerankAPIError("missing_api_key")
+    if provider in KEY_REQUIRED_RERANK_PROVIDERS and not api_key:
+        raise RerankAPIError("missing_api_key")
+    if provider in FIXED_RERANK_URLS:
         url = FIXED_RERANK_URLS[provider]
     else:
         if not base_url:
@@ -189,7 +194,7 @@ def build_rerank_request(
             validate_llm_url(base_url)
         except ConfigValidationError:
             raise RerankAPIError("url_not_allowed") from None
-        url = f"{base_url.rstrip('/')}/rerank"
+        url = qwen_rerank_url(base_url) if provider == "qwen" else f"{base_url.rstrip('/')}/rerank"
 
     headers = {"Content-Type": "application/json"}
     if provider == "pinecone":
@@ -210,6 +215,12 @@ def build_rerank_request(
             "top_n": top_n,
             "return_documents": False,
         }
+    elif provider == "qwen":
+        body = {
+            "model": model,
+            "input": {"query": query, "documents": documents},
+            "parameters": {"top_n": top_n, "return_documents": False},
+        }
     else:
         body = {"model": model, "query": query, "documents": documents, "top_n": top_n}
         if provider == "jina":
@@ -217,14 +228,31 @@ def build_rerank_request(
     return url, headers, body
 
 
+def qwen_rerank_url(base_url: str) -> str:
+    """URL rerank native của DashScope từ Base URL admin nhập.
+
+    Nhận ``https://<host>/api/v1`` (dạng Base URL trong tài liệu Model Studio), chỉ origin
+    (tự thêm ``/api/v1``) hoặc URL đầy đủ đã chép từ tài liệu.
+    """
+    base = base_url.strip().rstrip("/")
+    if base.endswith(QWEN_RERANK_PATH):
+        return base
+    if not urlsplit(base).path:
+        base = f"{base}/api/v1"
+    return f"{base}{QWEN_RERANK_PATH}"
+
+
 def parse_rerank_response(provider: str, payload: Any, count: int) -> list[tuple[int, float]]:
     """``[(index, điểm)]`` từ response; sai định dạng thì ``RerankAPIError``.
 
     Cohere, Jina, ``rerank_api``: ``results[].relevance_score``; Voyage: ``data[].relevance_score``;
-    Pinecone: ``data[].score``; TEI: mảng ``[{index, score}]``.
+    Pinecone: ``data[].score``; TEI: mảng ``[{index, score}]``; Qwen: ``output.results[].relevance_score``.
     """
     if provider == "tei":
         results = payload
+    elif provider == "qwen":
+        output = payload.get("output") if isinstance(payload, dict) else None
+        results = output.get("results") if isinstance(output, dict) else None
     elif isinstance(payload, dict):
         results = payload.get("data" if provider in ("voyage", "pinecone") else "results")
     else:

@@ -446,7 +446,7 @@ class AvailableProviders(BaseModel):
         "jina",
         "openai_compatible",
     ]
-    reranker: list[str] = ["heuristic", "cross-encoder", "rerank_api", "cohere", "jina", "voyage", "pinecone", "tei"]
+    reranker: list[str] = ["heuristic", "cross-encoder", "rerank_api", "cohere", "jina", "voyage", "pinecone", "tei", "qwen"]
 
 
 class ConfigPersistenceInfo(BaseModel):

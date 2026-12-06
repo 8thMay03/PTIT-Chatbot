@@ -271,6 +271,64 @@ def test_tei_base_url_still_checked_against_allowlist(monkeypatch, caplog) -> No
     assert "url_not_allowed" in caplog.text
 
 
+QWEN_BASE = "https://ap-southeast-1.maas.qwencloudapi.com"
+QWEN_URL = f"{QWEN_BASE}/api/v1/services/rerank/text-rerank/text-rerank"
+
+
+def _use_qwen(monkeypatch, *, base_url=f"{QWEN_BASE}/api/v1", api_key=API_KEY):
+    _use_provider(monkeypatch, "qwen", base_url=base_url, api_key=api_key, model="qwen3-rerank")
+    # Allowlist trống: các domain rerank của Qwen được phép sẵn.
+    monkeypatch.setattr(reranker_module.settings, "llm_base_url_allowlist", "")
+
+
+def test_qwen_request_uses_dashscope_native_format(monkeypatch) -> None:
+    _use_qwen(monkeypatch)
+    results = [{"index": 2, "relevance_score": 0.93}, {"index": 0, "relevance_score": 0.12}]
+    payload = {"output": {"results": results}, "usage": {"total_tokens": 79}, "request_id": "req-1"}
+    calls = _fake_post(monkeypatch, _response(json=payload))
+
+    ranked = Reranker().rerank(QUERY, _contexts(), top_k=2)
+
+    [call] = calls
+    assert call["url"] == QWEN_URL
+    assert call["headers"]["Authorization"] == f"Bearer {API_KEY}"
+    assert call["json"] == {
+        "model": "qwen3-rerank",
+        "input": {"query": QUERY, "documents": TEXTS},
+        "parameters": {"top_n": 2, "return_documents": False},
+    }
+    assert [(item["chunk_id"], item["rerank_score"]) for item in ranked] == [("c2", 0.93), ("c0", 0.12)]
+
+
+@pytest.mark.parametrize("base_url", [QWEN_BASE, f"{QWEN_BASE}/", f"{QWEN_BASE}/api/v1/", QWEN_URL])
+def test_qwen_url_accepts_origin_api_base_or_full_url(base_url) -> None:
+    assert reranker_module.qwen_rerank_url(base_url) == QWEN_URL
+
+
+def test_qwen_without_key_falls_back_without_calling(monkeypatch, caplog) -> None:
+    _use_qwen(monkeypatch, api_key=None)
+    calls = _fake_post(monkeypatch, _response(json={}))
+
+    with caplog.at_level(logging.WARNING, logger="app.retrieval.reranker"):
+        ranked = Reranker().rerank(QUERY, _contexts(), top_k=2)
+
+    assert calls == []
+    assert ranked == heuristic_rerank(QUERY, _contexts(), top_k=2)
+    message = caplog.records[-1].getMessage()
+    assert "missing_api_key" in message and "ap-southeast-1.maas.qwencloudapi.com" in message
+
+
+def test_qwen_base_url_checked_against_allowlist(monkeypatch, caplog) -> None:
+    _use_qwen(monkeypatch, base_url="https://evil.example.com/api/v1")
+    calls = _fake_post(monkeypatch, _response(json={"output": {"results": [{"index": 0, "relevance_score": 1.0}]}}))
+
+    with caplog.at_level(logging.WARNING, logger="app.retrieval.reranker"):
+        Reranker().rerank(QUERY, _contexts(), top_k=2)
+
+    assert calls == []
+    assert "url_not_allowed" in caplog.text
+
+
 @pytest.mark.parametrize("provider", ["cohere", "jina", "voyage", "pinecone"])
 def test_vendor_without_key_falls_back_without_calling(monkeypatch, caplog, provider) -> None:
     _use_provider(monkeypatch, provider, api_key=None)
@@ -297,6 +355,11 @@ def test_vendor_without_key_falls_back_without_calling(monkeypatch, caplog, prov
         ("tei", {"results": [{"index": 0, "score": 0.5}]}),
         ("tei", [{"index": 3, "score": 0.5}]),
         ("tei", [{"index": 0, "score": "0.5"}]),
+        # Qwen bọc kết quả trong ``output``; lỗi DashScope trả ``code``/``message``.
+        ("qwen", {"results": [{"index": 0, "relevance_score": 0.5}]}),
+        ("qwen", {"output": {"results": []}}),
+        ("qwen", {"output": [{"index": 0, "relevance_score": 0.5}]}),
+        ("qwen", {"code": "InvalidParameter", "message": "bad"}),
     ],
 )
 def test_vendor_malformed_response_raises(monkeypatch, provider, payload) -> None:

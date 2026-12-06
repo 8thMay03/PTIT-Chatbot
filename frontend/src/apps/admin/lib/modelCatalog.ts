@@ -20,6 +20,8 @@ interface ProviderSpec {
   key: KeyMode;
   /** undefined = nhà cung cấp không hỗ trợ lấy danh sách mô hình. */
   listModels?: ListModelsMode;
+  /** Gợi ý trong ô nhập, thay gợi ý chung của trường. */
+  placeholders?: Partial<Record<ProfileField, string>>;
 }
 
 export const KIND_LABELS: Record<ModelKind, string> = {
@@ -79,6 +81,13 @@ export const PROVIDERS: Record<ModelKind, ProviderSpec[]> = {
       fields: { base_url: true, model: true },
       key: "optional",
       listModels: "required",
+    },
+    {
+      id: "qwen",
+      label: "Qwen (DashScope)",
+      fields: { base_url: true, model: true },
+      key: "required",
+      placeholders: { base_url: "https://ap-southeast-1.maas.qwencloudapi.com/api/v1", model: "qwen3-rerank" },
     },
   ],
 };

@@ -24,7 +24,7 @@ const LOGOS: Record<string, string> = {
 };
 
 // Chưa có nguồn logo: hiện chữ cái đầu.
-const MONOGRAMS: Record<string, string> = { pinecone: "P" };
+const MONOGRAMS: Record<string, string> = { pinecone: "P", qwen: "Q" };
 
 /** Ô logo nhà cung cấp, chỉ để trang trí: tên nhà cung cấp luôn có chữ đi kèm. */
 export function ProviderLogo({ provider, size = 28, className }: { provider: string; size?: number; className?: string }) {

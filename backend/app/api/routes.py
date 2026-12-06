@@ -189,6 +189,7 @@ from app.retrieval.bm25 import invalidate_bm25_cache
 from app.retrieval.reranker import (
     API_RERANK_PROVIDERS,
     BASE_URL_RERANK_PROVIDERS,
+    KEY_REQUIRED_RERANK_PROVIDERS,
     RERANK_PROVIDER_LABELS,
     RerankAPIError,
     call_rerank_api,
@@ -674,7 +675,7 @@ def test_model_profile_reranker(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ConfigValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if not api_key and provider not in BASE_URL_RERANK_PROVIDERS:
+    if not api_key and provider in KEY_REQUIRED_RERANK_PROVIDERS:
         raise HTTPException(status_code=422, detail="Nhập API key.")
 
     start_time = time.perf_counter()
@@ -689,7 +690,10 @@ def test_model_profile_reranker(
             top_n=len(_RERANKER_TEST_DOCUMENTS),
         )
     except RerankAPIError as exc:
-        hint = _RERANKER_TEST_HINTS.get(exc.status_code, "")
+        if provider == "qwen" and exc.status_code == 404:
+            hint = " Kiểm tra tên mô hình và Base URL (nhập tới /api/v1, đúng vùng của API key)."
+        else:
+            hint = _RERANKER_TEST_HINTS.get(exc.status_code, "")
         return TestLLMResponse(
             success=False,
             message=f"Lỗi khi kết nối tới {label}: {exc.reason}.{hint}",
