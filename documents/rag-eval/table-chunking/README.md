@@ -35,7 +35,7 @@ Còn 1 finding `chunk_starts_mid_word` (`logo: PTIT`) có từ trước, không 
 
 ## Retrieval trước/sau (cùng index local, cùng câu hỏi)
 
-Lệnh: `python -m scripts.eval_retrieval --mode {bm25,hybrid} [--dataset ...]
+Lệnh: `python -m evaluation.retrieval --mode {bm25,hybrid} [--dataset ...]
 --output documents/rag-eval/table-chunking/{before,after}_*.json`.
 
 Corpus: trước `4c60e512…` (1.013 chunk) → sau `7e881bf5…` (1.010 chunk).

@@ -108,7 +108,7 @@ Kho tài liệu viết tiếng Việt có dấu, còn sinh viên hay gõ không 
 - **Guardrail hai lần**: câu đã sửa đi qua `check_scope` lần nữa; bị chặn thì trả câu từ chối cố định như câu gốc bị chặn (`retrieval_debug.guardrail.stage = "corrected"`).
 - Câu đã sửa chỉ dùng cho truy xuất; câu trả lời vẫn sinh từ câu hỏi gốc. Sự kiện stream `query_rewrite` và `retrieval_debug` có thêm `query_corrected`, `corrected_query`, `correction_reason`.
 - **Đường dự phòng**: LLM chưa cấu hình, lỗi, hết budget thời gian của lượt (`LLMBudget.optional_step`) hoặc đầu ra không đạt kiểm tra → dùng câu gốc như khi tắt cờ (câu sai vẫn có thể bị gate từ chối).
-- Đánh đổi: khi bật, mọi câu thêm một lần gọi LLM. Số đo trên bộ có dấu, bỏ dấu và lỗi gõ ở `documents/rag-eval/query-correction/`; đo lại bằng `python -m scripts.eval_confidence --set query_correction_enabled=true --perturb typo --seed 20261121` (từ `backend/`).
+- Đánh đổi: khi bật, mọi câu thêm một lần gọi LLM. Số đo trên bộ có dấu, bỏ dấu và lỗi gõ ở `documents/rag-eval/query-correction/`; đo lại bằng `python -m evaluation.confidence --set query_correction_enabled=true --perturb typo --seed 20261121` (từ `backend/`).
 
 ## Cấu trúc dự án
 
@@ -130,7 +130,8 @@ PTIT Chatbot/
 │   │   ├── parsers/      # Interface, registry, text, Docling và LlamaParse parser
 │   │   ├── retrieval/    # BM25, hybrid retrieval, RRF và reranker
 │   │   └── vectordb/     # ChromaDB adapter
-│   ├── scripts/          # Ingest, data migration (SQLite -> Postgres) và evaluation
+│   ├── evaluation/       # Đánh giá retrieval, confidence, Ragas, benchmark
+│   ├── scripts/          # Ingest, data migration và script vận hành
 │   └── tests/            # Unit test, integration test và evaluation dataset
 ├── data/                 # Tài liệu PTIT
 ├── frontend/             # React/Vite web application
@@ -594,7 +595,7 @@ pip install -e ".[eval]"
 Chạy evaluation:
 
 ```powershell
-python scripts/evaluate_ragas.py
+python -m evaluation.ragas_eval
 ```
 
 Mặc định:
@@ -608,7 +609,7 @@ Mặc định:
 Đánh giá trên dataset khác (phải là file schema v2):
 
 ```powershell
-python scripts/evaluate_ragas.py `
+python -m evaluation.ragas_eval `
   --dataset tests/fixtures/<dataset-v2>.json `
   --top-k 4 `
   --output report-100.json

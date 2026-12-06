@@ -62,7 +62,7 @@ def _parents(contexts: list[dict]) -> dict[str, dict]:
 def _snippet(text: str, needle: str | None, width: int) -> str:
     flat = " ".join(text.split())
     if needle:
-        from scripts.eval_dataset import normalize_text
+        from evaluation.dataset import normalize_text
 
         position = normalize_text(flat).find(normalize_text(needle))
         if position >= 0:
@@ -95,7 +95,7 @@ def cmd_outline(args: argparse.Namespace) -> int:
 
 
 def cmd_search(args: argparse.Namespace) -> int:
-    from scripts.eval_dataset import EvidenceGroup, article_key, clause_key
+    from evaluation.dataset import EvidenceGroup, article_key, clause_key
 
     article = title = clause = None
     if args.article:
@@ -120,13 +120,13 @@ def cmd_search(args: argparse.Namespace) -> int:
 
 
 def _prepare(contexts: list[dict]) -> list:
-    from scripts.eval_dataset import _PreparedContext
+    from evaluation.dataset import _PreparedContext
 
     return [_PreparedContext(context, "text") for context in contexts]
 
 
 def _matching_parents(prepared: list, group) -> dict[str, dict]:
-    from scripts.eval_dataset import _match_group
+    from evaluation.dataset import _match_group
 
     matched: dict[str, dict] = {}
     for item in prepared:
@@ -137,7 +137,7 @@ def _matching_parents(prepared: list, group) -> dict[str, dict]:
 
 
 def check_dataset(path: Path, contexts: list[dict], max_parents: int) -> tuple[list[str], list[str], dict]:
-    from scripts.eval_dataset import DatasetError, load_cases, normalize_text
+    from evaluation.dataset import DatasetError, load_cases, normalize_text
 
     errors: list[str] = []
     warnings: list[str] = []

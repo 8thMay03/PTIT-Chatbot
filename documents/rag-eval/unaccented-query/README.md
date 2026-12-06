@@ -8,14 +8,14 @@ Task `2026-11-25-unaccented-query-retrieval`. File `baseline_*.json` là số đ
 - Corpus: 1 tài liệu (Sổ tay sinh viên D26), **993 chunk**, fingerprint `d9cd1ad2e80f…`. Khác corpus 1017 chunk của `query-correction/` nên không so số tuyệt đối với bộ đó.
 - Embedding `text-embedding-3-small`; gate `min_vector_score=0.37` (calibrated), `min_bm25_norm_score=0.25`, không có tín hiệu rerank.
 - `QUERY_CORRECTION_ENABLED=false`, `QUERY_REWRITE_USE_LLM=false`, `MULTI_QUERY_ENABLED=false`, `MULTI_QUERY_USE_LLM=false`, reranker tắt, top_k 4. Không gọi LLM.
-- Biến thể câu hỏi sinh lúc chạy bằng `scripts/typo_variants.py`, seed `20261121`:
+- Biến thể câu hỏi sinh lúc chạy bằng `backend/evaluation/typo_variants.py`, seed `20261121`:
   - `strip_all`: bỏ hết dấu.
   - `strip_partial` (chế độ mới của task này): bỏ dấu một nửa số chữ có dấu. Áp được cho 376/376 câu của 3 fixture.
   - `typo`: 1–3 loại lỗi gõ trộn mỗi câu.
 
 ```bash
 # từ backend/
-python -m scripts.eval_confidence \
+python -m evaluation.confidence \
   --dataset tests/fixtures/ptit_rag_300.json --dataset tests/fixtures/ptit_faq.json \
   --dataset tests/fixtures/ptit_no_answer_56.json \
   --set query_correction_enabled=false --set query_rewrite_use_llm=false \
@@ -24,7 +24,7 @@ python -m scripts.eval_confidence \
   --output ../documents/rag-eval/unaccented-query/baseline_<perturb>.json
 ```
 
-## Gate và hit@4 (`eval_confidence`, pipeline đầy đủ theo luật)
+## Gate và hit@4 (`evaluation.confidence`, pipeline đầy đủ theo luật)
 
 `vec≥`, `bm25≥`: số câu có tín hiệu top-1 vượt ngưỡng gate (0.37 / 0.25). `bm25 trống`: không context nào trong top-4 có điểm BM25.
 
@@ -64,7 +64,7 @@ Mốc cho AC-02/AC-04: bản có dấu cho 8 + 12 = **20** câu không đáp án
 | `merge_words` | 101 | 48 | 73 |
 | `drop_punct` | 91 | 46 | 63 |
 
-## Tách phần do BM25 và do vector (`eval_retrieval`, `ptit_rag_300`)
+## Tách phần do BM25 và do vector (`evaluation.retrieval`, `ptit_rag_300`)
 
 Chỉ truy xuất, không gate. `bm25`/`vector`: một nhánh, gộp về chunk cha; `hybrid`: `Retriever.retrieve` (RRF, `hybrid_vector_weight=0.8`).
 
@@ -82,7 +82,7 @@ Chỉ truy xuất, không gate. `bm25`/`vector`: một nhánh, gộp về chunk 
 
 ```bash
 # từ backend/; báo cáo JSON (~2 MB/file) để ở backend/storage/eval/unaccented-query/ (không commit)
-python -m scripts.eval_retrieval --mode <bm25|vector|hybrid> --dataset tests/fixtures/ptit_rag_300.json \
+python -m evaluation.retrieval --mode <bm25|vector|hybrid> --dataset tests/fixtures/ptit_rag_300.json \
   --perturb <none|strip_all|strip_partial> --seed 20261121 \
   --output ../backend/storage/eval/unaccented-query/retrieval_<mode>_<perturb>.json
 ```
@@ -160,5 +160,5 @@ Không ngưỡng nào vừa đạt ≥ 255/300 vừa chặn hết `out_of_domain
 
 ## File
 
-- `baseline_none.json`, `baseline_strip_all.json`, `baseline_strip_partial.json`, `baseline_typo.json`: báo cáo `eval_confidence` (schema v2), có `cases[].signals`, `cases[].perturbations`, `cases[].original_question`, `summary`.
-- `folded_none.json`, `folded_strip_all.json`, `folded_strip_partial.json`, `folded_typo.json`: báo cáo `eval_confidence` schema v3 (thêm `signals.bm25_folded_norm`, `cases[].bm25_index`) sau S-03; `folded_strip_all.json` có `summary.sweep` (luật `bm25_or_folded`).
+- `baseline_none.json`, `baseline_strip_all.json`, `baseline_strip_partial.json`, `baseline_typo.json`: báo cáo `evaluation.confidence` (schema v2), có `cases[].signals`, `cases[].perturbations`, `cases[].original_question`, `summary`.
+- `folded_none.json`, `folded_strip_all.json`, `folded_strip_partial.json`, `folded_typo.json`: báo cáo `evaluation.confidence` schema v3 (thêm `signals.bm25_folded_norm`, `cases[].bm25_index`) sau S-03; `folded_strip_all.json` có `summary.sweep` (luật `bm25_or_folded`).

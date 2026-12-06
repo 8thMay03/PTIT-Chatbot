@@ -1,13 +1,13 @@
 # Schema test case v2
 
 Định dạng duy nhất cho mọi bộ câu đánh giá RAG. Loader:
-[`backend/scripts/eval_dataset.py`](../../backend/scripts/eval_dataset.py) — dùng bởi
-`eval_retrieval`, `eval_confidence`, `evaluate.py`, `evaluate_ragas`. Ví dụ đầy đủ:
+[`backend/evaluation/dataset.py`](../../backend/evaluation/dataset.py) — dùng bởi
+`evaluation.retrieval`, `evaluation.confidence`, `evaluation.answers`, `evaluation.ragas_eval`. Ví dụ đầy đủ:
 [`backend/tests/fixtures/eval_schema_v2_example.json`](../../backend/tests/fixtures/eval_schema_v2_example.json).
 
 ```powershell
 cd backend
-python -m scripts.eval_dataset validate tests\fixtures\eval_schema_v2_example.json
+python -m evaluation.dataset validate tests\fixtures\eval_schema_v2_example.json
 ```
 
 Loader chỉ nhận file có `schema_version: 2`. Định dạng v1 (mảng câu với `expected_terms`) và
@@ -16,8 +16,8 @@ ragas-1.0 (`samples` với `user_input`/`reference`) đã bị bỏ cùng các f
 
 ## Vì sao có v2
 
-- Cùng trường `expected_terms` mang hai nghĩa: `eval_retrieval`/`eval_confidence` tính trúng khi
-  context chứa **một** term, `evaluate.py` khi **một context chứa đủ** mọi term.
+- Cùng trường `expected_terms` mang hai nghĩa: `evaluation.retrieval`/`evaluation.confidence` tính trúng khi
+  context chứa **một** term, `evaluation.answers` khi **một context chứa đủ** mọi term.
 - Năm fixture dùng năm kiểu trường khác nhau (`question`/`user_input`, `reference_answer`/`reference`,
   `evidence` chuỗi tự do, `answerable/category/probe_terms`).
 - Không diễn đạt được: câu multi-hop (nhiều bước bằng chứng), cách viết tương đương (`05 ngày` /
@@ -99,7 +99,7 @@ Nhóm phải có `terms` hoặc `anchor`. Nên dùng **cả hai**: anchor xác �
 
 Lưu ý về `clause`: chất lượng `legal_clauses` phụ thuộc bản parse. Trên index LlamaParse hiện tại,
 chunk "3. Khối lượng học tập" của Điều 12 (Đăng ký học tập) có `legal_clauses` rỗng vì dòng "3."
-là heading. Kiểm tra bằng `eval_retrieval` trước khi neo Khoản; nếu không khớp, neo Điều + terms.
+là heading. Kiểm tra bằng `evaluation.retrieval` trước khi neo Khoản; nếu không khớp, neo Điều + terms.
 
 ## Chỉ số
 
@@ -110,12 +110,12 @@ Với từng nhóm, rank của nhóm = vị trí context đầu tiên (từ 1) t
 | hit@k, MRR | rank nhỏ nhất trong các nhóm | tương thích các báo cáo cũ |
 | coverage@k | tỉ lệ nhóm có rank ≤ k | mức phủ bằng chứng |
 | **all_groups@k** | tỉ lệ câu có **mọi** nhóm rank ≤ k | chỉ số chính cho multi-hop/so sánh |
-| `evaluate.py` hit | mọi nhóm nằm trong top-k | |
-| `evaluate.py` keyword recall | tỉ lệ slot (của mọi nhóm) xuất hiện trong câu trả lời | |
+| `evaluation.answers` hit | mọi nhóm nằm trong top-k | |
+| `evaluation.answers` keyword recall | tỉ lệ slot (của mọi nhóm) xuất hiện trong câu trả lời | |
 
 ## Dùng cho Ragas
 
-`evaluate_ragas` ánh xạ mỗi câu có đáp án sang mẫu Ragas: `query` → `user_input`,
+`evaluation.ragas_eval` ánh xạ mỗi câu có đáp án sang mẫu Ragas: `query` → `user_input`,
 `ground_truth` → `reference`, `reference_contexts[].content` → `reference_contexts`;
 `query_type`, `metadata.difficulty` và `split` được giữ để chia lát báo cáo. Câu
 `answerable: false` bị bỏ qua vì các metric Ragas cần câu trả lời tham chiếu.

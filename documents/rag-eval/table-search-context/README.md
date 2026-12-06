@@ -39,7 +39,7 @@ tự (tài liệu `.md`) và 822,7 → 938,6 (`.pdf`); dài nhất 2.874 ký t�
 
 ## Kết quả (cùng index, trước → sau)
 
-Lệnh: `python -m scripts.eval_retrieval --mode {bm25,hybrid} --dataset tests/fixtures/{ptit_ragas_100,table_questions}.json --output documents/rag-eval/table-search-context/{before,after}_*.json`.
+Lệnh: `python -m evaluation.retrieval --mode {bm25,hybrid} --dataset tests/fixtures/{ptit_ragas_100,table_questions}.json --output documents/rag-eval/table-search-context/{before,after}_*.json`.
 
 | Bộ câu hỏi | Chế độ | hit@4 trước → sau | MRR trước → sau |
 |---|---|---|---|
