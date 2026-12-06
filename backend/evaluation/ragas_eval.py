@@ -15,11 +15,11 @@ from typing import Any
 from app.core.config import settings
 from app.generation.rag_chain import RagChain, rag_chain
 from evaluation.dataset import SPLITS, Dataset, DatasetError, EvalCase, load_cases
-from evaluation.paths import BACKEND_DIR
 from evaluation.paths import DEFAULT_EXAMPLE_DATASET as DEFAULT_DATASET
+from evaluation.paths import DEFAULT_REPORTS_DIR
 from evaluation.run_info import build_run_metadata
 
-DEFAULT_REPORT = BACKEND_DIR / "report.json"
+DEFAULT_REPORT = DEFAULT_REPORTS_DIR / "ragas_report.json"
 METRIC_NAMES = (
     "context_precision",
     "context_recall",
