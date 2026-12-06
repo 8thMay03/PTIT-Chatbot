@@ -292,6 +292,7 @@ export interface ExperimentConfig {
   query_rewrite_use_llm: boolean;
   multi_query_enabled: boolean;
   multi_query_use_llm: boolean;
+  query_decomposition_enabled: boolean;
   retrieval_mode: "vector" | "bm25" | "hybrid";
   reranker_enabled: boolean;
   cache_enabled: boolean;

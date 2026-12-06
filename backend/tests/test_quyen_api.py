@@ -489,11 +489,13 @@ def test_config_experiment_flags_round_trip_and_clear_cache(api_db, admin_client
     calls = {"clear": 0}
     monkeypatch.setattr(answer_cache, "clear_all", lambda session: calls.__setitem__("clear", calls["clear"] + 1) or 0)
     original = (settings.retrieval_mode, settings.cache_enabled, settings.query_rewrite_use_llm, settings.multi_query_use_llm)
+    original_decomposition = settings.query_decomposition_enabled
     try:
         assert set(admin_client.get("/api/config").json()["experiment"]) == {
             "normalization_enabled", "follow_up_rewrite_enabled", "retrieval_mode",
             "reranker_enabled", "cache_enabled", "chunk_strategy",
             "query_correction_enabled", "query_rewrite_use_llm", "multi_query_enabled", "multi_query_use_llm",
+            "query_decomposition_enabled",
         }
         response = admin_client.put("/api/config", json={"experiment": {"retrieval_mode": "vector", "cache_enabled": False}})
         assert response.status_code == 200, response.text
@@ -510,6 +512,14 @@ def test_config_experiment_flags_round_trip_and_clear_cache(api_db, admin_client
         assert response.json()["experiment"]["multi_query_use_llm"] is False
         assert response.json()["retrieval"]["query_rewrite_use_llm"] is True
         assert settings.query_rewrite_use_llm is True
+
+        # Cờ phân rã câu hỏi cũng xoá bộ nhớ đệm như các cờ khác.
+        before = calls["clear"]
+        response = admin_client.put(
+            "/api/config", json={"retrieval": {"query_decomposition_enabled": not settings.query_decomposition_enabled}}
+        )
+        assert response.status_code == 200, response.text
+        assert calls["clear"] == before + 1
     finally:
         (
             settings.retrieval_mode,
@@ -517,6 +527,7 @@ def test_config_experiment_flags_round_trip_and_clear_cache(api_db, admin_client
             settings.query_rewrite_use_llm,
             settings.multi_query_use_llm,
         ) = original
+        settings.query_decomposition_enabled = original_decomposition
 
 
 def test_source_file_missing_on_disk_is_404(api_db, student_client, admin_client) -> None:

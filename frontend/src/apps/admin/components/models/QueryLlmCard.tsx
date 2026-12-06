@@ -20,8 +20,8 @@ const SELECT_CLASS =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60";
 
 /**
- * Thẻ "Mô hình xử lý truy vấn": hồ sơ LLM và mức suy luận cho sửa câu, viết lại truy vấn và
- * multi-query. Đổi ô nào là lưu ngay, như nút "Dùng hồ sơ này".
+ * Thẻ "Mô hình xử lý truy vấn": hồ sơ LLM và mức suy luận cho sửa câu, viết lại truy vấn, phân rã câu
+ * hỏi và multi-query. Đổi ô nào là lưu ngay, như nút "Dùng hồ sơ này".
  */
 export function QueryLlmCard({
   registry,
@@ -46,8 +46,9 @@ export function QueryLlmCard({
           {saving ? <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Đang lưu" /> : null}
         </CardTitle>
         <CardDescription className="text-[13px]">
-          Dùng cho sửa chính tả, viết lại truy vấn và multi-query trước khi tìm kiếm. Nên chọn mô hình nhỏ, nhanh, không
-          suy luận: các bước này giới hạn số token thấp nên mô hình suy luận dễ trả rỗng. Bật/tắt từng bước ở tab Chatbot.
+          Dùng cho sửa chính tả, viết lại truy vấn, phân rã câu hỏi và multi-query trước khi tìm kiếm. Nên chọn mô
+          hình nhỏ, nhanh, không suy luận: các bước này giới hạn số token thấp nên mô hình suy luận dễ trả rỗng.
+          Bật/tắt từng bước ở tab Chatbot.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2">

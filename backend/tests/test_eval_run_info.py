@@ -85,3 +85,17 @@ def test_build_run_metadata_supports_optional_split(
         include_split=True,
     )
     assert with_split["dataset"]["split"] == "test"
+
+
+def test_snapshot_config_records_query_decomposition(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "query_decomposition_enabled", True)
+    monkeypatch.setattr(settings, "query_decomposition_max_queries", 4)
+
+    snapshot = run_info.snapshot_config()
+
+    assert snapshot["query_decomposition_enabled"] is True
+    assert snapshot["query_decomposition_max_queries"] == 4
+    # Cờ cũ vẫn được ghi để so sánh được với báo cáo trước.
+    assert "multi_query_use_llm" in snapshot

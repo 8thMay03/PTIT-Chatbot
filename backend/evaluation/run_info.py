@@ -32,6 +32,8 @@ CONFIG_FIELDS = (
     "multi_query_enabled",
     "multi_query_use_llm",
     "multi_query_count",
+    "query_decomposition_enabled",
+    "query_decomposition_max_queries",
     # Model của các bước xử lý truy vấn; profile_id/provider/model None = dùng model chat.
     "query_llm_profile_id",
     "query_llm_provider",

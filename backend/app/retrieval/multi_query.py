@@ -57,3 +57,57 @@ def fuse_multi_query_results(
 def _maximum(current: object, candidate: object) -> float | None:
     values = [float(value) for value in (current, candidate) if value is not None]
     return max(values) if values else None
+
+
+# Điểm phải bảo toàn khi gộp chunk trùng: confidence gate (app.generation.confidence) đọc
+# tín hiệu mạnh nhất nên gộp phải giữ max, không được hạ thấp.
+_MERGED_SCORE_FIELDS = (
+    "score",
+    "vector_score",
+    "bm25_score",
+    "bm25_norm_score",
+    "bm25_folded_norm_score",
+    "rrf_score",
+    "rerank_score",
+)
+
+
+def merge_decomposed_results(result_sets: list[list[dict]], top_k: int) -> list[dict]:
+    """Trộn kết quả đã xếp hạng của từng truy vấn con theo round-robin, khử trùng lặp.
+
+    Lấy lần lượt hạng 1 của mọi truy vấn con, rồi hạng 2, ... cho tới khi đủ ``top_k``: mỗi ý
+    có suất như nhau nên một ý không chiếm hết ``top_k``. Chunk xuất hiện ở nhiều truy vấn con
+    chỉ vào một lần; bản đại diện là bản xuất hiện đầu tiên theo thứ tự round-robin (cùng
+    chunk/parent nên text và metadata giống nhau), còn mọi loại điểm giữ giá trị ``max``
+    (và cộng ``query_hits``) để ``assess_context`` nhận đúng tín hiệu mạnh nhất.
+    """
+
+    merged: dict[str, dict] = {}
+    order: list[str] = []
+    for depth in range(max((len(results) for results in result_sets), default=0)):
+        for results in result_sets:
+            if depth >= len(results):
+                continue
+            result = results[depth]
+            key = str(
+                result.get("parent_id")
+                or result.get("chunk_id")
+                or f"{result.get('document_id', '')}:{result.get('chunk_index', '')}"
+            )
+            entry = merged.get(key)
+            if entry is None:
+                merged[key] = {"result": result.copy(), "query_hits": 1}
+                order.append(key)
+                continue
+            entry["query_hits"] += 1
+            for field_name in _MERGED_SCORE_FIELDS:
+                entry["result"][field_name] = _maximum(
+                    entry["result"].get(field_name), result.get(field_name)
+                )
+
+    output = []
+    for key in order[: max(int(top_k), 0)]:
+        entry = merged[key]
+        entry["result"]["query_hits"] = entry["query_hits"]
+        output.append(entry["result"])
+    return output

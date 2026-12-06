@@ -475,3 +475,161 @@ def test_cli_accepts_chunk_strategy() -> None:
     assert "chunk_strategy" in CONFIG_FIELDS
     with pytest.raises(SystemExit):
         parse_args(["--chunk-strategy", "khac"])
+
+
+# ---------------------------------------------------------------------------
+# Phân rã câu hỏi (2026-12-06-query-decomposition)
+# ---------------------------------------------------------------------------
+def test_config_fields_include_query_decomposition(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import settings
+    from evaluation.retrieval import CONFIG_FIELDS, snapshot_config
+
+    assert "query_decomposition_enabled" in CONFIG_FIELDS
+    assert "query_decomposition_max_queries" in CONFIG_FIELDS
+
+    monkeypatch.setattr(settings, "query_decomposition_enabled", True)
+    monkeypatch.setattr(settings, "query_decomposition_max_queries", 4)
+    config = snapshot_config()
+    assert config["query_decomposition_enabled"] is True
+    assert config["query_decomposition_max_queries"] == 4
+
+
+def test_uses_llm_queries_includes_decomposition(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import settings
+    from evaluation.retrieval import uses_llm_queries
+
+    monkeypatch.setattr(settings, "query_correction_enabled", False)
+    monkeypatch.setattr(settings, "query_rewrite_use_llm", False)
+    monkeypatch.setattr(settings, "multi_query_use_llm", False)
+    monkeypatch.setattr(settings, "query_decomposition_enabled", False)
+    assert uses_llm_queries() is False
+
+    monkeypatch.setattr(settings, "query_decomposition_enabled", True)
+    # Phân rã câu hỏi gọi LLM nên không đoán trước truy vấn: không làm ấm cache trước.
+    assert uses_llm_queries() is True
+
+
+def test_decomposition_summary_counts_cases_and_latency() -> None:
+    from evaluation.retrieval import decomposition_summary
+
+    assert decomposition_summary([]) == {
+        "enabled": False,
+        "cases": 0,
+        "decomposed": 0,
+        "mean_sub_queries": 0.0,
+        "mean_latency_ms": None,
+        "reasons": {},
+    }
+
+    cases = [
+        {"decomposition": {"decomposed": True, "sub_queries": ["a", "b"], "reason": "decomposed", "elapsed_ms": 120.0}},
+        {"decomposition": {"decomposed": False, "sub_queries": [], "reason": "single_intent", "elapsed_ms": 80.0}},
+        {"decomposition": {"decomposed": True, "sub_queries": ["a", "b", "c"], "reason": "decomposed", "elapsed_ms": 100.0}},
+        {"id": "no-trace"},
+    ]
+
+    summary = decomposition_summary(cases)
+
+    assert summary["enabled"] is True
+    assert summary["cases"] == 3
+    assert summary["decomposed"] == 2
+    assert summary["mean_sub_queries"] == 2.5
+    assert summary["mean_latency_ms"] == 100.0
+    assert summary["reasons"] == {"decomposed": 2, "single_intent": 1}
+
+
+def test_print_summary_reports_decomposition(tmp_path: Path, capsys) -> None:
+    from evaluation.retrieval import print_summary
+
+    report = {
+        "mode": "full",
+        "eval": {"top_k": 4},
+        "dataset": {"cases": 2},
+        "elapsed_seconds": 1.0,
+        "corpus": {"fingerprint": "abc", "documents": 1, "chunks": 2, "embedded_chunks": 2, "chunk_strategy": "legal"},
+        "git": {},
+        "embedding": {"model": None},
+        "config": {"chunk_strategy": "legal"},
+        "metrics": {
+            "overall": {},
+            "by_diacritics": {},
+            "by_question_type": {},
+            "by_source": {},
+            "section_dominance": {"k": 4, "max_share": 0.0, "top": []},
+        },
+        "decomposition": {
+            "enabled": True,
+            "cases": 2,
+            "decomposed": 1,
+            "mean_sub_queries": 2.0,
+            "mean_latency_ms": 95.0,
+            "reasons": {"decomposed": 1, "single_intent": 1},
+        },
+    }
+
+    print_summary(report)
+
+    output = capsys.readouterr().out
+    assert "phân rã câu hỏi: 1/2 câu được tách" in output
+    assert "trung bình 2.00 truy vấn con" in output
+    assert "decomposed=1" in output
+
+
+def test_full_mode_decomposition_matches_rag_chain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chế độ full phải chạy cùng pipeline phân rã như ``RagChain.iter_answer_context``.
+
+    Chỉ thay các thành phần nặng (vector store, BM25, retriever, reranker) bằng stub: phần
+    điều phối phân rã / trộn round-robin là mã thật của ``evaluation.retrieval``.
+    """
+
+    import evaluation.retrieval as eval_retrieval
+    from app.core.config import settings
+    from app.generation.query_decomposer import QueryDecompositionResult
+
+    monkeypatch.setattr(settings, "query_decomposition_enabled", True)
+    monkeypatch.setattr(settings, "reranker_enabled", False)
+    monkeypatch.setattr(settings, "hybrid_candidate_multiplier", 1)
+
+    chunks = {
+        "ý một": [{"chunk_id": "a1", "text": "t", "score": 0.9, "vector_score": 0.9}],
+        "ý hai": [{"chunk_id": "b1", "text": "t", "score": 0.5, "vector_score": 0.5}],
+    }
+    seen: list[str] = []
+
+    class StubRetriever:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        def retrieve(self, query: str, top_k: int, dataset_ids=None) -> list[dict]:
+            seen.append(query)
+            return [dict(chunk) for chunk in chunks.get(query, [])][:top_k]
+
+    class StubDecomposer:
+        def decompose(self, query: str, budget=None) -> QueryDecompositionResult:
+            return QueryDecompositionResult(
+                sub_queries=["ý một", "ý hai"], decomposed=True, reason="decomposed"
+            )
+
+    monkeypatch.setattr("app.vectordb.create_vector_store", lambda: object())
+    monkeypatch.setattr("app.retrieval.bm25.BM25Search", lambda: object())
+    retriever_module = importlib.import_module("app.retrieval.retriever")
+    monkeypatch.setattr(retriever_module, "Retriever", StubRetriever)
+    monkeypatch.setattr(
+        "app.generation.query_rewriter.VietnameseQueryRewriter.rewrite",
+        lambda self, question, history=None, budget=None, correction=None: question,
+    )
+    monkeypatch.setattr(
+        "app.generation.query_decomposer.VietnameseQueryDecomposer", StubDecomposer
+    )
+
+    trace: dict = {}
+    retrieval_fn = eval_retrieval.build_retrieval_fn("full", top_k=2, embedding_model=object(), trace=trace)
+    contexts = retrieval_fn("câu ghép nhiều ý")
+
+    # Đã bỏ qua multi-query: mỗi truy vấn con được truy xuất đúng một lần.
+    assert seen == ["ý một", "ý hai"]
+    # Trộn round-robin giữ chunk của cả hai ý.
+    assert [context["chunk_id"] for context in contexts] == ["a1", "b1"]
+    assert trace["decomposition"]["decomposed"] is True
+    assert trace["decomposition"]["sub_queries"] == ["ý một", "ý hai"]
+    assert isinstance(trace["decomposition"]["elapsed_ms"], float)

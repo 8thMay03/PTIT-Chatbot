@@ -57,6 +57,7 @@ describe("ConfigPage", () => {
         query_rewrite_use_llm: false,
         multi_query_enabled: true,
         multi_query_use_llm: false,
+        query_decomposition_enabled: false,
         retrieval_mode: "hybrid",
         reranker_enabled: true,
         cache_enabled: true,
@@ -86,6 +87,7 @@ describe("ConfigPage", () => {
         query_rewrite_use_llm: false,
         multi_query_enabled: true,
         multi_query_use_llm: false,
+        query_decomposition_enabled: false,
         retrieval_mode: "vector",
         reranker_enabled: false,
         cache_enabled: true,
@@ -194,6 +196,35 @@ describe("ConfigPage", () => {
 
     await vi.waitFor(() =>
       expect(mockExperiment.save).toHaveBeenCalledWith(expect.objectContaining({ query_rewrite_use_llm: true }))
+    );
+  });
+
+  it("hiển thị công tắc tách câu hỏi nhiều ý và không có ô MAX_QUERIES trên tab Chatbot", async () => {
+    mockExperiment.save.mockImplementation(async (payload) => ({ experiment: payload }));
+    await act(async () => {
+      root.render(<ConfigPage />);
+    });
+
+    const switchButton = await vi.waitFor(
+      () => container.querySelector<HTMLButtonElement>('[aria-label="Tách câu hỏi nhiều ý"]')!
+    );
+    expect(switchButton.getAttribute("aria-checked")).toBe("false");
+    expect(container.textContent).toContain("QUERY_DECOMPOSITION_ENABLED");
+    // Giới hạn số truy vấn con vẫn ở `.env` / khối retrieval: tab Chatbot không có ô này.
+    expect(container.textContent).not.toContain("QUERY_DECOMPOSITION_MAX_QUERIES");
+
+    await act(async () => {
+      switchButton.click();
+    });
+    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    await act(async () => {
+      buttonByText(bar, "Lưu cấu hình")!.click();
+    });
+
+    await vi.waitFor(() =>
+      expect(mockExperiment.save).toHaveBeenCalledWith(
+        expect.objectContaining({ query_decomposition_enabled: true })
+      )
     );
   });
 });

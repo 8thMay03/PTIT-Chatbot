@@ -79,7 +79,14 @@ from evaluation.run_info import (
 )
 
 SCHEMA_VERSION = 1
-RETRIEVAL_STEPS = ("guardrail", "query_rewrite", "multi_query", "retrieve", "rerank")
+RETRIEVAL_STEPS = (
+    "guardrail",
+    "query_rewrite",
+    "query_decomposition",
+    "multi_query",
+    "retrieve",
+    "rerank",
+)
 # Trường context cần để dựng lại prompt + citation khi phát lại (không lưu điểm debug).
 REPLAY_FIELDS = (
     "chunk_id",
@@ -186,6 +193,14 @@ def summarize_retrieval(records: list[dict], top_k: int) -> dict:
         "latency_ms": latency,
         "quality": quality,
         "gate": gate,
+        "decomposition": {
+            # Số câu bộ phân rã tách được thành >= 2 ý (bỏ qua multi-query cho các câu đó).
+            "cases": sum(bool(item.get("query_decomposed")) for item in records),
+            # Số truy vấn con trung bình, chỉ tính các câu được tách.
+            "mean_sub_queries": mean_or_none(
+                [float(len(item.get("sub_queries") or [])) for item in records if item.get("query_decomposed")]
+            ),
+        },
         "by_query_type": {
             query_type: {
                 "cases": len(items),
@@ -395,6 +410,9 @@ def retrieve_case(chain: Any, case: EvalCase, top_k: int) -> dict:
         "confidence_reason": (debug.get("confidence") or {}).get("reason"),
         "rewritten_query": result.get("rewritten_query") or "",
         "retrieval_queries": debug.get("retrieval_queries") or [],
+        "query_decomposed": bool(debug.get("query_decomposed")),
+        "sub_queries": debug.get("sub_queries") or [],
+        "decomposition_reason": debug.get("decomposition_reason"),
         "first_hit_rank": rank,
         "matched_term": matched,
         "all_groups_rank": all_groups_rank(ranks) if ranks else None,
@@ -432,6 +450,11 @@ def run_retrieval(cases: list[EvalCase], top_k: int, warmup: int) -> list[dict]:
                     "latency_ms": {"total": None},
                     "guardrail_allowed": False,
                     "strong_context": False,
+                    "rewritten_query": "",
+                    "retrieval_queries": [],
+                    "query_decomposed": False,
+                    "sub_queries": [],
+                    "decomposition_reason": None,
                     "first_hit_rank": None,
                     "all_groups_rank": None,
                     "coverage": {f"coverage@{top_k}": 0.0},
@@ -771,6 +794,11 @@ def print_retrieval(report: dict) -> None:
     print(f"  câu không có đáp án bị chặn:      {_fmt(gate['unanswerable_block_rate'])}")
     print(f"  bị guardrail chặn:                {gate['guardrail_blocked']}")
     print(f"  cho qua nhưng thiếu bằng chứng:   {gate['passed_without_all_evidence']}")
+    decomposition = summary.get("decomposition") or {}
+    if decomposition.get("cases"):
+        print("\nPhân rã câu hỏi")
+        print(f"  câu được tách:                    {decomposition['cases']}")
+        print(f"  số truy vấn con trung bình:       {_fmt(decomposition['mean_sub_queries'], '.2f')}")
     if summary["by_query_type"]:
         print("\nTheo loại câu hỏi")
         for query_type, metrics in summary["by_query_type"].items():

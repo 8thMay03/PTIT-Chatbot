@@ -419,6 +419,58 @@ def test_query_correction_toggle_round_trips() -> None:
         settings.query_correction_enabled = original
 
 
+def test_query_decomposition_toggle_round_trips_in_both_blocks() -> None:
+    original_enabled = settings.query_decomposition_enabled
+    original_max = settings.query_decomposition_max_queries
+    try:
+        response = client.put("/api/config", json={"experiment": {"query_decomposition_enabled": True}})
+        assert response.status_code == 200, response.text
+        data = response.json()
+        # Tab Chatbot đọc khối experiment; client cũ đọc khối retrieval.
+        assert data["experiment"]["query_decomposition_enabled"] is True
+        assert data["retrieval"]["query_decomposition_enabled"] is True
+        assert settings.query_decomposition_enabled is True
+        assert client.get("/api/config").json()["experiment"]["query_decomposition_enabled"] is True
+
+        response = client.put(
+            "/api/config",
+            json={"retrieval": {"query_decomposition_enabled": False, "query_decomposition_max_queries": 4}},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["experiment"]["query_decomposition_enabled"] is False
+        assert data["retrieval"]["query_decomposition_enabled"] is False
+        assert data["retrieval"]["query_decomposition_max_queries"] == 4
+        assert settings.query_decomposition_max_queries == 4
+
+        # Bỏ khoá thì giữ nguyên; null cũng vậy (không phải ngưỡng có thể xoá).
+        response = client.put(
+            "/api/config", json={"retrieval": {"query_decomposition_enabled": None, "query_decomposition_max_queries": None}}
+        )
+        assert response.status_code == 200
+        assert settings.query_decomposition_max_queries == 4
+    finally:
+        settings.query_decomposition_enabled = original_enabled
+        settings.query_decomposition_max_queries = original_max
+
+
+@pytest.mark.parametrize(("sent", "stored"), [(1, 2), (0, 2), (2, 2), (5, 5), (6, 5), (9, 5)])
+def test_query_decomposition_max_queries_is_clamped(sent, stored) -> None:
+    original = settings.query_decomposition_max_queries
+    try:
+        response = client.put("/api/config", json={"retrieval": {"query_decomposition_max_queries": sent}})
+        assert response.status_code == 200, response.text
+        assert response.json()["retrieval"]["query_decomposition_max_queries"] == stored
+        assert settings.query_decomposition_max_queries == stored
+    finally:
+        settings.query_decomposition_max_queries = original
+
+
+def test_query_decomposition_defaults_are_off() -> None:
+    assert Settings().query_decomposition_enabled is False
+    assert Settings().query_decomposition_max_queries == 3
+
+
 def test_get_config_updated_at_is_null_then_iso_with_timezone(calibrated_gate, monkeypatch) -> None:
     from datetime import datetime
 
