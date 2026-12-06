@@ -52,6 +52,7 @@ from evaluation.retrieval import (
 from evaluation.run_info import (
     dataset_sha256,
     git_info,
+    llm_snapshot,
     snapshot_config,
     snapshot_corpus,
 )
@@ -479,22 +480,6 @@ def apply_overrides(pairs: list[str]) -> dict[str, Any]:
         setattr(settings, key, value)
         applied[key] = value
     return applied
-
-
-def llm_snapshot() -> dict:
-    """Provider/model LLM của bước sửa câu (không ghi key)."""
-
-    from app.core.config import settings
-
-    try:
-        from app.llm import get_llm_provider
-
-        provider = get_llm_provider()
-        model = getattr(provider, "model_name", None)
-        configured = provider.is_configured()
-    except Exception:  # noqa: BLE001 - chỉ để ghi báo cáo
-        model, configured = None, False
-    return {"provider": settings.llm_provider, "model": model, "configured": configured}
 
 
 def run(

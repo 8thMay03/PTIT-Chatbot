@@ -4,12 +4,14 @@ import argparse
 import json
 import re
 import sys
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import mean
 
 from app.generation.rag_chain import RagChain, rag_chain
 from evaluation.dataset import (
+    Dataset,
     EvalCase,
     all_groups_rank,
     group_ranks,
@@ -17,6 +19,7 @@ from evaluation.dataset import (
     slot_coverage,
 )
 from evaluation.paths import DEFAULT_EXAMPLE_DATASET as DEFAULT_DATASET
+from evaluation.run_info import build_run_metadata
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,14 @@ class CaseResult:
     error: str | None = None
 
 
+def _filter_faq_cases(dataset: Dataset) -> list[EvalCase]:
+    cases = [case for case in dataset.cases if case.answerable and case.evidence and case.answer_slots]
+    skipped = len(dataset.cases) - len(cases)
+    if skipped:
+        print(f"Skipped {skipped} cases without an answer or evidence terms.", file=sys.stderr)
+    return cases
+
+
 def load_faq_cases(path: Path) -> list[EvalCase]:
     """Load answerable schema v2 cases whose evidence has keyword terms.
 
@@ -42,12 +53,7 @@ def load_faq_cases(path: Path) -> list[EvalCase]:
     `evaluation.retrieval` / `evaluation.ragas_eval`.
     """
 
-    dataset = load_cases(path)
-    cases = [case for case in dataset.cases if case.answerable and case.evidence and case.answer_slots]
-    skipped = len(dataset.cases) - len(cases)
-    if skipped:
-        print(f"Skipped {skipped} cases without an answer or evidence terms.", file=sys.stderr)
-    return cases
+    return _filter_faq_cases(load_cases(path))
 
 
 def _citation_validity(answer: str, sources: list[dict]) -> float:
@@ -141,7 +147,7 @@ def _print_report(report: dict) -> None:
     print(f"  Errors:                  {summary['errors']}")
 
 
-def _parse_args() -> argparse.Namespace:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse and validate command-line options for the evaluation run."""
 
     parser = argparse.ArgumentParser(
@@ -152,7 +158,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, help="Optional JSON report path.")
     parser.add_argument("--fail-below-hit-rate", type=float)
     parser.add_argument("--fail-below-answer-quality", type=float)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not 1 <= args.top_k <= 10:
         parser.error("--top-k must be between 1 and 10")
     for option in ("fail_below_hit_rate", "fail_below_answer_quality"):
@@ -162,19 +168,32 @@ def _parse_args() -> argparse.Namespace:
     return args
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Run evaluation, optionally write JSON, and enforce configured CI thresholds."""
 
-    args = _parse_args()
-    dataset = load_faq_cases(args.dataset)
+    args = _parse_args(argv)
+    loaded = load_cases(args.dataset)
+    dataset = _filter_faq_cases(loaded)
+    started = time.monotonic()
     report = evaluate(dataset, rag_chain, args.top_k)
+    elapsed_seconds = time.monotonic() - started
     _print_report(report)
 
     if args.output:
+        payload = {
+            **build_run_metadata(
+                dataset_path=args.dataset,
+                dataset_name=loaded.name,
+                cases=len(dataset),
+                elapsed_seconds=elapsed_seconds,
+            ),
+            **report,
+        }
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2),
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
+            newline="\n",
         )
         print(f"\nWrote JSON report to {args.output}")
 

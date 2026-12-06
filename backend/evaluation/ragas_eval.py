@@ -14,9 +14,10 @@ from typing import Any
 
 from app.core.config import settings
 from app.generation.rag_chain import RagChain, rag_chain
-from evaluation.dataset import SPLITS, DatasetError, EvalCase, load_cases
+from evaluation.dataset import SPLITS, Dataset, DatasetError, EvalCase, load_cases
 from evaluation.paths import BACKEND_DIR
 from evaluation.paths import DEFAULT_EXAMPLE_DATASET as DEFAULT_DATASET
+from evaluation.run_info import build_run_metadata
 
 DEFAULT_REPORT = BACKEND_DIR / "report.json"
 METRIC_NAMES = (
@@ -602,6 +603,14 @@ def sample_from_case(case: EvalCase) -> dict:
     }
 
 
+def _samples_from_dataset(dataset: Dataset, *, split: str | None = None) -> list[dict]:
+    return [
+        sample_from_case(case)
+        for case in dataset.cases
+        if case.answerable and (split is None or case.split == split)
+    ]
+
+
 def load_dataset(path: Path, *, split: str | None = None) -> list[dict]:
     """Load a schema v2 dataset (``evaluation.dataset``) as Ragas samples.
 
@@ -612,11 +621,21 @@ def load_dataset(path: Path, *, split: str | None = None) -> list[dict]:
         dataset = load_cases(path)
     except DatasetError as exc:
         raise ValueError(str(exc)) from exc
-    return [
-        sample_from_case(case)
-        for case in dataset.cases
-        if case.answerable and (split is None or case.split == split)
-    ]
+    return _samples_from_dataset(dataset, split=split)
+
+
+def _judge_snapshot(args: argparse.Namespace) -> dict[str, Any]:
+    """Cấu hình judge/embedding cho báo cáo Ragas (không ghi API key)."""
+
+    return {
+        "judge_model": args.judge_model,
+        "judge_base_url": args.judge_base_url,
+        "judge_temperature": args.judge_temperature,
+        "judge_top_p": args.judge_top_p,
+        "judge_max_tokens": args.judge_max_tokens,
+        "embedding_model": args.embedding_model,
+        "embedding_base_url": args.embedding_base_url,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -624,10 +643,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = _parse_args(argv)
     try:
-        dataset = load_dataset(args.dataset, split=args.split)
-    except ValueError as exc:
+        loaded = load_cases(args.dataset)
+    except DatasetError as exc:
         print(f"Dataset error: {exc}", file=sys.stderr)
         return 1
+    dataset = _samples_from_dataset(loaded, split=args.split)
 
     if args.validate_only:
         split_note = f" (split={args.split})" if args.split else ""
@@ -649,6 +669,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
+    started = time.monotonic()
     report = asyncio.run(
         evaluate_ragas(
             dataset,
@@ -659,12 +680,26 @@ def main(argv: list[str] | None = None) -> int:
             concurrency=args.concurrency,
         )
     )
+    elapsed_seconds = time.monotonic() - started
     _print_report(report)
 
+    payload = {
+        **build_run_metadata(
+            dataset_path=args.dataset,
+            dataset_name=loaded.name,
+            cases=len(dataset),
+            elapsed_seconds=elapsed_seconds,
+            split=args.split,
+            include_split=True,
+        ),
+        "judge": _judge_snapshot(args),
+        **report,
+    }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2),
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     print(f"\nWrote JSON report to {args.output}")
 

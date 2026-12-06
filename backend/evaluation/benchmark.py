@@ -73,6 +73,7 @@ from evaluation.paths import DEFAULT_BENCHMARK_DATASET as DEFAULT_DATASET
 from evaluation.run_info import (
     dataset_sha256,
     git_info,
+    llm_snapshot,
     snapshot_config,
     snapshot_corpus,
 )
@@ -903,8 +904,6 @@ def main(argv: list[str] | None = None) -> int:
         report["cases"] = records
         printer = print_retrieval
     else:
-        from evaluation.confidence import llm_snapshot
-
         if replay:
             contexts_by_id, source = contexts_from_report(Path(args.contexts), cases, args.respect_gate)
         else:

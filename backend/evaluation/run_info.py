@@ -1,14 +1,16 @@
-"""Metadata của một lần chạy đánh giá: cấu hình, fingerprint kho tài liệu, git, hash dataset.
+"""Metadata của một lần chạy đánh giá: cấu hình, LLM, fingerprint kho tài liệu, git, hash dataset.
 
-Dùng chung bởi retrieval, confidence, citation_locators và benchmark để báo cáo so sánh được
-với nhau. ``app.*`` chỉ được import trong hàm (module nạp được khi không có DB).
+Dùng chung bởi retrieval, confidence, citation_locators, benchmark, answers và ragas_eval để báo cáo
+so sánh được với nhau. ``app.*`` chỉ được import trong hàm (module nạp được khi không có DB).
 """
 
 from __future__ import annotations
 
 import hashlib
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from evaluation.paths import REPO_ROOT
 
@@ -105,3 +107,49 @@ def git_info() -> dict:
 
 def dataset_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def llm_snapshot() -> dict:
+    """Provider/model LLM hiện tại (không ghi API key)."""
+
+    from app.core.config import settings
+
+    try:
+        from app.llm import get_llm_provider
+
+        provider = get_llm_provider()
+        model = getattr(provider, "model_name", None)
+        configured = provider.is_configured()
+    except Exception:  # noqa: BLE001 - chỉ để ghi báo cáo
+        model, configured = None, False
+    return {"provider": settings.llm_provider, "model": model, "configured": configured}
+
+
+def build_run_metadata(
+    *,
+    dataset_path: Path,
+    dataset_name: str | None,
+    cases: int,
+    elapsed_seconds: float,
+    split: str | None = None,
+    include_split: bool = False,
+) -> dict[str, Any]:
+    """Dựng khối metadata chạy chuẩn cho báo cáo JSON (không chứa API key/secret)."""
+
+    dataset_info: dict[str, Any] = {
+        "path": str(dataset_path),
+        "name": dataset_name,
+        "sha256": dataset_sha256(dataset_path),
+        "cases": cases,
+    }
+    if include_split:
+        dataset_info["split"] = split
+    return {
+        "created_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "elapsed_seconds": round(elapsed_seconds, 3),
+        "git": git_info(),
+        "dataset": dataset_info,
+        "corpus": snapshot_corpus(),
+        "config": snapshot_config(),
+        "llm": llm_snapshot(),
+    }
