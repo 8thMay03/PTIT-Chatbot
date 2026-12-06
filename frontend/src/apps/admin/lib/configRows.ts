@@ -5,6 +5,7 @@ type FlagKey =
   | "query_rewrite_use_llm"
   | "multi_query_enabled"
   | "multi_query_use_llm"
+  | "query_decomposition_enabled"
   | "reranker_enabled"
   | "cache_enabled";
 type ChoiceKey = "retrieval_mode" | "chunk_strategy";
@@ -50,6 +51,14 @@ export const CONFIG_ROWS: ConfigRow[] = [
     name: "MULTI_QUERY_USE_LLM",
     component: "bộ tạo nhiều truy vấn",
     note: "Chỉ có tác dụng khi bật Tạo nhiều truy vấn. Tắt thì tạo biến thể theo luật.",
+  },
+  {
+    kind: "flag",
+    key: "query_decomposition_enabled",
+    label: "Tách câu hỏi nhiều ý",
+    name: "QUERY_DECOMPOSITION_ENABLED",
+    component: "bộ phân rã câu hỏi",
+    note: "Tách câu ghép nhiều ý thành tối đa 3 truy vấn con, truy xuất và xếp hạng riêng từng ý. Bật thì câu đã tách bỏ qua Tạo nhiều truy vấn. Mỗi câu hỏi thêm một lần gọi LLM.",
   },
   {
     kind: "choice",

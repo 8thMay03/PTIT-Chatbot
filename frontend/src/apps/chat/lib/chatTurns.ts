@@ -47,6 +47,16 @@ function parseStepEvent(
       item: { step, status: "done", label: "Đã hiểu câu hỏi:", emphasis: query },
     };
   }
+  if (step === "query_decomposition") {
+    // Chỉ hiện khi câu được tách: câu đơn ý cũng phát event để đo nhưng không có gì để kể.
+    const subQueries = Array.isArray(detail.sub_queries)
+      ? detail.sub_queries.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : [];
+    if (detail.decomposed !== true || subQueries.length < 2) return { item: null };
+    return {
+      item: { step, status: "done", label: `Chia thành ${subQueries.length} ý tìm kiếm`, count: subQueries.length },
+    };
+  }
   if (step === "retrieve") {
     const count = Number(detail.candidate_count ?? 0);
     const docs = Array.isArray(detail.sources) ? detail.sources.length : 0;
