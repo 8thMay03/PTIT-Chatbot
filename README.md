@@ -639,6 +639,11 @@ python -m evaluation.ragas_eval `
   --output report-100.json
 ```
 
+Bộ test chuyên biệt trên Sổ tay D26 (cùng index với `ptit_d26_v2`), dùng với `--dataset` của `evaluation.benchmark`, `evaluation.retrieval` hoặc `evaluation.ragas_eval`:
+
+- `tests/fixtures/ptit_d26_multihop.json`: 34 câu multi-hop (2–3 nhóm bằng chứng ở các chunk khác nhau) và 4 câu near_miss; chỉ số chính là `all_groups@k`. BM25 nền: `all_groups@4` 0,29, `all_groups@10` 0,44.
+- `tests/fixtures/ptit_d26_global.json`: 21 câu global, mỗi câu có 5–9 nhóm bằng chứng (một nhóm cho mỗi ý chính) và `required_claims`; so `coverage@k` giữa các `--top-k`, `all_groups@k` gần như luôn bằng 0 ở top-k nhỏ. BM25 nền: `coverage@4` 0,24, `coverage@10` 0,44.
+
 ## Kết quả metrics
 
 Kết quả Ragas mới nhất được đo trên 50 câu hỏi, sử dụng `top_k=4`:
