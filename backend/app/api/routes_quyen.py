@@ -30,6 +30,7 @@ from app.db.models import (
     SuggestedQuestion,
     User,
 )
+from app.db.repositories import set_default_group
 from app.retrieval.bm25 import invalidate_bm25_cache
 
 router = APIRouter()
@@ -703,14 +704,8 @@ def update_knowledge_group(group_id: str, payload: KnowledgeGroupContactUpdate, 
         group.department = payload.department.strip()
     if payload.contact is not None:
         group.contact = payload.contact.strip() or None
-    if payload.is_default:
-        # Tối đa một nhóm mặc định (uq_knowledge_groups_default).
-        for other in session.scalars(select(Dataset).where(Dataset.is_default.is_(True), Dataset.id != group.id)):
-            other.is_default = False
-        session.flush()
-        group.is_default = True
-    elif payload.is_default is False:
-        group.is_default = False
+    if payload.is_default is not None:
+        set_default_group(session, group, payload.is_default)
     session.commit()
     return _group_payload(group)
 

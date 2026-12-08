@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { adminFeedback as adminFeedbackApi, documents as documentsApi } from "@/api/admin";
+import { onDocumentsChanged } from "@/apps/admin/lib/events";
 import { navigate, paths, type Route } from "@/apps/admin/lib/nav";
 
 const NAV = [
@@ -48,6 +49,19 @@ export function AdminLayout({
     }
     return () => controller.abort();
   }, [route.page]);
+
+  // Xóa cả nhóm ở /admin không đổi route.page nên phải tự tải lại số tài liệu.
+  useEffect(
+    () =>
+      onDocumentsChanged(() => {
+        if (typeof documentsApi?.list !== "function") return;
+        documentsApi
+          .list()
+          .then((res) => setDocCount(res.documents.length))
+          .catch(() => undefined);
+      }),
+    []
+  );
 
   return (
     <div className="flex h-dvh w-full bg-[var(--background)] text-[var(--foreground)]">

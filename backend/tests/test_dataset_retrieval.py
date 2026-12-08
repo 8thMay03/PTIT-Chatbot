@@ -95,6 +95,13 @@ def test_vector_and_bm25_filter_disabled_dataset():
         assert any(r["document_id"] == "d-on" for r in search.search("học phí", top_k=5))
         assert not any(r["document_id"] == "d-off" for r in search.search("học phí", top_k=5))
         assert search.search("học bổng", top_k=5, dataset_ids=[off_id]) == []
+        # Bật lại: vector thấy ngay, BM25 thấy sau khi hủy snapshot (route PATCH làm việc này).
+        with factory() as session:
+            update_dataset(session, off_id, enabled=True)
+            session.commit()
+        assert any(r["document_id"] == "d-off" for r in store.search(query_vec, top_k=5, dataset_ids=[off_id]))
+        invalidate_bm25_cache()
+        assert any(r["document_id"] == "d-off" for r in search.search("học bổng", top_k=5, dataset_ids=[off_id]))
     finally:
         bm25_module.SessionLocal = orig
         invalidate_bm25_cache()

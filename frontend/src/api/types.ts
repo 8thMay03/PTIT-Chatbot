@@ -269,6 +269,55 @@ export interface KnowledgeGroup {
   is_enabled: boolean;
 }
 
+/** Nhóm tri thức kèm thống kê (`/datasets`, tên API giữ "dataset" của bản cũ). */
+export interface DatasetItem {
+  id: string;
+  name: string;
+  description: string | null;
+  enabled: boolean;
+  department: string;
+  contact: string | null;
+  is_default: boolean;
+  document_count: number;
+  /** Số đoạn bộ `legal`. */
+  chunk_count: number;
+  pending_count: number;
+  stale_document_count: number;
+  stale_chunk_count: number;
+  size_bytes: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface DatasetCreatePayload {
+  name: string;
+  description?: string;
+  department: string;
+  contact?: string;
+  enabled?: boolean;
+  is_default?: boolean;
+}
+
+/** Chỉ gửi trường cần đổi; `clear_*` xóa mô tả/liên hệ về null. */
+export interface DatasetUpdatePayload {
+  name?: string;
+  description?: string;
+  clear_description?: boolean;
+  department?: string;
+  contact?: string;
+  clear_contact?: boolean;
+  enabled?: boolean;
+  is_default?: boolean;
+}
+
+export interface DatasetDeleteResult {
+  id: string;
+  deleted: boolean;
+  documents: number;
+  /** Số đoạn bộ `legal` đã xóa, khớp `DatasetItem.chunk_count`. */
+  chunks: number;
+}
+
 export interface FeedbackListItem {
   message_id: string;
   conversation_id: string;

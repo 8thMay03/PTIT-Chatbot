@@ -47,7 +47,7 @@ def test_no_dataset_is_created_implicitly_and_list_sorts_by_name():
     create_dataset(session, "Alpha")
     session.commit()
     assert [d.name for d in list_datasets(session)] == ["Alpha", "beta"]
-    assert all("is_default" not in p for p in list_datasets_with_stats(session))
+    assert all(p["is_default"] is False and p["department"] == "" for p in list_datasets_with_stats(session))
 
 
 def test_document_without_dataset_is_rejected():
@@ -121,9 +121,9 @@ def test_delete_legacy_default_dataset_and_missing():
     session.commit()
     save_parsed_document(session, _doc("d1", "default", "data/a.md"))
     session.commit()
-    count, source_paths, _vector_ids = delete_dataset_records(session, "default")
+    records = delete_dataset_records(session, "default")
     session.commit()
-    assert (count, source_paths) == (1, ["data/a.md"])
+    assert (records.documents, records.source_paths) == (1, ["data/a.md"])
     assert session.get(Dataset, "default") is None
     assert session.get(Document, "d1") is None
     try:
@@ -176,3 +176,29 @@ def test_pending_count_only_counts_needs_review():
     delete_document(session, "d-sup")
     session.commit()
     assert get_dataset_with_stats(session, ds.id)["document_count"] == 1
+
+
+def test_create_update_group_contact_and_single_default():
+    session = _session()
+    first = create_dataset(session, "Một", department=" Phòng Đào tạo ", contact="  ", is_default=True)
+    session.commit()
+    assert (first.department, first.contact, first.is_default, first.enabled) == ("Phòng Đào tạo", None, True, True)
+    second = create_dataset(session, "Hai", department="Phòng CTSV", enabled=False, is_default=True)
+    session.commit()
+    session.refresh(first)
+    assert (first.is_default, second.is_default, second.enabled) == (False, True, False)
+    update_dataset(session, first.id, contact="0243", is_default=True)
+    session.commit()
+    session.refresh(second)
+    assert (first.contact, first.is_default, second.is_default) == ("0243", True, False)
+    update_dataset(session, first.id, department="Phòng Khảo thí", is_default=False, _clear_contact=True)
+    session.commit()
+    assert (first.department, first.contact, first.is_default) == ("Phòng Khảo thí", None, False)
+    payload = get_dataset_with_stats(session, first.id)
+    assert (payload["department"], payload["contact"], payload["is_default"]) == ("Phòng Khảo thí", None, False)
+    for bad in ({"department": "x" * 151}, {"contact": "x" * 256}):
+        try:
+            update_dataset(session, first.id, **bad)
+            raise AssertionError(f"phải từ chối {bad}")
+        except ValueError:
+            session.rollback()

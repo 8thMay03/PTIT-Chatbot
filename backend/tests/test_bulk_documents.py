@@ -59,7 +59,7 @@ def test_bulk_delete_removes_documents_and_skips_superseded(login_admin, api_db,
     login_admin(client)
     _use_test_db(monkeypatch, api_db)
     try:
-        ds = client.post("/api/datasets", json={"name": "Xóa lô"}).json()["id"]
+        ds = client.post("/api/datasets", json={"name": "Xóa lô", "department": "Phòng Đào tạo"}).json()["id"]
         _seed(
             api_db,
             dataset_id=ds,
@@ -105,7 +105,7 @@ def test_bulk_delete_keeps_superseded_version_selected_with_its_replacement(logi
     login_admin(client)
     _use_test_db(monkeypatch, api_db)
     try:
-        ds = client.post("/api/datasets", json={"name": f"Phiên bản {order[0]}"}).json()["id"]
+        ds = client.post("/api/datasets", json={"name": f"Phiên bản {order[0]}", "department": "Phòng Đào tạo"}).json()["id"]
         _seed(api_db, dataset_id=ds, documents=[("d-old", "Bản cũ", "cũ", None), ("d-new", "Bản mới", "mới", None)])
         from app.db.models import Document
 
@@ -140,7 +140,7 @@ def test_bulk_parse_enqueues_jobs_and_skips(login_admin, api_db, monkeypatch):
     login_admin(client)
     _use_test_db(monkeypatch, api_db)
     try:
-        ds = client.post("/api/datasets", json={"name": "Trích xuất lô"}).json()["id"]
+        ds = client.post("/api/datasets", json={"name": "Trích xuất lô", "department": "Phòng Đào tạo"}).json()["id"]
         _seed(api_db, dataset_id=ds, documents=[("p-1", "Một", "nội dung", None), ("p-2", "Hai", "nội dung", None)])
         from app.db.models import Document
 
@@ -193,7 +193,7 @@ def test_bulk_embed_requires_chunks(login_admin, api_db, monkeypatch):
         from app.db.models import Document
         from app.db.repositories import ChunkRecord, replace_document_chunks
 
-        ds = client.post("/api/datasets", json={"name": "Nhúng lô"}).json()["id"]
+        ds = client.post("/api/datasets", json={"name": "Nhúng lô", "department": "Phòng Đào tạo"}).json()["id"]
         _seed(
             api_db,
             dataset_id=ds,
@@ -258,7 +258,7 @@ def test_bulk_embed_requires_chunks(login_admin, api_db, monkeypatch):
 def test_bulk_download_zip_skips_missing_files(login_admin, api_db):
     login_admin(client)
     try:
-        ds = client.post("/api/datasets", json={"name": "Tải lô"}).json()["id"]
+        ds = client.post("/api/datasets", json={"name": "Tải lô", "department": "Phòng Đào tạo"}).json()["id"]
         _seed(
             api_db,
             dataset_id=ds,
@@ -287,7 +287,7 @@ def test_bulk_download_zip_skips_missing_files(login_admin, api_db):
 def test_bulk_download_zip_original_files(login_admin, api_db, monkeypatch, tmp_path):
     login_admin(client)
     try:
-        ds = client.post("/api/datasets", json={"name": "Tải gốc"}).json()["id"]
+        ds = client.post("/api/datasets", json={"name": "Tải gốc", "department": "Phòng Đào tạo"}).json()["id"]
         _seed(api_db, dataset_id=ds, documents=[("o-1", "Bản gốc", "nội dung", None)])
         source = tmp_path / "ban-goc.pdf"
         source.write_bytes(b"%PDF-1.4")

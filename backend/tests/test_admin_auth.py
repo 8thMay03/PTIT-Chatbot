@@ -56,7 +56,7 @@ ADMIN_ROUTE_TABLE = [
     ("GET", "/api/documents/doc-404/markdown", {}),
     ("PUT", "/api/documents/doc-404/markdown", {"json": {"text": "# Sửa"}}),
     ("GET", "/api/datasets", {}),
-    ("POST", "/api/datasets", {"json": {"name": "Mới"}}),
+    ("POST", "/api/datasets", {"json": {"name": "Mới", "department": "Phòng Đào tạo"}}),
     ("GET", "/api/datasets/default", {}),
     ("PATCH", "/api/datasets/default", {"json": {"name": "Mặc định"}}),
     ("DELETE", "/api/datasets/default", {}),

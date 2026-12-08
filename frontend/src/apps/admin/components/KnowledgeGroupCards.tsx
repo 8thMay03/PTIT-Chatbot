@@ -1,7 +1,10 @@
 import { motion } from "motion/react";
+import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveGroupTone, useMotionPresets, type GroupTone } from "@/components/common";
+import { Button } from "@/components/ui/button";
 import type { DocumentItem, KnowledgeGroup } from "@/api/types";
+import { GroupActionsMenu } from "@/apps/admin/components/groups/GroupActionsMenu";
 
 const TONE_BAR: Record<GroupTone, string> = {
   hocphi: "bg-[var(--g-hocphi-fg)]",
@@ -20,18 +23,29 @@ function countFor(documents: DocumentItem[] | null, groupId: string) {
   };
 }
 
-/** Lưới nhóm tri thức. Mỗi card mở danh sách tài liệu của nhóm đó. */
+/**
+ * Lưới nhóm tri thức. Nút tên nhóm phủ cả thẻ để mở nhóm; nút `⋯` nằm trên lớp phủ đó
+ * nên không lồng `button` trong `button` và bấm menu không mở nhóm (D-06).
+ */
 export function KnowledgeGroupCards({
   groups,
+  loading,
   documents,
   onOpen,
+  onEdit,
+  onDelete,
+  onCreate,
 }: {
   groups: KnowledgeGroup[];
+  /** Danh sách nhóm đang tải lần đầu. */
+  loading: boolean;
   documents: DocumentItem[] | null;
   onOpen: (id: string) => void;
+  onEdit: (group: KnowledgeGroup) => void;
+  onDelete: (group: KnowledgeGroup) => void;
+  onCreate: () => void;
 }) {
   const presets = useMotionPresets();
-  const loading = documents === null && groups.length === 0;
 
   if (loading) {
     return (
@@ -47,7 +61,15 @@ export function KnowledgeGroupCards({
   }
 
   if (groups.length === 0) {
-    return <p className="text-[13px] text-[var(--muted-foreground)]">Chưa có nhóm tri thức.</p>;
+    return (
+      <div className="flex flex-col items-start gap-3 rounded-[var(--v2-radius-lg)] border border-dashed border-[var(--ui-border)] px-4 py-5">
+        <p className="text-[13px] text-[var(--muted-foreground)]">Chưa có nhóm tri thức.</p>
+        <Button type="button" variant="outline" size="sm" onClick={onCreate}>
+          <Plus className="size-4" aria-hidden="true" />
+          Thêm nhóm đầu tiên
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -56,10 +78,8 @@ export function KnowledgeGroupCards({
         const counts = countFor(documents, group.id);
         const tone = resolveGroupTone(group.name);
         return (
-          <motion.button
+          <motion.div
             key={group.id}
-            type="button"
-            onClick={() => onOpen(group.id)}
             initial={presets.reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
             animate={{
               opacity: 1,
@@ -73,7 +93,7 @@ export function KnowledgeGroupCards({
             whileTap={presets.reduced ? undefined : { scale: 0.99 }}
             transition={presets.spring}
             className={cn(
-              "group flex cursor-pointer flex-col overflow-hidden rounded-[var(--v2-radius-lg)] border border-[var(--ui-border)] bg-[var(--card)] p-0 text-left shadow-[var(--v2-shadow-xs)] transition-[box-shadow,border-color] duration-200 ease-out hover:border-[var(--foreground)]/18 hover:shadow-[var(--v2-shadow-md)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-ring)]",
+              "group relative flex flex-col overflow-hidden rounded-[var(--v2-radius-lg)] border border-[var(--ui-border)] bg-[var(--card)] text-left shadow-[var(--v2-shadow-xs)] transition-[box-shadow,border-color] duration-200 ease-out hover:border-[var(--foreground)]/18 hover:shadow-[var(--v2-shadow-md)] has-[[data-card-open]:focus-visible]:outline-2 has-[[data-card-open]:focus-visible]:outline-offset-2 has-[[data-card-open]:focus-visible]:outline-[var(--ui-ring)]",
               !group.is_enabled && "opacity-80"
             )}
           >
@@ -84,10 +104,17 @@ export function KnowledgeGroupCards({
               )}
               aria-hidden="true"
             />
-            <span className="flex min-w-0 flex-1 flex-col gap-2 px-4 pt-3 pb-4">
-              <span className="flex items-start justify-between gap-2">
-                <span className="text-[15px] font-semibold leading-5 text-[var(--foreground)]">{group.name}</span>
-                <span className="flex shrink-0 flex-wrap justify-end gap-1">
+            <div className="flex min-w-0 flex-1 flex-col gap-2 px-4 pt-3 pb-4">
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  data-card-open=""
+                  onClick={() => onOpen(group.id)}
+                  className="min-w-0 cursor-pointer text-left text-[15px] leading-5 font-semibold break-words text-[var(--foreground)] outline-none after:absolute after:inset-0 after:content-['']"
+                >
+                  {group.name}
+                </button>
+                <span className="-mt-1 -mr-2 flex shrink-0 items-center gap-1">
                   {group.is_default ? (
                     <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--primary)]">
                       Mặc định
@@ -98,8 +125,15 @@ export function KnowledgeGroupCards({
                       Đang tắt
                     </span>
                   ) : null}
+                  {/* z-10: nằm trên lớp phủ của nút mở nhóm. */}
+                  <GroupActionsMenu
+                    groupName={group.name}
+                    onEdit={() => onEdit(group)}
+                    onDelete={() => onDelete(group)}
+                    className="relative z-10"
+                  />
                 </span>
-              </span>
+              </div>
               <span className="text-[13px] leading-[18px] text-[var(--muted-foreground)]">
                 {group.department.trim() || "Chưa gán phòng ban"}
               </span>
@@ -114,8 +148,8 @@ export function KnowledgeGroupCards({
                   <span className="font-medium text-[var(--ui-warning)]">{counts.needsReview} chờ kiểm tra</span>
                 ) : null}
               </span>
-            </span>
-          </motion.button>
+            </div>
+          </motion.div>
         );
       })}
     </div>

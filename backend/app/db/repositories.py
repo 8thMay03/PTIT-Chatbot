@@ -24,20 +24,20 @@ from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
 
 
 class DatasetNotFound(RuntimeError):
-    """Dataset không tồn tại."""
+    """Nhóm tri thức không tồn tại."""
 
 
 class DatasetConflict(RuntimeError):
-    """Tên dataset trùng hoặc thao tác bị cấm (còn job)."""
+    """Tên nhóm trùng hoặc thao tác bị cấm (còn job)."""
 
 
 def validate_dataset_name(name: str) -> str:
     """Trim và kiểm tra tên dataset; raise ValueError (422) khi không hợp lệ."""
     cleaned = str(name or "").strip()
     if not cleaned or len(cleaned) > 100:
-        raise ValueError("Tên dataset phải từ 1 đến 100 ký tự.")
+        raise ValueError("Tên nhóm phải từ 1 đến 100 ký tự.")
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
-        raise ValueError("Tên dataset không được chứa ký tự điều khiển.")
+        raise ValueError("Tên nhóm không được chứa ký tự điều khiển.")
     return cleaned
 
 
@@ -48,8 +48,35 @@ def validate_dataset_description(description: str | None) -> str | None:
     if not text:
         return None
     if len(text) > 500:
-        raise ValueError("Mô tả dataset tối đa 500 ký tự.")
+        raise ValueError("Mô tả nhóm tối đa 500 ký tự.")
     return text
+
+
+def validate_group_department(department: str | None) -> str:
+    """Phòng ban phụ trách nhóm (QT2); rỗng được phép với dữ liệu cũ, API `/datasets` bắt buộc."""
+    text = str(department or "").strip()
+    if len(text) > 150:
+        raise ValueError("Phòng ban tối đa 150 ký tự.")
+    return text
+
+
+def validate_group_contact(contact: str | None) -> str | None:
+    text = str(contact or "").strip()
+    if len(text) > 255:
+        raise ValueError("Thông tin liên hệ tối đa 255 ký tự.")
+    return text or None
+
+
+def set_default_group(session: Session, group: Dataset, is_default: bool) -> None:
+    """Đặt/bỏ nhóm mặc định; tối đa một nhóm (uq_knowledge_groups_default)."""
+    if not is_default:
+        group.is_default = False
+        return
+    for other in session.scalars(select(Dataset).where(Dataset.is_default.is_(True), Dataset.id != group.id)):
+        other.is_default = False
+    # Bỏ cờ nhóm cũ trước khi bật nhóm mới để chỉ mục UNIQUE bộ phận không vi phạm.
+    session.flush()
+    group.is_default = True
 
 
 def get_dataset(session: Session, dataset_id: str) -> Dataset | None:
@@ -73,18 +100,33 @@ def list_datasets(session: Session) -> list[Dataset]:
     return rows
 
 
-def create_dataset(session: Session, name: str, description: str | None = None) -> Dataset:
+def create_dataset(
+    session: Session,
+    name: str,
+    description: str | None = None,
+    *,
+    department: str = "",
+    contact: str | None = None,
+    enabled: bool = True,
+    is_default: bool = False,
+) -> Dataset:
     cleaned = validate_dataset_name(name)
     if get_dataset_by_name_ci(session, cleaned) is not None:
-        raise DatasetConflict(f"Dataset “{cleaned}” đã tồn tại.")
+        raise DatasetConflict(f"Nhóm “{cleaned}” đã tồn tại.")
     dataset = Dataset(
         id=uuid4().hex,
         name=cleaned,
         description=validate_dataset_description(description),
-        enabled=True,
+        enabled=bool(enabled),
+        department=validate_group_department(department),
+        contact=validate_group_contact(contact),
+        is_default=False,
     )
     session.add(dataset)
     session.flush()
+    if is_default:
+        set_default_group(session, dataset, True)
+        session.flush()
     return dataset
 
 
@@ -95,16 +137,20 @@ def update_dataset(
     name: str | None = None,
     description: str | None = None,
     enabled: bool | None = None,
+    department: str | None = None,
+    contact: str | None = None,
+    is_default: bool | None = None,
     _clear_description: bool = False,
+    _clear_contact: bool = False,
 ) -> Dataset:
     dataset = session.get(Dataset, dataset_id)
     if dataset is None:
-        raise DatasetNotFound("Không tìm thấy dataset.")
+        raise DatasetNotFound("Không tìm thấy nhóm tri thức.")
     if name is not None:
         cleaned = validate_dataset_name(name)
         other = get_dataset_by_name_ci(session, cleaned)
         if other is not None and other.id != dataset.id:
-            raise DatasetConflict(f"Dataset “{cleaned}” đã tồn tại.")
+            raise DatasetConflict(f"Nhóm “{cleaned}” đã tồn tại.")
         dataset.name = cleaned
     if _clear_description or description is not None:
         dataset.description = validate_dataset_description(description) if not _clear_description else None
@@ -113,6 +159,12 @@ def update_dataset(
             # Bật/tắt nhóm đổi tập tài liệu được trả lời: hủy đệm của nhóm (QT6).
             invalidate_cache_for_groups(session, [dataset.id])
         dataset.enabled = bool(enabled)
+    if department is not None:
+        dataset.department = validate_group_department(department)
+    if _clear_contact or contact is not None:
+        dataset.contact = None if _clear_contact else validate_group_contact(contact)
+    if is_default is not None:
+        set_default_group(session, dataset, is_default)
     dataset.updated_at = datetime.now(timezone.utc)
     session.flush()
     return dataset
@@ -167,6 +219,9 @@ def serialize_dataset(
         "name": dataset.name,
         "description": dataset.description,
         "enabled": bool(dataset.enabled),
+        "department": dataset.department or "",
+        "contact": dataset.contact,
+        "is_default": bool(dataset.is_default),
         "document_count": document_count,
         "chunk_count": chunk_count,
         "pending_count": pending_count,
@@ -333,7 +388,7 @@ def replace_knowledge_base(
 ) -> None:
     for document in documents:
         if document.dataset_id is None:
-            raise ValueError(f"Tài liệu {document.source_path} chưa thuộc dataset nào.")
+            raise ValueError(f"Tài liệu {document.source_path} chưa thuộc nhóm tri thức nào.")
     clear_answer_cache(session)
     session.execute(delete(Document))
     session.flush()
@@ -463,7 +518,7 @@ def save_parsed_document(session: Session, document: DocumentRecord) -> Document
     existing = session.get(Document, document.id)
     if existing is None:
         if document.dataset_id is None:
-            raise ValueError(f"Tài liệu {document.source_path} chưa thuộc dataset nào.")
+            raise ValueError(f"Tài liệu {document.source_path} chưa thuộc nhóm tri thức nào.")
         existing = Document(
             id=document.id,
             dataset_id=document.dataset_id,
@@ -581,32 +636,90 @@ def apply_document_move(
     session.flush()
 
 
-def delete_dataset_records(session: Session, dataset_id: str) -> tuple[int, list[str], list[str]]:
-    """Xóa tài liệu + dataset trong một transaction; trả (số tài liệu, source_paths, vector_ids).
+@dataclass
+class DeletedDatasetRecords:
+    """Kết quả xóa nhóm trong DB; file nguồn và vector ngoài do pipeline xóa sau commit."""
 
-    Không xóa file/vector ngoài ở đây — pipeline làm sau commit.
+    documents: int
+    # Số đoạn bộ ``legal`` (khớp ``chunk_count`` của nhóm), không gồm bộ ``fixed``.
+    chunks: int
+    source_paths: list[str]
+    # Vector của mọi đoạn (cả ``legal`` lẫn ``fixed``).
+    vector_ids: list[str]
+
+
+def delete_dataset_records(session: Session, dataset_id: str) -> DeletedDatasetRecords:
+    """Xóa hẳn tài liệu + nhóm trong một transaction (không commit).
+
+    - Tài liệu nhóm khác trỏ ``supersedes_id`` vào tài liệu bị xóa mất liên kết (khóa ngoại
+      không có ON DELETE); nếu tài liệu bị xóa đang là bản thay thế hiện hành của một bản
+      ``superseded`` ở nhóm khác thì bản cũ được khôi phục trạng thái, như ``delete_document``.
+    - Câu hỏi gợi ý của nhóm còn nguyên, chỉ mất ``group_id``.
     """
+    from app.db.models import SuggestedQuestion
+
     dataset = session.get(Dataset, dataset_id)
     if dataset is None:
-        raise DatasetNotFound("Không tìm thấy dataset.")
+        raise DatasetNotFound("Không tìm thấy nhóm tri thức.")
     rows = list(
         session.execute(
-            select(Document.id, Document.source_path).where(Document.dataset_id == dataset_id)
+            select(Document.id, Document.source_path, Document.supersedes_id, Document.status).where(
+                Document.dataset_id == dataset_id
+            )
         )
     )
-    document_ids = [row[0] for row in rows]
-    source_paths = [row[1] for row in rows]
+    document_ids = [row.id for row in rows]
+    source_paths = [row.source_path for row in rows]
     vector_ids: list[str] = []
+    chunk_count = 0
     if document_ids:
-        invalidate_cache_for_documents(session, document_ids)
+        deleted = set(document_ids)
+        replaced_ids = {
+            row.supersedes_id
+            for row in rows
+            if row.supersedes_id is not None and row.supersedes_id not in deleted and row.status != "superseded"
+        }
+        replaced = (
+            [
+                document
+                for document in session.scalars(select(Document).where(Document.id.in_(replaced_ids)))
+                if document.status == "superseded"
+            ]
+            if replaced_ids
+            else []
+        )
+        invalidate_cache_for_documents(session, [*document_ids, *(document.id for document in replaced)])
+        session.execute(
+            update(Document).where(Document.supersedes_id.in_(document_ids)).values(supersedes_id=None)
+        )
+        for document in replaced:
+            has_chunks = (
+                session.scalar(select(Chunk.id).where(Chunk.document_id == document.id).limit(1))
+                is not None
+            )
+            document.status = "active" if has_chunks else "needs_review"
+            document.updated_at = datetime.now(timezone.utc)
         vector_ids = list(
             session.scalars(select(Chunk.vector_id).where(Chunk.document_id.in_(document_ids)))
         )
+        chunk_count = session.scalar(
+            select(func.count())
+            .select_from(Chunk)
+            .where(Chunk.document_id.in_(document_ids), Chunk.chunk_strategy == DEFAULT_CHUNK_STRATEGY)
+        ) or 0
         session.execute(delete(Document).where(Document.dataset_id == dataset_id))
         session.flush()
+    session.execute(
+        update(SuggestedQuestion).where(SuggestedQuestion.group_id == dataset_id).values(group_id=None)
+    )
     session.delete(dataset)
     session.flush()
-    return len(document_ids), source_paths, vector_ids
+    return DeletedDatasetRecords(
+        documents=len(document_ids),
+        chunks=chunk_count,
+        source_paths=source_paths,
+        vector_ids=vector_ids,
+    )
 
 
 def get_document_preview_text(session: Session, document_id: str, limit: int = 2500) -> str | None:

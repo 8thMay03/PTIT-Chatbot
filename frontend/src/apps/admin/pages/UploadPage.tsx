@@ -17,7 +17,7 @@ import { navigate, paths } from "@/apps/admin/lib/nav";
 
 /** Tải tệp và thông tin văn bản lên trước. Trích xuất là nút trên từng tài liệu. */
 export function UploadPage({ group }: { group?: string | null } = {}) {
-  const groups = useGroups();
+  const { groups, loading: groupsLoading, error: groupsError } = useGroups();
   const presets = useMotionPresets();
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -36,9 +36,12 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  // Chọn nhóm đầu tiên khi chưa chọn, hoặc khi `?group=` trỏ tới nhóm không còn (đã xóa).
   useEffect(() => {
-    if (!groupId && groups.length) setInfo((prev) => ({ ...prev, groupId: groups[0].id }));
-  }, [groupId, groups]);
+    if (groupsLoading || groupsError || groups.some((item) => item.id === groupId)) return;
+    const fallback = groups[0]?.id ?? "";
+    if (fallback !== groupId) setInfo((prev) => ({ ...prev, groupId: fallback }));
+  }, [groupId, groups, groupsLoading, groupsError]);
 
   const pick = (picked: File | null | undefined) => {
     if (!picked) return;
