@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     # Google Gemini Settings
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini-1.5-flash", alias="GEMINI_MODEL")
+    gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
 
     # Azure OpenAI Settings
     azure_openai_api_key: str | None = Field(default=None, alias="AZURE_OPENAI_API_KEY")

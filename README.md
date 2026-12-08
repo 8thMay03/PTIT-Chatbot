@@ -156,7 +156,7 @@ PTIT Chatbot/
 ├── data/                 # Tài liệu PTIT
 ├── frontend/             # React/Vite web application
 ├── docker-compose.yml    # Compose orchestration (PostgreSQL, Backend, Frontend)
-├── .env.example          # Mẫu biến môi trường Production & Dev
+├── .env.example          # Biến môi trường cần đặt để chạy (đầy đủ: docs/configuration.md)
 └── README.md
 ```
 
@@ -189,7 +189,7 @@ OPENAI_MODEL=gpt-4.1-mini
 # 2. Sử dụng Google Gemini
 # LLM_PROVIDER=gemini
 # GEMINI_API_KEY=your-gemini-api-key
-# GEMINI_MODEL=gemini-1.5-flash
+# GEMINI_MODEL=gemini-2.5-flash
 
 # 3. Sử dụng Azure OpenAI
 # LLM_PROVIDER=azure
@@ -214,7 +214,7 @@ EMBEDDING_MODEL=text-embedding-3-small
 
 Hệ thống cho phép chuyển đổi provider linh hoạt qua biến môi trường `LLM_PROVIDER` mà không cần thay đổi bất kỳ dòng code nào trong RAG chain.
 
-Các cấu hình RAG mặc định đã được khai báo trong `.env.example`.
+`.env.example` chỉ giữ biến cần đặt để chạy. Mọi biến khác (retrieval, reranker, chunking, parser, giới hạn chat, Ragas, …) đã có mặc định trong `backend/app/core/config.py` và được mô tả trong [`docs/configuration.md`](docs/configuration.md); giá trị admin lưu trên trang Config/Mô hình đè lên `.env`.
 
 ### 2. Chạy backend
 

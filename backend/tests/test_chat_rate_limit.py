@@ -26,7 +26,7 @@ from starlette.requests import Request
 from app.api import routes
 from app.api.schemas import ChatRequest
 from app.core import rate_limit, user_auth
-from app.core.config import PROJECT_ROOT, Settings, settings
+from app.core.config import settings
 from app.db.models import Conversation, Message
 from app.llm import CONTENT_DELTA, LLMStreamError, StreamDelta
 from app.main import app
@@ -550,22 +550,6 @@ def test_disabled_rate_limit_keeps_only_length_check(api_db, calls, monkeypatch)
         thread.join(10)
     assert rate_limit.chat_owner_limiter.tracked_keys() == 0
     assert rate_limit.chat_ip_limiter.tracked_keys() == 0
-
-
-def test_env_example_lists_every_chat_limit_setting_with_its_default() -> None:
-    fields = {
-        info.alias: name
-        for name, info in Settings.model_fields.items()
-        if name.startswith("chat_") and info.alias
-    }
-    assert len(fields) == 8
-    lines = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
-    values = dict(line.split("=", 1) for line in lines if line.split("=", 1)[0] in fields)
-
-    assert set(values) == set(fields)
-    parsed = Settings(_env_file=None, **values)
-    for alias, name in fields.items():
-        assert getattr(parsed, name) == Settings.model_fields[name].default, alias
 
 
 # ==========================================
