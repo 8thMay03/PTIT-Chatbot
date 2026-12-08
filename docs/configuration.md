@@ -55,7 +55,7 @@ Sửa câu, viết lại, phân rã và đa truy vấn bằng LLM có thể dùn
 
 ## Embedding
 
-Model nhúng được tạo một lần lúc khởi động và quyết định số chiều vector, nên đổi model (kể cả chọn hồ sơ embedding trên trang Mô hình) chỉ có hiệu lực ở lần khởi động sau và cần nhúng lại tài liệu.
+Mô hình nhúng được tạo ở lần dùng đầu rồi ghim lại: đổi các biến dưới đây khi đang chạy cần restart. Chọn hồ sơ embedding trên trang Mô hình thì thay mô hình ngay; đoạn có vector của mô hình cũ được đánh dấu cần nhúng lại (bấm **Nhúng**). Chưa có khoá thì app vẫn chạy, lưu khoá/chọn hồ sơ xong là dùng được, không cần restart.
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
@@ -67,7 +67,7 @@ Model nhúng được tạo một lần lúc khởi động và quyết định 
 | `EMBEDDING_DIMENSION` | (trống) |  | Số chiều model trả về; trống = `VECTOR_DIM`. Nhỏ hơn thì vector được đệm 0 (cosine không đổi), ví dụ voyage-4 hay bge-m3 = 1024. |
 | `EMBEDDING_BATCH_SIZE` | (trống) |  | Số đoạn mỗi request nhúng; trống = mặc định theo provider. Ollama CPU: thử `8`. |
 | `EMBEDDING_DOCUMENT_TIMEOUT_SECONDS` | `60.0` |  | Timeout (giây) mỗi request nhúng tài liệu. Ollama CPU: thử `180`. |
-| `EMBEDDING_PROFILE_ID` | (trống) | có | Hồ sơ embedding đang chọn; có hiệu lực ở lần khởi động sau. |
+| `EMBEDDING_PROFILE_ID` | (trống) | có | Hồ sơ embedding đang chọn trong kho mô hình; chỉ đổi qua giao diện. |
 | `VECTOR_DIM` | `1536` |  | Số chiều cột vector trong DB. Phải khớp schema. |
 
 ## Cơ sở dữ liệu

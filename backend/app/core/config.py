@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     # đổi qua UI; giá trị lưu ở app_config_overrides.
     llm_profile_id: str | None = Field(default=None, alias="LLM_PROFILE_ID")
     reranker_profile_id: str | None = Field(default=None, alias="RERANKER_PROFILE_ID")
-    # Embedding đã chọn chỉ có hiệu lực ở lần khởi động sau (embedder tạo một lần).
+    # Chọn profile embedding tạo lại embedder ngay (model_profiles._load_embedding).
     embedding_profile_id: str | None = Field(default=None, alias="EMBEDDING_PROFILE_ID")
     # Profile LLM riêng cho các bước xử lý truy vấn (sửa câu, rewrite, multi-query LLM);
     # None = dùng model chat. Các trường `query_llm_*` copy từ profile lúc chọn

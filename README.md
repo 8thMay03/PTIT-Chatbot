@@ -167,7 +167,7 @@ PTIT Chatbot/
 - Python 3.10 trở lên.
 - Node.js 18 trở lên.
 - npm.
-- OpenAI API key nếu sử dụng OpenAI cho embedding, sinh câu trả lời hoặc đánh giá Ragas.
+- API key của nhà cung cấp LLM/embedding (nhập trên trang quản trị), và OpenAI API key nếu chạy đánh giá Ragas mặc định.
 - Docker Desktop nếu chạy bằng Docker Compose.
 
 ### 1. Cấu hình môi trường
@@ -178,41 +178,17 @@ Tại thư mục gốc:
 Copy-Item .env.example .env
 ```
 
-Cập nhật cấu hình trong `.env`:
+Điền trong `.env` tối thiểu `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, `USER_SESSION_SECRET` và `CONFIG_ENCRYPTION_KEY` (lệnh sinh khoá có sẵn trong file). Sau khi chạy hệ thống, đăng nhập `/admin` và chọn LLM, mô hình nhúng, reranker cùng API key ở trang **Mô hình**; khoá được mã hoá bằng `CONFIG_ENCRYPTION_KEY` và lưu trong PostgreSQL. Khi chưa cấu hình LLM, câu trả lời chỉ trích các đoạn tìm được.
+
+Không dùng trang quản trị thì có thể đặt LLM bằng biến môi trường, ví dụ:
 
 ```env
-# 1. Sử dụng OpenAI (mặc định)
-LLM_PROVIDER=openai
+LLM_PROVIDER=openai            # openai | gemini | azure | openai_compatible
 OPENAI_API_KEY=your-openai-api-key
 OPENAI_MODEL=gpt-4.1-mini
-
-# 2. Sử dụng Google Gemini
-# LLM_PROVIDER=gemini
-# GEMINI_API_KEY=your-gemini-api-key
-# GEMINI_MODEL=gemini-2.5-flash
-
-# 3. Sử dụng Azure OpenAI
-# LLM_PROVIDER=azure
-# AZURE_OPENAI_API_KEY=your-azure-api-key
-# AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com/
-# AZURE_OPENAI_DEPLOYMENT_NAME=your-deployment-name
-# AZURE_OPENAI_API_VERSION=2024-02-15-preview
-
-# 4. Sử dụng mô hình cục bộ / OpenAI-Compatible (Ollama, vLLM, LocalAI)
-# LLM_PROVIDER=openai_compatible
-# OPENAI_COMPATIBLE_BASE_URL=http://localhost:11434/v1
-# OPENAI_COMPATIBLE_API_KEY=ollama
-# OPENAI_COMPATIBLE_MODEL=llama3
-
-# 5. Hồ sơ mô hình "Ollama (cục bộ)" (LLM/Embedding) gọi máy chủ này; admin không nhập URL/khoá,
-# danh sách mô hình tự tải khi chọn. docker-compose mặc định http://host.docker.internal:11434/v1.
-# OLLAMA_BASE_URL=http://localhost:11434/v1
-
-EMBEDDING_PROVIDER=openai
-EMBEDDING_MODEL=text-embedding-3-small
 ```
 
-Hệ thống cho phép chuyển đổi provider linh hoạt qua biến môi trường `LLM_PROVIDER` mà không cần thay đổi bất kỳ dòng code nào trong RAG chain.
+Biến cho Gemini, Azure, máy chủ tương thích OpenAI (Ollama, vLLM, LocalAI) và `OLLAMA_BASE_URL` của hồ sơ "Ollama (cục bộ)" nằm trong [`docs/configuration.md`](docs/configuration.md#llm-model-chat).
 
 `.env.example` chỉ giữ biến cần đặt để chạy. Mọi biến khác (retrieval, reranker, chunking, parser, giới hạn chat, Ragas, …) đã có mặc định trong `backend/app/core/config.py` và được mô tả trong [`docs/configuration.md`](docs/configuration.md); giá trị admin lưu trên trang Config/Mô hình đè lên `.env`.
 
