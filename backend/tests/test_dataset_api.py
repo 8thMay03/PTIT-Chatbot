@@ -8,53 +8,134 @@ client = TestClient(app)
 def test_dataset_crud_and_guards(login_admin, api_db, monkeypatch):
     login_admin(client)
     try:
-        # DB mới không tự tạo dataset nào.
+        # DB mới không tự tạo nhóm nào.
         response = client.get("/api/datasets")
         assert response.status_code == 200
         assert response.json()["datasets"] == []
 
-        # Tạo.
-        response = client.post("/api/datasets", json={"name": "Sổ tay", "description": "K2024"})
+        # Tạo: trim phòng ban/liên hệ, mặc định bật và không phải nhóm mặc định.
+        response = client.post(
+            "/api/datasets",
+            json={
+                "name": "Sổ tay",
+                "description": "K2024",
+                "department": " Phòng Đào tạo ",
+                "contact": " daotao@ptit.edu.vn ",
+            },
+        )
         assert response.status_code == 201, response.text
-        ds_id = response.json()["id"]
-        assert response.json()["document_count"] == 0
-        assert "is_default" not in response.json()
-        other_id = client.post("/api/datasets", json={"name": "Mặc định"}).json()["id"]
+        body = response.json()
+        ds_id = body["id"]
+        assert body["document_count"] == 0
+        assert (body["department"], body["contact"]) == ("Phòng Đào tạo", "daotao@ptit.edu.vn")
+        assert (body["enabled"], body["is_default"]) == (True, False)
+        # Tạo nhóm tắt sẵn và đặt làm mặc định; liên hệ rỗng → null.
+        response = client.post(
+            "/api/datasets",
+            json={"name": "Mặc định", "department": "Phòng CTSV", "contact": "  ", "enabled": False, "is_default": True},
+        )
+        assert response.status_code == 201, response.text
+        other_id = response.json()["id"]
+        assert (response.json()["enabled"], response.json()["is_default"], response.json()["contact"]) == (
+            False,
+            True,
+            None,
+        )
 
-        # Trùng tên (không phân biệt hoa/thường) → 409.
-        assert client.post("/api/datasets", json={"name": "sổ TAY"}).status_code == 409
-        # Tên quá dài / rỗng → 422.
-        assert client.post("/api/datasets", json={"name": "   "}).status_code == 422
-        assert client.post("/api/datasets", json={"name": "x" * 101}).status_code == 422
+        # Trùng tên (không phân biệt hoa/thường) → 409, thông báo không còn chữ "dataset".
+        response = client.post("/api/datasets", json={"name": "sổ TAY", "department": "X"})
+        assert response.status_code == 409
+        assert "dataset" not in response.json()["detail"].casefold()
+        assert "Nhóm" in response.json()["detail"]
+        # Tên rỗng/quá dài, thiếu/rỗng/quá dài phòng ban, liên hệ/mô tả quá dài → 422.
+        for payload in (
+            {"name": "   ", "department": "X"},
+            {"name": "x" * 101, "department": "X"},
+            {"name": "Mới"},
+            {"name": "Mới", "department": "   "},
+            {"name": "Mới", "department": "x" * 151},
+            {"name": "Mới", "department": "X", "contact": "x" * 256},
+            {"name": "Mới", "department": "X", "description": "x" * 501},
+        ):
+            response = client.post("/api/datasets", json=payload)
+            assert response.status_code == 422, payload
+            messages = " ".join(str(error.get("msg", "")) for error in response.json()["detail"])
+            assert "dataset" not in messages.casefold()
 
-        # Xem + sửa.
-        assert client.get(f"/api/datasets/{ds_id}").status_code == 200
-        assert client.get("/api/datasets/missing").status_code == 404
+        # Xem + sửa tên, mô tả, bật/tắt.
+        assert client.get(f"/api/datasets/{ds_id}").json()["department"] == "Phòng Đào tạo"
+        response = client.get("/api/datasets/missing")
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Không tìm thấy nhóm tri thức."
         response = client.patch(f"/api/datasets/{ds_id}", json={"name": "Quy chế", "enabled": False})
         assert response.status_code == 200
         assert response.json()["name"] == "Quy chế"
         assert response.json()["enabled"] is False
-        assert client.patch(f"/api/datasets/{ds_id}", json={"name": "Mặc định"}).status_code == 409
-        assert client.patch("/api/datasets/missing", json={"name": "X"}).status_code == 404
+        response = client.patch(f"/api/datasets/{ds_id}", json={"description": "Mới", "enabled": True})
+        assert (response.json()["description"], response.json()["enabled"]) == ("Mới", True)
+        assert client.patch(f"/api/datasets/{ds_id}", json={"clear_description": True}).json()["description"] is None
+        response = client.patch(f"/api/datasets/{ds_id}", json={"name": "mặc ĐỊNH"})
+        assert response.status_code == 409
+        assert "dataset" not in response.json()["detail"].casefold()
+        response = client.patch("/api/datasets/missing", json={"name": "X"})
+        assert response.status_code == 404
+        assert "dataset" not in response.json()["detail"].casefold()
 
-        # Dataset không tồn tại → 404.
-        assert client.delete("/api/datasets/missing").status_code == 404
-        # Xóa dataset rỗng: pipeline dùng SessionLocal (DB thật) nên mock để dùng api_db.
+        # Phòng ban, liên hệ (kể cả xóa về null).
+        response = client.patch(f"/api/datasets/{ds_id}", json={"department": "Phòng Khảo thí", "contact": "0243"})
+        assert (response.json()["department"], response.json()["contact"]) == ("Phòng Khảo thí", "0243")
+        assert client.patch(f"/api/datasets/{ds_id}", json={"department": "  "}).status_code == 422
+        assert client.patch(f"/api/datasets/{ds_id}", json={"department": "x" * 151}).status_code == 422
+        assert client.patch(f"/api/datasets/{ds_id}", json={"contact": "x" * 256}).status_code == 422
+        response = client.patch(f"/api/datasets/{ds_id}", json={"clear_contact": True})
+        assert response.json()["contact"] is None
+        assert response.json()["department"] == "Phòng Khảo thí"
+
+        # Nhóm mặc định: tối đa một nhóm; đặt nhóm khác thì bỏ cờ nhóm cũ.
+        def defaults():
+            return [item["id"] for item in client.get("/api/datasets").json()["datasets"] if item["is_default"]]
+
+        assert defaults() == [other_id]
+        assert client.patch(f"/api/datasets/{ds_id}", json={"is_default": True}).json()["is_default"] is True
+        assert defaults() == [ds_id]
+        assert client.patch(f"/api/datasets/{ds_id}", json={"is_default": False}).json()["is_default"] is False
+        assert defaults() == []
+        # Tạo nhóm mới làm mặc định cũng bỏ cờ nhóm đang mặc định.
+        client.patch(f"/api/datasets/{other_id}", json={"is_default": True})
+        third_id = client.post(
+            "/api/datasets", json={"name": "Thứ ba", "department": "Phòng Đào tạo", "is_default": True}
+        ).json()["id"]
+        assert defaults() == [third_id]
+        # /knowledge-groups thấy cùng dữ liệu và PATCH cũ vẫn dùng được (phòng ban rỗng vẫn nhận).
+        groups = {item["id"]: item for item in client.get("/api/knowledge-groups").json()}
+        assert groups[third_id]["is_default"] is True
+        assert groups[ds_id]["department"] == "Phòng Khảo thí"
+        response = client.patch(f"/api/knowledge-groups/{other_id}", json={"is_default": True, "department": ""})
+        assert response.status_code == 200
+        assert (response.json()["is_default"], response.json()["department"]) == (True, "")
+        assert defaults() == [other_id]
+
+        # Nhóm không tồn tại → 404.
+        response = client.delete("/api/datasets/missing")
+        assert response.status_code == 404
+        assert "dataset" not in response.json()["detail"].casefold()
+        # Xóa nhóm rỗng: pipeline dùng SessionLocal (DB thật) nên mock để dùng api_db.
         from app.db.repositories import delete_dataset_records
 
         def fake_delete(dataset_id: str):
             with api_db() as session:
-                count, _paths, _vecs = delete_dataset_records(session, dataset_id)
+                records = delete_dataset_records(session, dataset_id)
                 session.commit()
-            return {"id": dataset_id, "deleted": True, "documents": count}
+            return {"id": dataset_id, "deleted": True, "documents": records.documents, "chunks": records.chunks}
 
         monkeypatch.setattr("app.api.routes.ingestion_pipeline.delete_dataset", fake_delete)
         response = client.delete(f"/api/datasets/{ds_id}")
         assert response.status_code == 200
-        assert response.json()["documents"] == 0
+        assert response.json() == {"id": ds_id, "deleted": True, "documents": 0, "chunks": 0}
         assert client.get(f"/api/datasets/{ds_id}").status_code == 404
-        # Mọi dataset đều xóa được, kể cả dataset cuối cùng.
+        # Mọi nhóm đều xóa được, kể cả nhóm mặc định và nhóm cuối cùng.
         assert client.delete(f"/api/datasets/{other_id}").status_code == 200
+        assert client.delete(f"/api/datasets/{third_id}").status_code == 200
         assert client.get("/api/datasets").json()["datasets"] == []
     finally:
         client.cookies.clear()
@@ -63,8 +144,8 @@ def test_dataset_crud_and_guards(login_admin, api_db, monkeypatch):
 def test_documents_filter_and_upload_dataset(login_admin, api_db, monkeypatch):
     login_admin(client)
     try:
-        ds_id = client.post("/api/datasets", json={"name": "Lọc"}).json()["id"]
-        other_id = client.post("/api/datasets", json={"name": "Khác"}).json()["id"]
+        ds_id = client.post("/api/datasets", json={"name": "Lọc", "department": "Phòng Đào tạo"}).json()["id"]
+        other_id = client.post("/api/datasets", json={"name": "Khác", "department": "Phòng Đào tạo"}).json()["id"]
         # Seed tài liệu trực tiếp vào test DB (upload chạy job nền bất đồng bộ).
         from app.db.repositories import DocumentRecord, save_parsed_document
 
@@ -137,8 +218,8 @@ def test_documents_filter_and_upload_dataset(login_admin, api_db, monkeypatch):
 def test_move_documents_api(login_admin, api_db):
     login_admin(client)
     try:
-        src = client.post("/api/datasets", json={"name": "Nguồn"}).json()["id"]
-        dst = client.post("/api/datasets", json={"name": "Đích"}).json()["id"]
+        src = client.post("/api/datasets", json={"name": "Nguồn", "department": "Phòng Đào tạo"}).json()["id"]
+        dst = client.post("/api/datasets", json={"name": "Đích", "department": "Phòng Đào tạo"}).json()["id"]
         assert client.post("/api/documents/move", json={"document_ids": [], "dataset_id": dst}).status_code == 422
         assert client.post("/api/documents/move", json={"document_ids": ["x"], "dataset_id": "missing"}).status_code == 404
     finally:
@@ -156,8 +237,8 @@ def test_toggle_dataset_refreshes_shared_bm25_index(login_admin, api_db, monkeyp
 
     login_admin(client)
     try:
-        ds_id = client.post("/api/datasets", json={"name": "Học bổng"}).json()["id"]
-        other_id = client.post("/api/datasets", json={"name": "Chung"}).json()["id"]
+        ds_id = client.post("/api/datasets", json={"name": "Học bổng", "department": "Phòng Đào tạo"}).json()["id"]
+        other_id = client.post("/api/datasets", json={"name": "Chung", "department": "Phòng Đào tạo"}).json()["id"]
         # BM25 cần ≥3 tài liệu để IDF của từ hiếm > 0.
         docs = [
             (ds_id, "d-hb", "học bổng khuyến khích"),

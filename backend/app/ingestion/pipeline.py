@@ -299,7 +299,7 @@ class IngestionPipeline:
                 from app.db.models import Dataset as _Dataset
 
                 if session.get(_Dataset, dataset_id) is None:
-                    raise DatasetNotFound("Không tìm thấy dataset.")
+                    raise DatasetNotFound("Không tìm thấy nhóm tri thức.")
                 if _same_name_document(session, dataset_id, staged_path.name) is not None:
                     raise DocumentStateError(
                         f"Nhóm đã có tài liệu “{staged_path.name}”. Hãy đổi tên tệp hoặc xóa bản cũ."
@@ -428,7 +428,7 @@ class IngestionPipeline:
                 from app.db.models import Dataset as _Dataset
 
                 if session.get(_Dataset, dataset_id) is None:
-                    raise DatasetNotFound("Không tìm thấy dataset.")
+                    raise DatasetNotFound("Không tìm thấy nhóm tri thức.")
             if document_id is None:
                 # A repaired source path can differ from the path that originally
                 # generated the stored ID. Reuse that identity for uploads as well.
@@ -445,7 +445,7 @@ class IngestionPipeline:
                 # A background parse must not recreate a document deleted while
                 # the parser was running. Dataset may itself have been deleted.
                 if dataset_id is not None:
-                    raise DatasetNotFound("Dataset đã bị xóa trong lúc parse; hãy tải lại danh sách.")
+                    raise DatasetNotFound("Nhóm tri thức đã bị xóa trong lúc parse; hãy tải lại danh sách.")
                 raise DocumentStateError("Tài liệu đã bị xóa trong lúc parse; hãy tải lại danh sách.")
             resolved_dataset = dataset_id
             if document_id is not None and dataset_id is None:
@@ -453,7 +453,7 @@ class IngestionPipeline:
                 if existing_doc is not None:
                     resolved_dataset = existing_doc.dataset_id
             if resolved_dataset is None:
-                raise DocumentStateError("Tài liệu chưa thuộc dataset nào.")
+                raise DocumentStateError("Tài liệu chưa thuộc nhóm tri thức nào.")
             record = _document_record(
                 document,
                 document_id=document_id,
@@ -556,7 +556,7 @@ class IngestionPipeline:
                 from app.db.models import Dataset as _Dataset
 
                 if session.get(_Dataset, dataset_id) is None:
-                    raise DatasetNotFound("Không tìm thấy dataset.")
+                    raise DatasetNotFound("Không tìm thấy nhóm tri thức.")
                 query = query.where(Document.dataset_id == dataset_id)
             documents = session.scalars(query).all()
             parsed = [_ParsedDocument.from_model(item) for item in documents if item.parsed_text is not None]
@@ -740,7 +740,7 @@ class IngestionPipeline:
         return {"deleted": deleted, "skipped": skipped}
 
     def delete_dataset(self, dataset_id: str) -> dict:
-        """Xóa dataset cùng tài liệu, chunk và file nguồn (sau commit)."""
+        """Xóa hẳn nhóm cùng tài liệu, đoạn, vector và file nguồn (file/vector sau commit)."""
         from app.ingestion.jobs import parse_jobs as _parse_jobs
 
         init_db()
@@ -748,17 +748,22 @@ class IngestionPipeline:
             from app.db.models import Dataset as _Dataset
 
             if session.get(_Dataset, dataset_id) is None:
-                raise DatasetNotFound("Không tìm thấy dataset.")
+                raise DatasetNotFound("Không tìm thấy nhóm tri thức.")
             doc_ids = list(
                 session.scalars(select(Document.id).where(Document.dataset_id == dataset_id))
             )
-            for doc_id in doc_ids:
-                if _parse_jobs.active_for_document(doc_id) is not None:
-                    raise DatasetConflict(
-                        "Dataset còn tài liệu đang parse; hãy chờ job hiện tại xong."
-                    )
-            count, source_paths, vector_ids = delete_dataset_records(session, dataset_id)
+            # Job tải lên chưa có document_id nên phải tra cả theo nhóm; job nhúng không chặn.
+            busy = any(
+                job.kind != "embed"
+                for job in _parse_jobs.list(dataset_id=dataset_id, active_only=True, limit=10_000)
+            ) or any(_parse_jobs.active_for_document(doc_id) is not None for doc_id in doc_ids)
+            if busy:
+                raise DatasetConflict(
+                    "Nhóm còn tài liệu đang tải lên, xử lý hoặc trích xuất; hãy chờ job hiện tại xong."
+                )
+            records = delete_dataset_records(session, dataset_id)
             session.commit()
+        source_paths, vector_ids = records.source_paths, records.vector_ids
 
         for source_path in source_paths:
             delete_source_file(source_path)
@@ -777,7 +782,12 @@ class IngestionPipeline:
         if self._uses_external_store() and vector_ids:
             self.vector_store.delete(vector_ids)
         invalidate_bm25_cache()
-        return {"id": dataset_id, "deleted": True, "documents": count}
+        return {
+            "id": dataset_id,
+            "deleted": True,
+            "documents": records.documents,
+            "chunks": records.chunks,
+        }
 
     def move_documents(self, document_ids: list[str], target_id: str) -> dict:
         """Chuyển tài liệu sang dataset khác, giữ nguyên id/chunk/embedding."""
@@ -790,7 +800,7 @@ class IngestionPipeline:
             from app.db.models import Dataset as _Dataset
 
             if session.get(_Dataset, target_id) is None:
-                raise DatasetNotFound("Không tìm thấy dataset đích.")
+                raise DatasetNotFound("Không tìm thấy nhóm tri thức đích.")
             documents = get_documents_by_ids(session, list(dict.fromkeys(document_ids)))
             if len(documents) != len(set(document_ids)):
                 raise DatasetNotFound("Không tìm thấy một số tài liệu cần chuyển.")
@@ -813,7 +823,7 @@ class IngestionPipeline:
                 owner = existing_names.get(lowered)
                 if owner is not None and owner not in {d.id for d in documents}:
                     raise DatasetConflict(
-                        f"Dataset đích đã có file “{Path(document.source_path).name}”."
+                        f"Nhóm đích đã có file “{Path(document.source_path).name}”."
                     )
                 moving_names[lowered] = document.id
 
@@ -837,7 +847,7 @@ class IngestionPipeline:
                     if src is not None and src.is_file():
                         if dest.exists():
                             raise DatasetConflict(
-                                f"Dataset đích đã có file “{dest.name}”."
+                                f"Nhóm đích đã có file “{dest.name}”."
                             )
                         try:
                             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -879,7 +889,7 @@ class IngestionPipeline:
             from app.db.models import Dataset as _Dataset
 
             if session.get(_Dataset, dataset_id) is None:
-                raise DatasetNotFound("Không tìm thấy dataset.")
+                raise DatasetNotFound("Không tìm thấy nhóm tri thức.")
             rows = session.execute(
                 select(
                     Document.id,
@@ -1112,7 +1122,7 @@ def _resolve_identity(
     identities: dict[str, tuple[str, str]],
     known_datasets: set[str],
 ) -> tuple[str | None, str] | None:
-    """(document_id|None, dataset_id) của một file khi quét kho; None nếu chưa thuộc dataset nào.
+    """(document_id|None, dataset_id) của một file khi quét kho; None nếu chưa thuộc nhóm tri thức nào.
 
     Tài liệu đã có trong DB giữ dataset cũ; file mới chỉ nhận khi nằm dưới
     datasets/<id>/ của một dataset tồn tại, còn lại bị bỏ qua.
@@ -1124,7 +1134,7 @@ def _resolve_identity(
     inferred = dataset_id_from_path(path)
     if inferred is not None and inferred in known_datasets:
         return None, inferred
-    logger.warning("Bỏ qua %s: file chưa thuộc dataset nào.", source_path)
+    logger.warning("Bỏ qua %s: file chưa thuộc nhóm tri thức nào.", source_path)
     return None
 
 

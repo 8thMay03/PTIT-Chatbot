@@ -35,7 +35,7 @@ function MetaItem({ label, value }: { label: string; value: string }) {
 
 /** A6: chi tiết tài liệu — bản gốc và các đoạn đã chia (UC07 b7). Thao tác sửa/xóa/nâng phiên bản nằm ở menu từng hàng trong danh sách. */
 export function DocumentPage({ id }: { id: string }) {
-  const groups = useGroups();
+  const { groups } = useGroups();
   const presets = useMotionPresets();
   const [meta, setMeta] = useState<DocumentMetadata | null>(null);
   const [chunks, setChunks] = useState<DocumentChunks | null>(null);

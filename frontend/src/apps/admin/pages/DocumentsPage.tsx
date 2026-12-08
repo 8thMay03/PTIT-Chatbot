@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronLeft, Loader2, Upload } from "lucide-react";
+import { AlertTriangle, ChevronLeft, FolderX, Loader2, Plus, Upload } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { ErrorAlert, useMotionPresets } from "@/components/common";
@@ -7,7 +7,15 @@ import { Button } from "@/components/ui/button";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import { notify } from "@/lib/notify";
-import type { BulkDeleteResult, BulkDownloadKind, DocumentItem, DocumentMetadata, DocumentStatus } from "@/api/types";
+import type {
+  BulkDeleteResult,
+  BulkDownloadKind,
+  DatasetDeleteResult,
+  DatasetItem,
+  DocumentItem,
+  DocumentMetadata,
+  DocumentStatus,
+} from "@/api/types";
 import { BulkDeleteDialog, BulkParseDialog } from "@/apps/admin/components/BulkActionDialogs";
 import { BulkToolbar } from "@/apps/admin/components/BulkToolbar";
 import { DeleteDocumentDialog } from "@/apps/admin/components/DeleteDocumentDialog";
@@ -15,18 +23,22 @@ import { ExtractJobsPanel } from "@/apps/admin/components/ExtractJobsPanel";
 import { ParseDocumentDialog } from "@/apps/admin/components/ParseDocumentDialog";
 import { DocumentsTable, type InlineEdit } from "@/apps/admin/components/DocumentsTable";
 import { EditMetadataSheet } from "@/apps/admin/components/EditMetadataSheet";
+import { DeleteGroupDialog } from "@/apps/admin/components/groups/DeleteGroupDialog";
+import { GroupActionsMenu } from "@/apps/admin/components/groups/GroupActionsMenu";
+import { GroupFormDialog } from "@/apps/admin/components/groups/GroupFormDialog";
 import { KnowledgeGroupCards } from "@/apps/admin/components/KnowledgeGroupCards";
 import { MoveDocumentDialog } from "@/apps/admin/components/MoveDocumentDialog";
 import { VersionDialog } from "@/apps/admin/components/VersionDialog";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import { useDocumentSelection } from "@/apps/admin/hooks/useDocumentSelection";
+import { notifyDocumentsChanged } from "@/apps/admin/lib/events";
 import { goBack, navigate, paths, useRoute } from "@/apps/admin/lib/nav";
 
 type TabFilter = "all" | DocumentStatus;
 
 /** A3: lưới nhóm tri thức; mở một nhóm thì quản lý tài liệu của nhóm đó (UC07, CN07). */
 export function DocumentsPage() {
-  const groups = useGroups();
+  const { groups, loading: groupsLoading, error: groupsError, reload: reloadGroups } = useGroups();
   const route = useRoute();
   const groupId = route.page === "documents" ? route.groupId : null;
   const [items, setItems] = useState<DocumentItem[] | null>(null);
@@ -43,6 +55,12 @@ export function DocumentsPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   // Tăng sau mỗi lần tải lại danh sách để lựa chọn hàng loạt không sống qua dữ liệu mới.
   const [loadSeq, setLoadSeq] = useState(0);
+  // Giữ groupId khi đóng để tiêu đề hộp thoại không đổi trong lúc chạy hiệu ứng đóng.
+  const [groupForm, setGroupForm] = useState<{ open: boolean; groupId: string | null }>({
+    open: false,
+    groupId: null,
+  });
+  const [deletingGroup, setDeletingGroup] = useState<string | null>(null);
 
   const load = useCallback((signal?: AbortSignal) => {
     return documentsApi
@@ -66,6 +84,8 @@ export function DocumentsPage() {
   }, [groupId]);
 
   const selected = groups.find((group) => group.id === groupId) ?? null;
+  // Chỉ kết luận "không tìm thấy" khi danh sách nhóm đã tải xong và không lỗi.
+  const groupMissing = groupId !== null && !selected && !groupsLoading && !groupsError;
   const groupName = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
 
   const scoped = useMemo(
@@ -109,6 +129,21 @@ export function DocumentsPage() {
 
   const backToGroups = () => {
     goBack(paths.documents);
+  };
+
+  const finishGroupSave = (saved: DatasetItem, created: boolean) => {
+    setGroupForm((prev) => ({ ...prev, open: false }));
+    notify.success(created ? `Đã tạo nhóm “${saved.name}”` : `Đã lưu nhóm “${saved.name}”`);
+    void reloadGroups();
+  };
+
+  const finishGroupDelete = (result: DatasetDeleteResult, group: DatasetItem) => {
+    setDeletingGroup(null);
+    notify.success(`Đã xóa nhóm “${group.name}”`, `Đã xóa ${result.documents} tài liệu và ${result.chunks} đoạn.`);
+    if (groupId === result.id) goBack(paths.documents);
+    void reloadGroups();
+    void load();
+    notifyDocumentsChanged();
   };
 
   // Sửa/xóa cần siêu dữ liệu đầy đủ (đối tượng áp dụng, bản thay thế), bảng chỉ có bản rút gọn.
@@ -221,30 +256,96 @@ export function DocumentsPage() {
               Tài liệu tri thức
             </button>
           ) : null}
-          <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em]">
-            {groupId ? selected?.name ?? "Nhóm tri thức" : "Tài liệu tri thức"}
-          </h1>
-          <p className="mt-1 text-[13px] leading-[19px] text-[var(--muted-foreground)]">
-            {groupId
-              ? [selected?.department.trim() || "Chưa gán phòng ban", selected?.contact].filter(Boolean).join(" · ")
-              : "Mỗi nhóm tri thức gom văn bản dùng để trả lời sinh viên. Chọn một nhóm để xem tài liệu bên trong."}
-          </p>
+          {groupId && !selected && groupsLoading ? (
+            <div aria-busy="true" aria-label="Đang tải nhóm tri thức">
+              <div className="h-7 w-48 animate-pulse rounded-[var(--v2-radius-sm)] bg-[var(--muted)]" />
+              <div className="mt-1.5 h-4 w-64 max-w-full animate-pulse rounded-[var(--v2-radius-sm)] bg-[var(--muted)]" />
+            </div>
+          ) : (
+            <>
+              <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] break-words">
+                {groupId
+                  ? selected?.name ?? (groupMissing ? "Không tìm thấy nhóm" : "Nhóm tri thức")
+                  : "Tài liệu tri thức"}
+              </h1>
+              <p className="mt-1 text-[13px] leading-[19px] text-[var(--muted-foreground)]">
+                {groupId
+                  ? selected
+                    ? [selected.department.trim() || "Chưa gán phòng ban", selected.contact].filter(Boolean).join(" · ")
+                    : null
+                  : "Mỗi nhóm tri thức gom văn bản dùng để trả lời sinh viên. Chọn một nhóm để xem tài liệu bên trong."}
+              </p>
+            </>
+          )}
         </div>
-        <motion.div whileTap={presets.reduced ? undefined : { scale: 0.98 }}>
-          <Button
-            type="button"
-            onClick={() => navigate(groupId ? paths.uploadToGroup(groupId) : paths.upload)}
-            className="h-9 rounded-[var(--v2-radius)] bg-[var(--primary)] px-3.5 text-sm font-medium text-white hover:bg-[var(--primary-hover)]"
-          >
-            <Upload className="size-4" aria-hidden="true" />
-            Tải lên tài liệu
-          </Button>
-        </motion.div>
+        {groupId && !selected ? null : (
+          <div className="flex flex-wrap items-center gap-2">
+            {selected ? (
+              <GroupActionsMenu
+                groupName={selected.name}
+                onEdit={() => setGroupForm({ open: true, groupId: selected.id })}
+                onDelete={() => setDeletingGroup(selected.id)}
+                className="size-9 border border-[var(--input)] bg-[var(--card)]"
+              />
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setGroupForm({ open: true, groupId: null })}
+                className="h-9 rounded-[var(--v2-radius)] border-[var(--input)] px-3.5 text-sm font-medium"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Thêm nhóm
+              </Button>
+            )}
+            <motion.div whileTap={presets.reduced ? undefined : { scale: 0.98 }}>
+              <Button
+                type="button"
+                onClick={() => navigate(groupId ? paths.uploadToGroup(groupId) : paths.upload)}
+                className="h-9 rounded-[var(--v2-radius)] bg-[var(--primary)] px-3.5 text-sm font-medium text-white hover:bg-[var(--primary-hover)]"
+              >
+                <Upload className="size-4" aria-hidden="true" />
+                Tải lên tài liệu
+              </Button>
+            </motion.div>
+          </div>
+        )}
       </div>
 
       {error ? <ErrorAlert message={error} /> : null}
+      {groupsError ? (
+        <ErrorAlert
+          message={`Không tải được danh sách nhóm tri thức. ${groupsError}`}
+          guidance=""
+          action={
+            <Button type="button" variant="outline" size="sm" onClick={() => void reloadGroups()}>
+              Thử lại
+            </Button>
+          }
+        />
+      ) : null}
 
-      {groupId ? (
+      {groupMissing ? (
+        <motion.div
+          {...presets.riseSm}
+          role="status"
+          className="flex flex-col items-start gap-3 rounded-[var(--v2-radius-lg)] border border-dashed border-[var(--ui-border)] px-5 py-6"
+        >
+          <span className="grid size-9 place-items-center rounded-lg bg-[var(--muted)] text-[var(--muted-foreground)]">
+            <FolderX className="size-[18px]" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-[15px] font-semibold text-[var(--foreground)]">Không tìm thấy nhóm tri thức</p>
+            <p className="mt-1 text-[13px] leading-[19px] text-[var(--muted-foreground)]">
+              Nhóm có thể đã bị xóa hoặc đường dẫn không đúng.
+            </p>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => navigate(paths.documents)}>
+            <ChevronLeft className="size-4" aria-hidden="true" />
+            Về danh sách nhóm
+          </Button>
+        </motion.div>
+      ) : groupId ? (
         <>
           <div
             className="inline-flex flex-wrap gap-0.5 self-start rounded-[var(--v2-radius)] bg-[#efede9] p-[3px]"
@@ -322,8 +423,16 @@ export function DocumentsPage() {
             </motion.div>
           ) : null}
         </>
-      ) : (
-        <KnowledgeGroupCards groups={groups} documents={items} onOpen={openGroup} />
+      ) : groupsError && groups.length === 0 ? null : (
+        <KnowledgeGroupCards
+          groups={groups}
+          loading={groupsLoading}
+          documents={items}
+          onOpen={openGroup}
+          onEdit={(group) => setGroupForm({ open: true, groupId: group.id })}
+          onDelete={(group) => setDeletingGroup(group.id)}
+          onCreate={() => setGroupForm({ open: true, groupId: null })}
+        />
       )}
 
       {acting && !acting.meta ? (
@@ -386,6 +495,19 @@ export function DocumentsPage() {
           notify.success(`Đã chuyển sang nhóm “${target.name}”`);
           void load();
         }}
+      />
+
+      <GroupFormDialog
+        open={groupForm.open}
+        groupId={groupForm.groupId}
+        groups={groups}
+        onOpenChange={(next) => !next && setGroupForm((prev) => ({ ...prev, open: false }))}
+        onSaved={finishGroupSave}
+      />
+      <DeleteGroupDialog
+        groupId={deletingGroup}
+        onOpenChange={(next) => !next && setDeletingGroup(null)}
+        onDeleted={finishGroupDelete}
       />
 
       <BulkDeleteDialog docs={bulkDeleting} onClose={() => setBulkDeleting(null)} onDone={finishBulkDelete} />

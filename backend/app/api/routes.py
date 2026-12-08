@@ -944,7 +944,7 @@ def get_documents(
         from app.db.models import Dataset as _Dataset
 
         if session.get(_Dataset, dataset_id) is None:
-            raise HTTPException(status_code=404, detail="Không tìm thấy dataset.")
+            raise HTTPException(status_code=404, detail="Không tìm thấy nhóm tri thức.")
     rows = list_documents(session, dataset_id=dataset_id)
     # Dòng tài liệu chỉ tính bộ legal, cùng phạm vi với chunk_count.
     stale = count_stale_chunks_by_document(
@@ -1153,7 +1153,7 @@ def store_document(
     if expiry_date is not None and expiry_date < issued_date:
         raise HTTPException(status_code=422, detail="Ngày hết hạn phải sau hoặc bằng ngày ban hành.")
     if session.get(_Dataset, dataset_id) is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy dataset.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy nhóm tri thức.")
     audience_items = _store_audiences(audiences)
     user_id = admin_user_id(session)
     session.commit()
@@ -1195,7 +1195,7 @@ def upload_document(
     from app.db.models import Dataset as _Dataset
 
     if session.get(_Dataset, dataset_id) is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy dataset.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy nhóm tri thức.")
     try:
         options = {"parser_name": parser_name} if parser_name is not None else {}
         job = parse_jobs.enqueue_upload(
@@ -1483,7 +1483,7 @@ def _zip_bytes(entries: list[tuple[str, bytes]]) -> bytes:
 
 
 # ==========================================
-# Dataset (multi-dataset)
+# Nhóm tri thức (API giữ tên cũ /datasets)
 # ==========================================
 def _dataset_error_to_http(exc: Exception) -> HTTPException:
     if isinstance(exc, DatasetNotFound):
@@ -1503,13 +1503,21 @@ def create_dataset_api(
     request: DatasetCreateRequest, session: Session = Depends(get_session)
 ) -> DatasetItem:
     try:
-        dataset = create_dataset(session, request.name, request.description)
+        dataset = create_dataset(
+            session,
+            request.name,
+            request.description,
+            department=request.department,
+            contact=request.contact,
+            enabled=request.enabled,
+            is_default=request.is_default,
+        )
         session.commit()
     except (DatasetConflict, DatasetNotFound) as exc:
         raise _dataset_error_to_http(exc) from exc
     except IntegrityError as exc:
         session.rollback()
-        raise HTTPException(status_code=409, detail="Dataset đã tồn tại.") from exc
+        raise HTTPException(status_code=409, detail="Nhóm tri thức đã tồn tại.") from exc
     payload = get_dataset_with_stats(session, dataset.id, embedding_runtime.signature())
     return DatasetItem(**payload)
 
@@ -1518,7 +1526,7 @@ def create_dataset_api(
 def get_dataset_api(dataset_id: str, session: Session = Depends(get_session)) -> DatasetItem:
     payload = get_dataset_with_stats(session, dataset_id, embedding_runtime.signature())
     if payload is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy dataset.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy nhóm tri thức.")
     return DatasetItem(**payload)
 
 
@@ -1538,14 +1546,18 @@ def update_dataset_api(
             name=request.name,
             description=request.description,
             enabled=request.enabled,
+            department=request.department,
+            contact=request.contact,
+            is_default=request.is_default,
             _clear_description=request.clear_description,
+            _clear_contact=request.clear_contact,
         )
         session.commit()
     except (DatasetConflict, DatasetNotFound) as exc:
         raise _dataset_error_to_http(exc) from exc
     except IntegrityError as exc:
         session.rollback()
-        raise HTTPException(status_code=409, detail="Dataset đã tồn tại.") from exc
+        raise HTTPException(status_code=409, detail="Nhóm tri thức đã tồn tại.") from exc
     if was_enabled is not None and was_enabled != dataset.enabled:
         # BM25 giữ snapshot chunk của các dataset đang bật.
         invalidate_bm25_cache()
@@ -1643,7 +1655,7 @@ def embed_dataset_api(
 
     dataset = session.get(_Dataset, dataset_id)
     if dataset is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy dataset.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy nhóm tri thức.")
     return _enqueue_embed(label=dataset.name, dataset_id=dataset_id, include_current=include_current)
 
 

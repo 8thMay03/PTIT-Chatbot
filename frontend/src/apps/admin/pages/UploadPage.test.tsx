@@ -168,4 +168,27 @@ describe("UploadPage", () => {
     await vi.waitFor(() => expect(mockDocuments.store).toHaveBeenCalledWith(file, "g2", expect.anything()));
     expect(window.location.pathname).toBe("/admin/groups/g2");
   });
+
+  it("?group= trỏ tới nhóm đã xóa thì không giữ ID cũ mà chọn nhóm còn tồn tại", async () => {
+    mockGroups.list.mockResolvedValue([
+      { id: "g1", name: "Đào tạo", department: "Phòng Đào tạo", contact: null, is_default: true, is_enabled: true },
+    ]);
+    mockDocuments.store.mockResolvedValue({ id: "doc-g1", dataset_id: "g1", status: "processing" });
+
+    await act(async () => {
+      root.render(<UploadPage group="nhom-da-xoa" />);
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector('[aria-label="Nhóm tri thức"]')?.textContent).toContain("Đào tạo")
+    );
+
+    const file = new File(["pdf"], "quy-che.pdf");
+    await chooseFile(container, file);
+    await pickIssuedDate(container);
+    await act(async () => {
+      container.querySelector("form")!.requestSubmit();
+    });
+
+    await vi.waitFor(() => expect(mockDocuments.store).toHaveBeenCalledWith(file, "g1", expect.anything()));
+  });
 });

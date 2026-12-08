@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.event import listens_for
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -270,12 +270,16 @@ def test_delete_legacy_default_and_busy_job_conflict(tmp_path, monkeypatch):
     monkeypatch.setattr(_jobs, "active_for_document", lambda doc_id: _Busy() if doc_id == item["id"] else None)
     with pytest.raises(DatasetConflict, match="đang parse"):
         pipe.move_documents([item["id"]], LEGACY_DATASET_ID)
-    with pytest.raises(DatasetConflict, match="đang parse"):
+    with pytest.raises(DatasetConflict, match="đang tải lên, xử lý hoặc trích xuất"):
         pipe.delete_dataset(ds_id)
     # Dataset `default` cũ không còn được bảo vệ: xóa được cùng tài liệu và file.
     legacy_item = _upload(pipe, "cu.md", "# Cũ\nTài liệu của dataset cũ".encode())
+    with sessionmaker(bind=engine)() as session:
+        legacy_chunks = len(
+            list(session.scalars(select(Chunk.id).where(Chunk.document_id == legacy_item["id"], Chunk.chunk_strategy == "legal")))
+        )
     result = pipe.delete_dataset(LEGACY_DATASET_ID)
-    assert result == {"id": LEGACY_DATASET_ID, "deleted": True, "documents": 1}
+    assert result == {"id": LEGACY_DATASET_ID, "deleted": True, "documents": 1, "chunks": legacy_chunks}
     with sessionmaker(bind=engine)() as session:
         assert session.get(Dataset, LEGACY_DATASET_ID) is None
         assert session.get(Document, legacy_item["id"]) is None
@@ -562,3 +566,118 @@ def test_rechunk_and_reparse_dataset_skip_superseded_documents(tmp_path, monkeyp
         assert {hit["document_id"] for hit in bm25_hits} == {new_doc["id"]}
     finally:
         bm25_module.invalidate_bm25_cache()
+
+
+def test_delete_dataset_unlinks_versions_questions_and_sources(tmp_path, monkeypatch):
+    """AC-02: xóa nhóm có tài liệu mọi trạng thái, chuỗi phiên bản trong/ngoài nhóm, câu hỏi gợi ý, nguồn tin nhắn."""
+    from app.db.models import Conversation, Message, MessageSource, SuggestedQuestion
+    from app.db.repositories import create_dataset, get_dataset_with_stats
+
+    pipe, engine, store = _pipeline(tmp_path, monkeypatch)
+    Session_ = sessionmaker(bind=engine)
+    with Session_() as session:
+        doomed_id = create_dataset(session, "Sắp xóa", department="Phòng Đào tạo", is_default=True).id
+        keep_id = create_dataset(session, "Giữ lại", department="Phòng CTSV").id
+        session.commit()
+
+    def upload(name, dataset_id):
+        return _upload(pipe, name, f"# {name}\nNội dung riêng của {name} để chia đoạn".encode(), dataset_id=dataset_id)["id"]
+
+    active = upload("hien-hanh.md", doomed_id)
+    review = upload("cho-duyet.md", doomed_id)
+    inner_old = upload("trong-cu.md", doomed_id)
+    inner_new = upload("trong-moi.md", doomed_id)
+    replaces_outside = upload("thay-ben-ngoai.md", doomed_id)
+    outside_old = upload("ngoai-cu.md", keep_id)
+    outside_new = upload("ngoai-moi.md", keep_id)
+    with Session_() as session:
+        session.get(Document, review).status = "needs_review"
+        # Chuỗi trong nhóm: bản mới thay bản cũ, cả hai bị xóa.
+        session.get(Document, inner_new).supersedes_id = inner_old
+        session.get(Document, inner_old).status = "superseded"
+        # Bản ở nhóm bị xóa đang thay một bản ở nhóm khác → bản đó phải được khôi phục.
+        session.get(Document, replaces_outside).supersedes_id = outside_old
+        session.get(Document, outside_old).status = "superseded"
+        # Bản ở nhóm khác thay một bản sắp xóa → chỉ mất liên kết, không bị xóa.
+        session.get(Document, outside_new).supersedes_id = active
+        # Thêm đoạn bộ fixed: không tính vào số đoạn trả về nhưng vẫn phải xóa vector.
+        session.add(
+            Chunk(
+                id="fixed-extra", document_id=active, chunk_index=999, text="đoạn fixed", search_text="đoạn fixed",
+                chunk_strategy="fixed", start_offset=0, end_offset=10, vector_id="fixed-extra",
+            )
+        )
+        session.add(SuggestedQuestion(id="sq-1", group_id=doomed_id, question="Học phí?", source="faq"))
+        session.add(Conversation(id="conv-1", title="Hỏi"))
+        session.add(Message(id="msg-1", conversation_id="conv-1", role="assistant", content="Trả lời"))
+        cited = session.scalars(select(Chunk.id).where(Chunk.document_id == active, Chunk.chunk_strategy == "legal")).first()
+        session.add(MessageSource(id="src-1", message_id="msg-1", chunk_id=cited, citation_no=1))
+        session.commit()
+        doomed_docs = [active, review, inner_old, inner_new, replaces_outside]
+        vector_ids = set(session.scalars(select(Chunk.vector_id).where(Chunk.document_id.in_(doomed_docs))))
+        expected_chunks = get_dataset_with_stats(session, doomed_id)["chunk_count"]
+        legal = session.scalar(
+            select(func.count()).select_from(Chunk).where(Chunk.document_id.in_(doomed_docs), Chunk.chunk_strategy == "legal")
+        )
+    assert "fixed-extra" in vector_ids
+    assert expected_chunks == legal
+
+    result = pipe.delete_dataset(doomed_id)
+
+    assert result == {"id": doomed_id, "deleted": True, "documents": 5, "chunks": expected_chunks}
+    with Session_() as session:
+        assert session.get(Dataset, doomed_id) is None
+        assert all(session.get(Document, doc_id) is None for doc_id in doomed_docs)
+        assert session.scalar(select(func.count()).select_from(Chunk).where(Chunk.document_id.in_(doomed_docs))) == 0
+        kept_new = session.get(Document, outside_new)
+        assert kept_new is not None and kept_new.supersedes_id is None
+        assert session.get(Document, outside_old).status == "active"
+        question = session.get(SuggestedQuestion, "sq-1")
+        assert question is not None and question.group_id is None
+        source = session.get(MessageSource, "src-1")
+        assert source is not None and source.chunk_id is None
+        assert session.get(Message, "msg-1") is not None
+        # Không còn nhóm mặc định sau khi xóa nhóm mặc định (D-02).
+        assert session.scalar(select(func.count()).select_from(Dataset).where(Dataset.is_default.is_(True))) == 0
+    assert vector_ids <= set(store.deleted)
+    assert not any((dataset_dir(doomed_id) / name).exists() for name in ("hien-hanh.md", "cho-duyet.md"))
+
+
+def test_delete_dataset_blocks_on_active_group_jobs_but_not_embed(tmp_path, monkeypatch):
+    """Job tải lên chưa có document_id (và parse/extract) của nhóm chặn xóa; job nhúng thì không."""
+    from datetime import datetime, timezone
+
+    from app.db.repositories import create_dataset
+    from app.ingestion.jobs import ParseJob, parse_jobs as _jobs
+
+    pipe, engine, _store = _pipeline(tmp_path, monkeypatch)
+    with sessionmaker(bind=engine)() as session:
+        ds_id = create_dataset(session, "Đang tải", department="Phòng Đào tạo").id
+        session.commit()
+
+    def job(kind, dataset_id=ds_id, status="running"):
+        return ParseJob(
+            id=f"job-{kind}", kind=kind, status=status, document_id=None, file_name="a.md",
+            parser_name=None, dataset_id=dataset_id, created_at=datetime.now(timezone.utc),
+        )
+
+    jobs: list[ParseJob] = []
+
+    def fake_list(self, **kwargs):
+        dataset_id = kwargs.get("dataset_id")
+        active_only = kwargs.get("active_only", False)
+        return [
+            item
+            for item in jobs
+            if (dataset_id is None or item.dataset_id == dataset_id)
+            and (not active_only or item.status in {"queued", "running"})
+        ]
+
+    monkeypatch.setattr(ParseJobManager, "list", fake_list)
+    for kind in ("upload", "parse", "extract"):
+        jobs[:] = [job(kind)]
+        with pytest.raises(DatasetConflict, match="đang tải lên, xử lý hoặc trích xuất"):
+            pipe.delete_dataset(ds_id)
+    # Job đã xong, job của nhóm khác và job nhúng không chặn.
+    jobs[:] = [job("upload", status="succeeded"), job("upload", dataset_id="other"), job("embed")]
+    assert pipe.delete_dataset(ds_id) == {"id": ds_id, "deleted": True, "documents": 0, "chunks": 0}

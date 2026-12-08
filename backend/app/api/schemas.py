@@ -226,7 +226,12 @@ class DatasetItem(BaseModel):
     name: str
     description: str | None = None
     enabled: bool = True
+    # Phòng ban phụ trách, liên hệ, nhóm mặc định (QT2); "" khi dữ liệu cũ chưa nhập phòng ban.
+    department: str = ""
+    contact: str | None = None
+    is_default: bool = False
     document_count: int = 0
+    # Số đoạn bộ ``legal``.
     chunk_count: int = 0
     pending_count: int = 0
     # Tài liệu/đoạn chưa có vector của mô hình nhúng đang chạy.
@@ -241,9 +246,40 @@ class DatasetListResponse(BaseModel):
     datasets: list[DatasetItem]
 
 
+def _required_department(value: str) -> str:
+    from app.db.repositories import validate_group_department
+
+    cleaned = validate_group_department(value)
+    if not cleaned:
+        raise ValueError("Phòng ban phụ trách không được để trống.")
+    return cleaned
+
+
+def _group_contact(value: str | None) -> str | None:
+    from app.db.repositories import validate_group_contact
+
+    return validate_group_contact(value)
+
+
 class DatasetCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=500)
+    # Bắt buộc ở `/datasets`; `PATCH /knowledge-groups/{id}` vẫn cho phép rỗng như cũ.
+    department: str = Field(min_length=1, max_length=150)
+    contact: str | None = Field(default=None, max_length=255)
+    enabled: bool = True
+    # True: thành nhóm mặc định duy nhất (bỏ cờ nhóm cũ trong cùng transaction).
+    is_default: bool = False
+
+    @field_validator("department")
+    @classmethod
+    def validate_department(cls, value: str) -> str:
+        return _required_department(value)
+
+    @field_validator("contact")
+    @classmethod
+    def validate_contact(cls, value: str | None) -> str | None:
+        return _group_contact(value)
 
     @field_validator("name")
     @classmethod
@@ -274,6 +310,12 @@ class DatasetUpdateRequest(BaseModel):
     enabled: bool | None = None
     # True: xóa mô tả (đặt null). False/None: giữ hoặc cập nhật theo description.
     clear_description: bool = False
+    department: str | None = Field(default=None, min_length=1, max_length=150)
+    contact: str | None = Field(default=None, max_length=255)
+    # True: xóa liên hệ (đặt null), như clear_description.
+    clear_contact: bool = False
+    # True: thành nhóm mặc định duy nhất; False: chỉ bỏ cờ nhóm này.
+    is_default: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -287,11 +329,23 @@ class DatasetUpdateRequest(BaseModel):
         except ValueError as exc:
             raise ValueError(str(exc)) from exc
 
+    @field_validator("department")
+    @classmethod
+    def validate_department(cls, value: str | None) -> str | None:
+        return None if value is None else _required_department(value)
+
+    @field_validator("contact")
+    @classmethod
+    def validate_contact(cls, value: str | None) -> str | None:
+        return None if value is None else _group_contact(value)
+
 
 class DatasetDeleteResponse(BaseModel):
     id: str
     deleted: bool = True
     documents: int = 0
+    # Số đoạn bộ ``legal`` đã xóa, khớp ``DatasetItem.chunk_count`` trước khi xóa.
+    chunks: int = 0
 
 
 class MoveDocumentsRequest(BaseModel):

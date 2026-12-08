@@ -8,6 +8,10 @@ import type {
   ChunkStrategy,
   ConnectionTestPayload,
   ConnectionTestResult,
+  DatasetCreatePayload,
+  DatasetDeleteResult,
+  DatasetItem,
+  DatasetUpdatePayload,
   DocumentChunks,
   DocumentItem,
   DocumentMarkdown,
@@ -134,6 +138,14 @@ export const documents = {
 
 export const groups = {
   list: (signal?: AbortSignal) => api<KnowledgeGroup[]>("knowledge-groups", { signal }),
+  // Tạo/sửa/xóa và thống kê đi qua /datasets (tên API của bản multi-dataset cũ).
+  get: (groupId: string, signal?: AbortSignal) => api<DatasetItem>(`datasets/${id(groupId)}`, { signal }),
+  create: (payload: DatasetCreatePayload) => api<DatasetItem>("datasets", { method: "POST", body: payload }),
+  update: (groupId: string, payload: DatasetUpdatePayload) =>
+    api<DatasetItem>(`datasets/${id(groupId)}`, { method: "PATCH", body: payload }),
+  /** Xóa file nguồn và vector của cả nhóm có thể lâu. */
+  remove: (groupId: string) =>
+    api<DatasetDeleteResult>(`datasets/${id(groupId)}`, { method: "DELETE", timeout: 180_000 }),
 };
 
 export const adminFeedback = {
