@@ -301,7 +301,7 @@ def test_answers_cli_writes_run_metadata_without_secrets(
         "cases": 4,
     }
     assert payload["corpus"]["fingerprint"] == "corpus-hash"
-    assert set(payload["config"]) == set(run_info.CONFIG_FIELDS)
+    assert set(payload["config"]) == {*run_info.CONFIG_FIELDS, *run_info.DERIVED_CONFIG_FIELDS}
     assert payload["llm"] == {"provider": "openai", "model": "gpt-4.1-mini", "configured": True}
     assert payload["summary"]["cases"] == 4
     assert payload["summary"]["top_k"] == 4

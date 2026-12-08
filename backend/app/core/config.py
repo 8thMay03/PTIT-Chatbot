@@ -182,14 +182,16 @@ class Settings(BaseSettings):
         default=900.0, ge=10.0, alias="LLAMAPARSE_TIMEOUT_SECONDS"
     )
     llamaparse_max_retries: int = Field(default=2, ge=0, alias="LLAMAPARSE_MAX_RETRIES")
-    chunk_size: int = Field(default=900, alias="CHUNK_SIZE")
-    chunk_overlap: int = Field(default=150, alias="CHUNK_OVERLAP")
+    # Kích thước chunk của index và các bộ eval D26 (overlap = 1/8 kích thước). Đổi giá trị
+    # thì phải chia đoạn lại (POST /api/ingest/chunk) trước khi so báo cáo eval.
+    chunk_size: int = Field(default=2048, alias="CHUNK_SIZE")
+    chunk_overlap: int = Field(default=256, alias="CHUNK_OVERLAP")
     parent_child_chunking_enabled: bool = Field(
         default=True,
         alias="PARENT_CHILD_CHUNKING_ENABLED",
     )
-    child_chunk_size: int = Field(default=450, ge=100, alias="CHILD_CHUNK_SIZE")
-    child_chunk_overlap: int = Field(default=75, ge=0, alias="CHILD_CHUNK_OVERLAP")
+    child_chunk_size: int = Field(default=1024, ge=100, alias="CHILD_CHUNK_SIZE")
+    child_chunk_overlap: int = Field(default=128, ge=0, alias="CHILD_CHUNK_OVERLAP")
     min_child_chunk_chars: int = Field(
         default=120,
         ge=0,
