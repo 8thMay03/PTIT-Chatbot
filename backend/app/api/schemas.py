@@ -455,7 +455,7 @@ class RetrievalConfigPayload(BaseModel):
     query_decomposition_max_queries: int = 3
     top_k: int = 4
     max_top_k: int = 10
-    hybrid_vector_weight: float = 0.65
+    hybrid_vector_weight: float = 0.5
     hybrid_candidate_multiplier: int = 4
     hybrid_rrf_k: int = 60
 

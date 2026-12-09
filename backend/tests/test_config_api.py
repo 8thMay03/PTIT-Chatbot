@@ -471,6 +471,14 @@ def test_query_decomposition_defaults_are_off() -> None:
     assert Settings().query_decomposition_max_queries == 3
 
 
+def test_hybrid_vector_weight_default_matches_api_schema(monkeypatch) -> None:
+    from app.api.schemas import RetrievalConfigPayload
+
+    monkeypatch.delenv("HYBRID_VECTOR_WEIGHT", raising=False)
+    assert Settings(_env_file=None).hybrid_vector_weight == 0.5
+    assert RetrievalConfigPayload.model_fields["hybrid_vector_weight"].default == 0.5
+
+
 def test_get_config_updated_at_is_null_then_iso_with_timezone(calibrated_gate, monkeypatch) -> None:
     from datetime import datetime
 

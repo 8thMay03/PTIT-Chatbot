@@ -195,7 +195,9 @@ class Settings(BaseSettings):
         ge=0,
         alias="MIN_CHILD_CHUNK_CHARS",
     )
-    hybrid_vector_weight: float = Field(default=0.65, ge=0, le=1, alias="HYBRID_VECTOR_WEIGHT")
+    # 0.5 đo với qwen3-embedding:0.6b + Qwen3-Reranker-0.6B trên ptit_d26_v2/ptit_d26_multihop
+    # (2026-12-09): 0.65 không hơn, còn mất bằng chứng ở 2 câu cần nhiều đoạn.
+    hybrid_vector_weight: float = Field(default=0.5, ge=0, le=1, alias="HYBRID_VECTOR_WEIGHT")
     # Trọng số vector trong RRF khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu): embedding
     # câu không dấu trả chunk sai nên giảm phần vector (documents/rag-eval/unaccented-query/).
     # Để trống = dùng HYBRID_VECTOR_WEIGHT.
