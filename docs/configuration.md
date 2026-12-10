@@ -129,7 +129,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `RETRIEVAL_MODE` | `hybrid` | có | `vector` \| `bm25` \| `hybrid`. |
 | `RETRIEVAL_DEFAULT_TOP_K` | `4` | có | Số đoạn đưa vào ngữ cảnh. |
 | `RETRIEVAL_MAX_TOP_K` | `10` |  | Giới hạn trên của `top_k` mà API nhận. |
-| `HYBRID_VECTOR_WEIGHT` | `0.65` | có | Trọng số nhánh vector trong RRF (BM25 = 1 − giá trị này). |
+| `HYBRID_VECTOR_WEIGHT` | `0.5` | có | Trọng số nhánh vector trong RRF (BM25 = 1 − giá trị này). |
 | `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` |  | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. Xem `documents/rag-eval/unaccented-query/`. |
 | `HYBRID_CANDIDATE_MULTIPLIER` | `4` |  | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
 | `HYBRID_RRF_K` | `60` |  | Hằng số `k` của Reciprocal Rank Fusion. |
