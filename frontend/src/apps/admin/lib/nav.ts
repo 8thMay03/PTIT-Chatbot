@@ -14,6 +14,7 @@ export type Route =
 export const CONFIG_TABS = [
   { tab: "experiment", segment: "", label: "Chatbot" },
   { tab: "models", segment: "models", label: "Mô hình" },
+  { tab: "tuning", segment: "tuning", label: "Tham số" },
 ] as const;
 
 export type ConfigTab = (typeof CONFIG_TABS)[number]["tab"];

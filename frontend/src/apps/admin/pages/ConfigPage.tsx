@@ -1,19 +1,23 @@
+import { useState } from "react";
 import { motion } from "motion/react";
 import { useMotionPresets } from "@/components/common";
 import { cn } from "@/lib/utils";
 import { CONFIG_TABS, navigate, paths, type ConfigTab } from "@/apps/admin/lib/nav";
 import { ExperimentTab } from "@/apps/admin/pages/config/ExperimentTab";
 import { ModelsTab } from "@/apps/admin/pages/config/ModelsTab";
+import { TuningTab } from "@/apps/admin/pages/config/TuningTab";
 
 /** A8: màn Cấu hình, mỗi tab một đường dẫn (mục 2.7.1, model_profiles). */
 export function ConfigPage({ tab = "experiment" }: { tab?: ConfigTab }) {
   const presets = useMotionPresets();
+  const [tuningOpened, setTuningOpened] = useState(tab === "tuning");
+  if (tab === "tuning" && !tuningOpened) setTuningOpened(true);
   return (
     <motion.div {...presets.fade} className="space-y-5">
       <div>
         <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">Cấu hình</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Cờ xử lý RAG và mô hình trên máy chủ thực nghiệm. Thay đổi áp dụng ngay cho toàn hệ thống, không ghi vào tệp .env.
+          Cờ xử lý RAG, tham số và mô hình trên máy chủ thực nghiệm. Thay đổi áp dụng ngay cho toàn hệ thống, không ghi vào tệp .env.
         </p>
       </div>
 
@@ -48,6 +52,12 @@ export function ConfigPage({ tab = "experiment" }: { tab?: ConfigTab }) {
         <ExperimentTab active={tab === "experiment"} />
       </div>
       {tab === "models" ? <ModelsTab /> : null}
+      {/* Tab Tham số mount từ lần mở đầu rồi chỉ ẩn, để ô đang sửa không mất khi đổi tab. */}
+      {tuningOpened ? (
+        <div hidden={tab !== "tuning"}>
+          <TuningTab active={tab === "tuning"} />
+        </div>
+      ) : null}
     </motion.div>
   );
 }

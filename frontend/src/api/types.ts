@@ -348,6 +348,66 @@ export interface ExperimentConfig {
   chunk_strategy: "fixed" | "legal";
 }
 
+/** Phần GET /config tab Tham số đọc (mục 2.7.1, env-to-admin-config). */
+export interface TuningConfig {
+  llm: { temperature: number; timeout: number; max_retries: number };
+  retrieval: {
+    top_k: number;
+    max_top_k: number;
+    hybrid_vector_weight: number;
+    /** null = câu gõ thiếu dấu cũng dùng hybrid_vector_weight. */
+    hybrid_folded_vector_weight: number | null;
+    hybrid_candidate_multiplier: number;
+    hybrid_rrf_k: number;
+    multi_query_count: number;
+    query_decomposition_max_queries: number;
+  };
+  reranker: {
+    enabled: boolean;
+    provider: string;
+    model: string;
+    candidate_multiplier: number;
+    vector_weight: number;
+    bm25_weight: number;
+    lexical_weight: number;
+  };
+  guardrails: {
+    scope_enabled: boolean;
+    /** Ngưỡng hiệu lực (bảng hiệu chỉnh hoặc ghi đè); null khi chưa hiệu chỉnh/không áp dụng. */
+    min_vector_score: number | null;
+    min_bm25_norm_score: number;
+    min_bm25_folded_norm_score: number | null;
+    min_rerank_score: number | null;
+    vector_threshold_source: string;
+    calibrated_min_vector_score: number | null;
+    rerank_threshold_source: string;
+    calibrated_min_rerank_score: number | null;
+  };
+  conversation: { memory_enabled: boolean; max_messages: number; max_chars: number };
+  answer: {
+    turn_deadline_seconds: number;
+    reasoning_stream_enabled: boolean;
+    related_questions_count: number;
+    cache_ttl_days: number;
+  };
+  chunking: {
+    chunk_size: number;
+    chunk_overlap: number;
+    parent_child_enabled: boolean;
+    child_chunk_size: number;
+    child_chunk_overlap: number;
+    min_child_chunk_chars: number;
+    applies: "next_chunk";
+  };
+  /** Mặc định code, khoá "<khối>.<khóa>". */
+  tuning_defaults: Record<string, number | boolean | null>;
+}
+
+export type TuningBlock = "llm" | "retrieval" | "reranker" | "guardrails" | "conversation" | "answer";
+export type TuningValue = number | boolean | null;
+/** Body PUT /config của tab Tham số: chỉ các trường đã đổi. */
+export type TuningPayload = Partial<Record<TuningBlock, Record<string, TuningValue>>>;
+
 export type ModelKind = "llm" | "embedding" | "reranker";
 
 /** Hồ sơ mô hình (model_profiles). Backend không bao giờ trả khoá, chỉ `has_api_key`. */
