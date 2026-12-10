@@ -115,7 +115,7 @@ Kho tài liệu viết tiếng Việt có dấu, còn sinh viên hay gõ không 
 Câu ghép nhiều ý (so sánh hai thứ, multi-hop, "điều kiện X thì hệ quả Y là gì") làm hỏng truy xuất: đa truy vấn chỉ diễn đạt lại cả câu theo một ý, và reranker chấm trên câu ghép nên một ý chiếm hết `top_k`. Bộ phân rã (`backend/app/generation/query_decomposer.py`) tách câu thành tối đa `QUERY_DECOMPOSITION_MAX_QUERIES` truy vấn con để mỗi ý được tìm và xếp hạng riêng.
 
 - Cờ `QUERY_DECOMPOSITION_ENABLED` (mặc định `false`; công tắc "Tách câu hỏi nhiều ý" ở tab "Chatbot", lưu trong `app_config_overrides`). Tắt cờ thì pipeline và chuỗi 5 bước (`guardrail`, `query_rewrite`, `multi_query`, `retrieve`, `rerank`) giữ nguyên như trước.
-- `QUERY_DECOMPOSITION_MAX_QUERIES` (mặc định `3`, chỉnh `2..5`) đặt qua `.env` hoặc khối `retrieval` của `/api/config`; tab Chatbot cố ý không có ô này để giữ bố cục với `MULTI_QUERY_COUNT`.
+- `QUERY_DECOMPOSITION_MAX_QUERIES` (mặc định `3`, chỉnh `2..5`) chỉnh ở thẻ "Truy vấn" của tab "Tham số" (cùng `MULTI_QUERY_COUNT`), tức khối `retrieval` của `/api/config`.
 - Dùng chung [mô hình xử lý truy vấn](#mô-hình-xử-lý-truy-vấn) và mức suy luận; là bước tùy chọn nên tôn trọng `LLMBudget.optional_step`.
 - **Câu đơn ý không tách**: đầu ra phải có ít nhất hai truy vấn con khác câu gốc, nếu không trả `decomposed=false` với `reason="single_intent"` và chạy đa truy vấn như thường. LLM lỗi, chưa cấu hình, hết budget hay trả đầu ra quá dài/cụt thì dùng nguyên câu (`llm_error`, `not_configured`, `skipped_budget`, `invalid_output`).
 - **Khi câu được tách** (`decomposed=true`, từ 2 ý trở lên): bỏ qua đa truy vấn cho lượt đó; mỗi truy vấn con truy xuất ứng viên thu gọn `max(top_k, ceil(candidate_count / N))`, lọc prompt injection, rerank riêng bằng chính truy vấn con đó (chạy song song khi reranker là API) rồi trộn round-robin khử trùng lặp vào `top_k`. Chunk trùng nhiều ý giữ giá trị `max` của mọi loại điểm để confidence gate không bị hạ thấp giả tạo.
@@ -190,7 +190,7 @@ OPENAI_MODEL=gpt-4.1-mini
 
 Biến cho Gemini, Azure, máy chủ tương thích OpenAI (Ollama, vLLM, LocalAI) và `OLLAMA_BASE_URL` của hồ sơ "Ollama (cục bộ)" nằm trong [`docs/configuration.md`](docs/configuration.md#llm-model-chat).
 
-`.env.example` chỉ giữ biến cần đặt để chạy. Mọi biến khác (retrieval, reranker, chunking, parser, giới hạn chat, Ragas, …) đã có mặc định trong `backend/app/core/config.py` và được mô tả trong [`docs/configuration.md`](docs/configuration.md); giá trị admin lưu trên trang Config/Mô hình đè lên `.env`.
+`.env.example` chỉ giữ biến cần đặt để chạy. Mọi biến khác (retrieval, reranker, chunking, parser, giới hạn chat, Ragas, …) đã có mặc định trong `backend/app/core/config.py` và được mô tả trong [`docs/configuration.md`](docs/configuration.md); giá trị admin lưu trên trang Cấu hình đè lên `.env`. Tham số số của RAG (số đoạn, trọng số hybrid, reranker, ngưỡng confidence gate, thời hạn LLM, lịch sử hội thoại, …) chỉnh ở tab "Tham số" (`/admin/config/tuning`); cột **Admin** của `docs/configuration.md` ghi tab của từng biến. Dọn `.env` cũ bằng `python -m scripts.materialize_env_overrides` (xem [Dọn `.env` cũ](docs/configuration.md#dọn-env-cũ)).
 
 ### 2. Chạy backend
 

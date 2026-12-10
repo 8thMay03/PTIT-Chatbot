@@ -6,9 +6,32 @@ Thứ tự ưu tiên khi nạp cấu hình (lớp sau đè lớp trước):
 
 1. Mặc định trong `backend/app/core/config.py` (cột **Mặc định** bên dưới).
 2. Biến môi trường và file `.env` (backend đọc `.env` ở thư mục chạy và thư mục cha).
-3. Giá trị admin lưu trên trang Config/Mô hình (bảng `app_config_overrides` trong PostgreSQL), nạp lúc khởi động. Chỉ áp dụng cho biến có cột **Admin** là "có".
+3. Giá trị admin lưu trên trang Cấu hình (bảng `app_config_overrides` trong PostgreSQL), nạp lúc khởi động. Chỉ áp dụng cho biến có cột **Admin** là tên một tab.
 
-Vì lớp 3 đè `.env`, các biến admin chỉnh được nên đổi trên giao diện thay vì sửa `.env`. "(trống)" nghĩa là không đặt (`None`).
+Cột **Admin** cho biết chỉnh biến ở đâu:
+
+| Giá trị | Ý nghĩa |
+|---|---|
+| `Mô hình` | Tab Mô hình (`/admin/config/models`): hồ sơ LLM, embedding, reranker và LLM xử lý truy vấn. |
+| `Chatbot` | Tab Chatbot (`/admin/config`): cờ thực nghiệm Bảng 2.25. |
+| `Tham số` | Tab Tham số (`/admin/config/tuning`): tham số số của truy xuất, xếp hạng lại, confidence gate, sinh câu trả lời và hội thoại. |
+| `chỉ đọc` | Hiển thị ở tab Tham số nhưng chỉ đặt được trong `.env`; áp dụng ở lần chia đoạn sau. |
+| `API (cũ)` | Vẫn lưu được qua `PUT /api/config` để tương thích, không có ô trên giao diện và không còn tác dụng. |
+| trống | Chỉ đặt trong `.env` (hạ tầng, secret, ranh giới bảo mật, đường dẫn, embedding, Ragas, chống lạm dụng). |
+
+Vì lớp 3 đè `.env`, các biến có tab nên đổi trên giao diện thay vì sửa `.env`. "(trống)" nghĩa là không đặt (`None`).
+
+### Dọn `.env` cũ
+
+Bảng override chỉ lưu phần khác `.env` lúc khởi động: xoá một dòng `.env` có giá trị khác mặc định thì trường đó âm thầm về mặc định code. Trước khi xoá, chuyển giá trị đang có hiệu lực vào DB:
+
+```bash
+# chạy cùng môi trường với backend (trong container: docker compose exec backend ...)
+python -m scripts.materialize_env_overrides            # chạy thử: bảng hành động và dòng xoá được
+python -m scripts.materialize_env_overrides --apply    # ghi override vào DB
+```
+
+Script giữ lại (không liệt kê là xoá được) dòng URL mà origin của nó đang cho một URL khác lọt allowlist mặc định, kèm giá trị `LLM_BASE_URL_ALLOWLIST` đề xuất; khoá `*_API_KEY` còn làm khoá dự phòng cho hồ sơ LLM openai/gemini/azure không lưu khoá hoặc (`OPENAI_API_KEY`) cho embedding openai; secret khi thiếu `CONFIG_ENCRYPTION_KEY`. Từ lúc `--apply` tới khi restart backend, không bấm Lưu hay Khôi phục mặc định trên trang Cấu hình.
 
 Test `backend/tests/test_configuration_doc.py` kiểm tra file này liệt kê đủ mọi biến của `Settings` và cột mặc định khớp với code.
 
@@ -16,26 +39,26 @@ Test `backend/tests/test_configuration_doc.py` kiểm tra file này liệt kê �
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `LLM_PROVIDER` | `openai` | có | `openai` \| `gemini` \| `azure` \| `openai_compatible`. Thường chọn qua kho mô hình trên trang Mô hình. |
-| `LLM_TIMEOUT` | `30.0` | có | Timeout (giây) cho mỗi request LLM. |
-| `LLM_MAX_RETRIES` | `2` | có | Số lần thử lại khi lỗi tạm thời (mạng, timeout, 408/409/429/5xx). Chỉ có một tầng retry (SDK không tự retry): tối đa 1 + N request mỗi lời gọi. |
-| `LLM_TURN_DEADLINE_SECONDS` | `60.0` |  | Deadline tổng (giây, ≥ 5) cho phần LLM của một lượt chat: viết lại câu hỏi, đa truy vấn và sinh câu trả lời (tới chunk đầu tiên khi stream). Hết hạn thì trả câu dự phòng hoặc event lỗi. Giữ nhỏ hơn `proxy_read_timeout` của nginx (300s). |
-| `LLM_TEMPERATURE` | `0.0` | có | Temperature khi sinh câu trả lời. |
-| `LLM_REASONING_STREAM_ENABLED` | `true` |  | Phát token suy luận (`reasoning_content`/thought) lên `/chat/stream`. Tắt với model cũ từ chối `includeThoughts` (ví dụ Gemini 1.5). |
-| `OPENAI_API_KEY` | (trống) | có | Khoá OpenAI. Cũng là khoá dự phòng cho embedding provider `openai` và Ragas. |
-| `OPENAI_MODEL` | `gpt-4.1-mini` | có | Model chat khi `LLM_PROVIDER=openai`. |
-| `OPENAI_BASE_URL` | (trống) | có | Base URL OpenAI; trống = `https://api.openai.com/v1`. |
-| `GEMINI_API_KEY` | (trống) | có | Khoá Google Gemini (`LLM_PROVIDER=gemini`). |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | có | Model Gemini. |
-| `AZURE_OPENAI_API_KEY` | (trống) | có | Khoá Azure OpenAI (`LLM_PROVIDER=azure`). |
-| `AZURE_OPENAI_ENDPOINT` | (trống) | có | Endpoint Azure OpenAI. |
-| `AZURE_OPENAI_DEPLOYMENT_NAME` | (trống) | có | Tên deployment Azure. |
-| `AZURE_OPENAI_API_VERSION` | `2024-02-15-preview` | có | API version Azure. |
-| `OPENAI_COMPATIBLE_BASE_URL` | (trống) | có | Base URL máy chủ tương thích OpenAI (vLLM, Ollama, LocalAI), ví dụ `http://localhost:11434/v1`. |
-| `OPENAI_COMPATIBLE_API_KEY` | (trống) | có | Khoá cho máy chủ tương thích OpenAI (Ollama chấp nhận chuỗi bất kỳ, ví dụ `ollama`). |
-| `OPENAI_COMPATIBLE_MODEL` | `default` | có | Tên model trên máy chủ tương thích OpenAI, ví dụ `llama3`. |
+| `LLM_PROVIDER` | `openai` | Mô hình | `openai` \| `gemini` \| `azure` \| `openai_compatible`. Thường chọn qua kho mô hình trên trang Mô hình. |
+| `LLM_TIMEOUT` | `30.0` | Tham số | Timeout (giây) cho mỗi request LLM. |
+| `LLM_MAX_RETRIES` | `2` | Tham số | Số lần thử lại khi lỗi tạm thời (mạng, timeout, 408/409/429/5xx). Chỉ có một tầng retry (SDK không tự retry): tối đa 1 + N request mỗi lời gọi. |
+| `LLM_TURN_DEADLINE_SECONDS` | `60.0` | Tham số | Deadline tổng (giây, ≥ 5) cho phần LLM của một lượt chat: viết lại câu hỏi, đa truy vấn và sinh câu trả lời (tới chunk đầu tiên khi stream). Hết hạn thì trả câu dự phòng hoặc event lỗi. Giữ nhỏ hơn `proxy_read_timeout` của nginx (300s). |
+| `LLM_TEMPERATURE` | `0.0` | Tham số | Temperature khi sinh câu trả lời. |
+| `LLM_REASONING_STREAM_ENABLED` | `true` | Tham số | Phát token suy luận (`reasoning_content`/thought) lên `/chat/stream`. Tắt với model cũ từ chối `includeThoughts` (ví dụ Gemini 1.5). |
+| `OPENAI_API_KEY` | (trống) | Mô hình | Khoá OpenAI. Cũng là khoá dự phòng cho embedding provider `openai` và Ragas. |
+| `OPENAI_MODEL` | `gpt-4.1-mini` | Mô hình | Model chat khi `LLM_PROVIDER=openai`. |
+| `OPENAI_BASE_URL` | (trống) | Mô hình | Base URL OpenAI; trống = `https://api.openai.com/v1`. |
+| `GEMINI_API_KEY` | (trống) | Mô hình | Khoá Google Gemini (`LLM_PROVIDER=gemini`). |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Mô hình | Model Gemini. |
+| `AZURE_OPENAI_API_KEY` | (trống) | Mô hình | Khoá Azure OpenAI (`LLM_PROVIDER=azure`). |
+| `AZURE_OPENAI_ENDPOINT` | (trống) | Mô hình | Endpoint Azure OpenAI. |
+| `AZURE_OPENAI_DEPLOYMENT_NAME` | (trống) | Mô hình | Tên deployment Azure. |
+| `AZURE_OPENAI_API_VERSION` | `2024-02-15-preview` | Mô hình | API version Azure. |
+| `OPENAI_COMPATIBLE_BASE_URL` | (trống) | Mô hình | Base URL máy chủ tương thích OpenAI (vLLM, Ollama, LocalAI), ví dụ `http://localhost:11434/v1`. |
+| `OPENAI_COMPATIBLE_API_KEY` | (trống) | Mô hình | Khoá cho máy chủ tương thích OpenAI (Ollama chấp nhận chuỗi bất kỳ, ví dụ `ollama`). |
+| `OPENAI_COMPATIBLE_MODEL` | `default` | Mô hình | Tên model trên máy chủ tương thích OpenAI, ví dụ `llama3`. |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` |  | Máy chủ Ollama cho hồ sơ mô hình "Ollama (cục bộ)" (admin không nhập URL/khoá). `docker-compose.yml` mặc định `http://host.docker.internal:11434/v1`. |
-| `LLM_PROFILE_ID` | (trống) | có | Hồ sơ LLM đang chọn trong kho mô hình; trống = dùng các biến ở trên. Chỉ đổi qua giao diện. |
+| `LLM_PROFILE_ID` | (trống) | Mô hình | Hồ sơ LLM đang chọn trong kho mô hình; trống = dùng các biến ở trên. Chỉ đổi qua giao diện. |
 
 ### Model cho các bước xử lý truy vấn
 
@@ -43,15 +66,15 @@ Sửa câu, viết lại, phân rã và đa truy vấn bằng LLM có thể dùn
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `QUERY_LLM_PROFILE_ID` | (trống) | có | Hồ sơ LLM cho các bước xử lý truy vấn. |
-| `QUERY_LLM_PROVIDER` | (trống) | có | Provider của hồ sơ trên. |
-| `QUERY_LLM_MODEL` | (trống) | có | Model của hồ sơ trên. |
-| `QUERY_LLM_BASE_URL` | (trống) | có | Base URL của hồ sơ trên. |
-| `QUERY_LLM_API_KEY` | (trống) | có | Khoá của hồ sơ trên. |
-| `QUERY_LLM_ENDPOINT` | (trống) | có | Endpoint Azure của hồ sơ trên. |
-| `QUERY_LLM_DEPLOYMENT_NAME` | (trống) | có | Deployment Azure của hồ sơ trên. |
-| `QUERY_LLM_API_VERSION` | (trống) | có | API version Azure của hồ sơ trên. |
-| `QUERY_LLM_REASONING_EFFORT` | `none` | có | `none` \| `low` \| `medium` \| `high`; trống = không gửi. Mặc định `none` vì model suy luận dùng hết `max_tokens` nhỏ của các bước này rồi trả rỗng. Model từ chối tham số thì được gọi lại không kèm. |
+| `QUERY_LLM_PROFILE_ID` | (trống) | Mô hình | Hồ sơ LLM cho các bước xử lý truy vấn. |
+| `QUERY_LLM_PROVIDER` | (trống) | Mô hình | Provider của hồ sơ trên. |
+| `QUERY_LLM_MODEL` | (trống) | Mô hình | Model của hồ sơ trên. |
+| `QUERY_LLM_BASE_URL` | (trống) | Mô hình | Base URL của hồ sơ trên. |
+| `QUERY_LLM_API_KEY` | (trống) | Mô hình | Khoá của hồ sơ trên. |
+| `QUERY_LLM_ENDPOINT` | (trống) | Mô hình | Endpoint Azure của hồ sơ trên. |
+| `QUERY_LLM_DEPLOYMENT_NAME` | (trống) | Mô hình | Deployment Azure của hồ sơ trên. |
+| `QUERY_LLM_API_VERSION` | (trống) | Mô hình | API version Azure của hồ sơ trên. |
+| `QUERY_LLM_REASONING_EFFORT` | `none` | Mô hình | `none` \| `low` \| `medium` \| `high`; trống = không gửi. Mặc định `none` vì model suy luận dùng hết `max_tokens` nhỏ của các bước này rồi trả rỗng. Model từ chối tham số thì được gọi lại không kèm. |
 
 ## Embedding
 
@@ -67,7 +90,7 @@ Mô hình nhúng được tạo ở lần dùng đầu rồi ghim lại: đổi 
 | `EMBEDDING_DIMENSION` | (trống) |  | Số chiều model trả về; trống = `VECTOR_DIM`. Nhỏ hơn thì vector được đệm 0 (cosine không đổi), ví dụ voyage-4 hay bge-m3 = 1024. |
 | `EMBEDDING_BATCH_SIZE` | (trống) |  | Số đoạn mỗi request nhúng; trống = mặc định theo provider. Ollama CPU: thử `8`. |
 | `EMBEDDING_DOCUMENT_TIMEOUT_SECONDS` | `60.0` |  | Timeout (giây) mỗi request nhúng tài liệu. Ollama CPU: thử `180`. |
-| `EMBEDDING_PROFILE_ID` | (trống) | có | Hồ sơ embedding đang chọn trong kho mô hình; chỉ đổi qua giao diện. |
+| `EMBEDDING_PROFILE_ID` | (trống) | Mô hình | Hồ sơ embedding đang chọn trong kho mô hình; chỉ đổi qua giao diện. |
 | `VECTOR_DIM` | `1536` |  | Số chiều cột vector trong DB. Phải khớp schema. |
 
 ## Cơ sở dữ liệu
@@ -114,50 +137,50 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `CHUNK_STRATEGY` | `legal` | có | `legal` (theo Chương/Điều/Khoản) \| `fixed` (cửa sổ cố định). |
-| `CHUNK_SIZE` | `2048` |  | Kích thước đoạn cha (ký tự). Kích thước của index và các bộ eval D26. |
-| `CHUNK_OVERLAP` | `256` |  | Chồng lấp giữa các đoạn cha. |
-| `PARENT_CHILD_CHUNKING_ENABLED` | `true` |  | Tách đoạn cha thành đoạn con để truy xuất, trả đoạn cha làm ngữ cảnh. |
-| `CHILD_CHUNK_SIZE` | `1024` |  | Kích thước đoạn con. |
-| `CHILD_CHUNK_OVERLAP` | `128` |  | Chồng lấp giữa các đoạn con. |
-| `MIN_CHILD_CHUNK_CHARS` | `120` |  | Độ dài tối thiểu (ký tự) của mỗi mảnh khi cắt đoạn cha/con, tránh sinh mảnh vụn. |
+| `CHUNK_STRATEGY` | `legal` | Chatbot | `legal` (theo Chương/Điều/Khoản) \| `fixed` (cửa sổ cố định). |
+| `CHUNK_SIZE` | `2048` | chỉ đọc | Kích thước đoạn cha (ký tự). Kích thước của index và các bộ eval D26. |
+| `CHUNK_OVERLAP` | `256` | chỉ đọc | Chồng lấp giữa các đoạn cha. |
+| `PARENT_CHILD_CHUNKING_ENABLED` | `true` | chỉ đọc | Tách đoạn cha thành đoạn con để truy xuất, trả đoạn cha làm ngữ cảnh. |
+| `CHILD_CHUNK_SIZE` | `1024` | chỉ đọc | Kích thước đoạn con. |
+| `CHILD_CHUNK_OVERLAP` | `128` | chỉ đọc | Chồng lấp giữa các đoạn con. |
+| `MIN_CHILD_CHUNK_CHARS` | `120` | chỉ đọc | Độ dài tối thiểu (ký tự) của mỗi mảnh khi cắt đoạn cha/con, tránh sinh mảnh vụn. |
 
 ## Truy xuất (retrieval)
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `RETRIEVAL_MODE` | `hybrid` | có | `vector` \| `bm25` \| `hybrid`. |
-| `RETRIEVAL_DEFAULT_TOP_K` | `4` | có | Số đoạn đưa vào ngữ cảnh. |
+| `RETRIEVAL_MODE` | `hybrid` | Chatbot | `vector` \| `bm25` \| `hybrid`. |
+| `RETRIEVAL_DEFAULT_TOP_K` | `4` | Tham số | Số đoạn đưa vào ngữ cảnh. |
 | `RETRIEVAL_MAX_TOP_K` | `10` |  | Giới hạn trên của `top_k` mà API nhận. |
-| `HYBRID_VECTOR_WEIGHT` | `0.5` | có | Trọng số nhánh vector trong RRF (BM25 = 1 − giá trị này). |
-| `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` |  | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. Xem `documents/rag-eval/unaccented-query/`. |
-| `HYBRID_CANDIDATE_MULTIPLIER` | `4` |  | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
-| `HYBRID_RRF_K` | `60` |  | Hằng số `k` của Reciprocal Rank Fusion. |
-| `QUERY_REWRITE_USE_LLM` | `false` | có | Viết lại câu hỏi bằng LLM (ngoài luật). |
-| `QUERY_CORRECTION_ENABLED` | `false` | có | Sửa chính tả/dấu bằng một lời gọi LLM trước bước viết lại; chỉ dùng kết quả khi gần câu gốc. |
-| `MULTI_QUERY_ENABLED` | `true` | có | Sinh nhiều biến thể truy vấn rồi trộn kết quả. |
-| `MULTI_QUERY_USE_LLM` | `false` | có | Sinh biến thể bằng LLM thay vì luật. |
-| `MULTI_QUERY_COUNT` | `3` | có | Số biến thể truy vấn (1..8). |
-| `QUERY_DECOMPOSITION_ENABLED` | `false` | có | Tách câu nhiều ý (so sánh, multi-hop, điều kiện + hệ quả) thành câu con, truy xuất và rerank riêng rồi trộn xen kẽ. Khi đã tách, bỏ multi-query lượt đó. |
-| `QUERY_DECOMPOSITION_MAX_QUERIES` | `3` | có | Số câu con tối đa (2..5); thêm một lời gọi LLM mỗi câu hỏi. |
-| `CONVERSATION_MEMORY_ENABLED` | `true` |  | Dùng lịch sử hội thoại để hiểu câu hỏi nối tiếp. |
-| `CONVERSATION_MEMORY_MAX_MESSAGES` | `6` |  | Số tin nhắn gần nhất đưa vào. |
-| `CONVERSATION_MEMORY_MAX_CHARS` | `6000` |  | Giới hạn ký tự của lịch sử. |
+| `HYBRID_VECTOR_WEIGHT` | `0.5` | Tham số | Trọng số nhánh vector trong RRF (BM25 = 1 − giá trị này). |
+| `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` | Tham số | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. Xem `documents/rag-eval/unaccented-query/`. |
+| `HYBRID_CANDIDATE_MULTIPLIER` | `4` | Tham số | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
+| `HYBRID_RRF_K` | `60` | Tham số | Hằng số `k` của Reciprocal Rank Fusion. |
+| `QUERY_REWRITE_USE_LLM` | `false` | Chatbot | Viết lại câu hỏi bằng LLM (ngoài luật). |
+| `QUERY_CORRECTION_ENABLED` | `false` | Chatbot | Sửa chính tả/dấu bằng một lời gọi LLM trước bước viết lại; chỉ dùng kết quả khi gần câu gốc. |
+| `MULTI_QUERY_ENABLED` | `true` | Chatbot | Sinh nhiều biến thể truy vấn rồi trộn kết quả. |
+| `MULTI_QUERY_USE_LLM` | `false` | Chatbot | Sinh biến thể bằng LLM thay vì luật. |
+| `MULTI_QUERY_COUNT` | `3` | Tham số | Số biến thể truy vấn (1..8). |
+| `QUERY_DECOMPOSITION_ENABLED` | `false` | Chatbot | Tách câu nhiều ý (so sánh, multi-hop, điều kiện + hệ quả) thành câu con, truy xuất và rerank riêng rồi trộn xen kẽ. Khi đã tách, bỏ multi-query lượt đó. |
+| `QUERY_DECOMPOSITION_MAX_QUERIES` | `3` | Tham số | Số câu con tối đa (2..5); thêm một lời gọi LLM mỗi câu hỏi. |
+| `CONVERSATION_MEMORY_ENABLED` | `true` | Tham số | Dùng lịch sử hội thoại để hiểu câu hỏi nối tiếp. |
+| `CONVERSATION_MEMORY_MAX_MESSAGES` | `6` | Tham số | Số tin nhắn gần nhất đưa vào. |
+| `CONVERSATION_MEMORY_MAX_CHARS` | `6000` | Tham số | Giới hạn ký tự của lịch sử. |
 
 ## Reranker
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `RERANKER_ENABLED` | `true` | có | Bật bước xếp hạng lại. |
-| `RERANKER_PROVIDER` | `heuristic` | có | `heuristic` \| `cross-encoder` \| `rerank_api` (chuẩn Cohere, `POST {RERANKER_BASE_URL}/rerank`) \| `cohere` \| `jina` \| `voyage` \| `pinecone` (URL cố định, cần `RERANKER_API_KEY`) \| `tei` (Hugging Face TEI) \| `qwen` (DashScope). Thường chọn qua kho mô hình. Cross-encoder là thứ giúp gate từ chối > 80% câu không có đáp án (RAG-18). |
-| `RERANKER_MODEL` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | có | Model reranker. |
-| `RERANKER_BASE_URL` | (trống) | có | `rerank_api`/`tei`: URL tới trước `/rerank`; `qwen`: URL tới `/api/v1`. Origin phải nằm trong `LLM_BASE_URL_ALLOWLIST`. |
-| `RERANKER_API_KEY` | (trống) | có | Khoá reranker API (gửi dạng `Authorization: Bearer`); bắt buộc với `cohere`/`jina`/`voyage`/`pinecone`/`qwen`. Khoá `qwen` chỉ dùng được ở vùng tạo ra nó. |
-| `RERANKER_CANDIDATE_MULTIPLIER` | `3` | có | Số ứng viên đưa vào reranker = `top_k × hệ số`. |
-| `RERANKER_PROFILE_ID` | (trống) | có | Hồ sơ reranker đang chọn trong kho mô hình. |
-| `RERANKER_VECTOR_WEIGHT` | `0.45` |  | Chỉ reranker `heuristic` (và khi cross-encoder/API lỗi phải quay về heuristic): trọng số điểm vector. |
-| `RERANKER_BM25_WEIGHT` | `0.35` |  | Như trên: trọng số điểm BM25. |
-| `RERANKER_LEXICAL_WEIGHT` | `0.2` |  | Như trên: trọng số độ phủ từ của câu hỏi. |
+| `RERANKER_ENABLED` | `true` | Chatbot | Bật bước xếp hạng lại. |
+| `RERANKER_PROVIDER` | `heuristic` | Mô hình | `heuristic` \| `cross-encoder` \| `rerank_api` (chuẩn Cohere, `POST {RERANKER_BASE_URL}/rerank`) \| `cohere` \| `jina` \| `voyage` \| `pinecone` (URL cố định, cần `RERANKER_API_KEY`) \| `tei` (Hugging Face TEI) \| `qwen` (DashScope). Thường chọn qua kho mô hình. Cross-encoder là thứ giúp gate từ chối > 80% câu không có đáp án (RAG-18). |
+| `RERANKER_MODEL` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | Mô hình | Model reranker. |
+| `RERANKER_BASE_URL` | (trống) | Mô hình | `rerank_api`/`tei`: URL tới trước `/rerank`; `qwen`: URL tới `/api/v1`. Origin phải nằm trong `LLM_BASE_URL_ALLOWLIST`. |
+| `RERANKER_API_KEY` | (trống) | Mô hình | Khoá reranker API (gửi dạng `Authorization: Bearer`); bắt buộc với `cohere`/`jina`/`voyage`/`pinecone`/`qwen`. Khoá `qwen` chỉ dùng được ở vùng tạo ra nó. |
+| `RERANKER_CANDIDATE_MULTIPLIER` | `3` | Tham số | Số ứng viên đưa vào reranker = `top_k × hệ số`. |
+| `RERANKER_PROFILE_ID` | (trống) | Mô hình | Hồ sơ reranker đang chọn trong kho mô hình. |
+| `RERANKER_VECTOR_WEIGHT` | `0.45` | Tham số | Chỉ reranker `heuristic` (và khi cross-encoder/API lỗi phải quay về heuristic): trọng số điểm vector. |
+| `RERANKER_BM25_WEIGHT` | `0.35` | Tham số | Như trên: trọng số điểm BM25. |
+| `RERANKER_LEXICAL_WEIGHT` | `0.2` | Tham số | Như trên: trọng số độ phủ từ của câu hỏi. |
 
 ## Confidence gate và guardrail
 
@@ -165,12 +188,12 @@ LLM chỉ được gọi khi mọi tín hiệu đã hiệu chỉnh vượt ngư�
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `GUARDRAIL_SCOPE_ENABLED` | `true` | có | Từ chối câu hỏi ngoài phạm vi trước khi truy xuất. |
-| `RETRIEVAL_MIN_BM25_NORM_SCORE` | `0.25` | có | Ngưỡng BM25 chuẩn hoá [0, 1], luôn dùng. |
-| `RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE` | `0.4` | có | Ngưỡng BM25 trên chỉ mục bỏ dấu, chỉ có với câu gõ thiếu dấu; vượt ngưỡng thì qua kiểm tra từ khoá và bỏ ngưỡng cosine. Trống = tắt tín hiệu này. |
-| `RETRIEVAL_MIN_VECTOR_SCORE` | (trống) | có | Ngưỡng cosine; trống = bảng hiệu chỉnh theo model trong `app/generation/confidence.py` (`text-embedding-3-small`: 0.37). Model chưa hiệu chỉnh thì bỏ tín hiệu vector kèm cảnh báo. Giá trị cũ `0.30` được coi là chưa đặt. |
-| `RETRIEVAL_MIN_RERANK_SCORE` | (trống) | có | Ngưỡng logit cross-encoder; trống = bảng hiệu chỉnh (`cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`: −1.65). Reranker API chỉ dùng giá trị đặt tường minh; điểm `heuristic` là tương đối nên không bao giờ dùng ngưỡng. |
-| `RETRIEVAL_MIN_BM25_SCORE` | `2.0` | có | Đã ngừng dùng: BM25 thô phụ thuộc kích thước kho, gate không còn đọc. |
+| `GUARDRAIL_SCOPE_ENABLED` | `true` | Tham số | Từ chối câu hỏi ngoài phạm vi trước khi truy xuất. |
+| `RETRIEVAL_MIN_BM25_NORM_SCORE` | `0.25` | Tham số | Ngưỡng BM25 chuẩn hoá [0, 1], luôn dùng. |
+| `RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE` | `0.4` | Tham số | Ngưỡng BM25 trên chỉ mục bỏ dấu, chỉ có với câu gõ thiếu dấu; vượt ngưỡng thì qua kiểm tra từ khoá và bỏ ngưỡng cosine. Trống = tắt tín hiệu này. |
+| `RETRIEVAL_MIN_VECTOR_SCORE` | (trống) | Tham số | Ngưỡng cosine; trống = bảng hiệu chỉnh theo model trong `app/generation/confidence.py` (`text-embedding-3-small`: 0.37). Model chưa hiệu chỉnh thì bỏ tín hiệu vector kèm cảnh báo. Giá trị cũ `0.30` được coi là chưa đặt. |
+| `RETRIEVAL_MIN_RERANK_SCORE` | (trống) | Tham số | Ngưỡng logit cross-encoder; trống = bảng hiệu chỉnh (`cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`: −1.65). Reranker API chỉ dùng giá trị đặt tường minh; điểm `heuristic` là tương đối nên không bao giờ dùng ngưỡng. |
+| `RETRIEVAL_MIN_BM25_SCORE` | `2.0` | API (cũ) | Đã ngừng dùng: BM25 thô phụ thuộc kích thước kho, gate không còn đọc. |
 
 ## Cờ thực nghiệm và tính năng chat
 
@@ -178,11 +201,11 @@ Cờ thực nghiệm (Bảng 2.25 của luận văn) bật/tắt từng cải ti
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `NORMALIZATION_ENABLED` | `true` | có | Chuẩn hoá câu hỏi trước khi truy xuất (sửa câu nếu bật `QUERY_CORRECTION_ENABLED`, mở rộng viết tắt theo luật); tắt = truy xuất bằng câu gốc. |
-| `FOLLOW_UP_REWRITE_ENABLED` | `true` | có | Viết lại câu hỏi nối tiếp thành câu độc lập theo lịch sử. |
-| `CACHE_ENABLED` | `true` | có | Cache câu trả lời (CN13), chỉ cho sinh viên đã đăng nhập có khoá và ngành. |
-| `CACHE_TTL_DAYS` | `7` |  | Thời hạn cache (1..90 ngày). |
-| `RELATED_QUESTIONS_COUNT` | `3` |  | Số câu hỏi liên quan sinh sau mỗi câu trả lời có căn cứ (CN04); 0 = tắt. |
+| `NORMALIZATION_ENABLED` | `true` | Chatbot | Chuẩn hoá câu hỏi trước khi truy xuất (sửa câu nếu bật `QUERY_CORRECTION_ENABLED`, mở rộng viết tắt theo luật); tắt = truy xuất bằng câu gốc. |
+| `FOLLOW_UP_REWRITE_ENABLED` | `true` | Chatbot | Viết lại câu hỏi nối tiếp thành câu độc lập theo lịch sử. |
+| `CACHE_ENABLED` | `true` | Chatbot | Cache câu trả lời (CN13), chỉ cho sinh viên đã đăng nhập có khoá và ngành. |
+| `CACHE_TTL_DAYS` | `7` | Tham số | Thời hạn cache (1..90 ngày). |
+| `RELATED_QUESTIONS_COUNT` | `3` | Tham số | Số câu hỏi liên quan sinh sau mỗi câu trả lời có căn cứ (CN04); 0 = tắt. |
 
 ## Đánh giá (Ragas)
 
