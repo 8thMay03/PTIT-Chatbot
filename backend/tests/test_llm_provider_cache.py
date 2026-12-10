@@ -88,9 +88,15 @@ def chat_with_llm_steps(api_db, fake_openai, monkeypatch):
 
 def test_llm_settings_fields_cover_persisted_llm_fields() -> None:
     llm_prefixes = ("llm_", "openai_", "gemini_", "azure_openai_", "openai_compatible_")
-    # llm_temperature được đọc lúc gọi, không lúc tạo provider; llm_profile_id chỉ là lựa
-    # chọn, chọn profile chép các trường provider/model/key vào settings.
-    not_provider_fields = {"llm_temperature", "llm_profile_id"}
+    # llm_temperature, deadline theo lượt và cờ stream suy luận được đọc lúc gọi, không lúc tạo
+    # provider; llm_profile_id chỉ là lựa chọn, chọn profile chép các trường provider/model/key
+    # vào settings.
+    not_provider_fields = {
+        "llm_temperature",
+        "llm_turn_deadline_seconds",
+        "llm_reasoning_stream_enabled",
+        "llm_profile_id",
+    }
     persisted_llm = {f for f in PERSISTED_FIELDS if f.startswith(llm_prefixes)} - not_provider_fields
     assert persisted_llm <= set(LLM_SETTINGS_FIELDS)
     assert set(LLM_SETTINGS_FIELDS) <= set(settings.model_dump())

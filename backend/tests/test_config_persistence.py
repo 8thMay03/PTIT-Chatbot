@@ -28,6 +28,12 @@ TEST_API_KEY = "sk-unit-test-plaintext-key-0123456789"
 
 
 @pytest.fixture(autouse=True)
+def _no_related_questions():
+    """Ghi đè fixture cùng tên trong conftest: related_questions_count giờ được lưu vào DB,
+    đặt về 0 sẽ thành một dòng override lạ trong mọi test ở đây."""
+
+
+@pytest.fixture(autouse=True)
 def _restore_settings():
     """PUT /config đổi settings toàn cục: trả lại nguyên trạng sau mỗi test."""
     snapshot = settings.model_dump()
@@ -426,11 +432,15 @@ def test_folded_bm25_threshold_persists(admin_client, config_store_db) -> None:
     _simulate_restart()
     assert settings.retrieval_min_bm25_folded_norm_score == folded
 
+    # null lưu giá trị None (tắt tín hiệu bỏ dấu, D-05); còn sau restart.
     response = admin_client.put("/api/config", json={"guardrails": {"min_bm25_folded_norm_score": None}})
     assert response.status_code == 200, response.text
-    assert "retrieval_min_bm25_folded_norm_score" not in _rows(config_store_db)
+    if _INITIAL_SETTINGS["retrieval_min_bm25_folded_norm_score"] is None:
+        assert "retrieval_min_bm25_folded_norm_score" not in _rows(config_store_db)
+    else:
+        assert _rows(config_store_db)["retrieval_min_bm25_folded_norm_score"].value is None
     _simulate_restart()
-    assert settings.retrieval_min_bm25_folded_norm_score == _INITIAL_SETTINGS["retrieval_min_bm25_folded_norm_score"]
+    assert settings.retrieval_min_bm25_folded_norm_score is None
 
 
 def test_null_threshold_removes_override_row_and_survives_restart(
@@ -477,3 +487,91 @@ def test_omitted_threshold_keeps_saved_override(admin_client, config_store_db, m
     assert rows["retrieval_min_vector_score"].value == 0.55
     _simulate_restart()
     assert settings.retrieval_min_vector_score == 0.55
+
+
+# ==========================================
+# Tab Tham số: trường mới lưu bền
+# ==========================================
+def test_tuning_fields_persist_and_survive_restart(admin_client, config_store_db) -> None:
+    expected = {
+        "hybrid_candidate_multiplier": _different("hybrid_candidate_multiplier", 6, 7),
+        "hybrid_rrf_k": _different("hybrid_rrf_k", 30, 40),
+        "reranker_lexical_weight": _different("reranker_lexical_weight", 0.25, 0.3),
+        "conversation_memory_enabled": not _INITIAL_SETTINGS["conversation_memory_enabled"],
+        "conversation_memory_max_chars": _different("conversation_memory_max_chars", 9000, 9500),
+        "llm_turn_deadline_seconds": _different("llm_turn_deadline_seconds", 120.0, 150.0),
+        "llm_reasoning_stream_enabled": not _INITIAL_SETTINGS["llm_reasoning_stream_enabled"],
+        "related_questions_count": _different("related_questions_count", 1, 2),
+        "cache_ttl_days": _different("cache_ttl_days", 30, 31),
+    }
+    response = admin_client.put(
+        "/api/config",
+        json={
+            "retrieval": {
+                "hybrid_candidate_multiplier": expected["hybrid_candidate_multiplier"],
+                "hybrid_rrf_k": expected["hybrid_rrf_k"],
+            },
+            "reranker": {"lexical_weight": expected["reranker_lexical_weight"]},
+            "conversation": {
+                "memory_enabled": expected["conversation_memory_enabled"],
+                "max_chars": expected["conversation_memory_max_chars"],
+            },
+            "answer": {
+                "turn_deadline_seconds": expected["llm_turn_deadline_seconds"],
+                "reasoning_stream_enabled": expected["llm_reasoning_stream_enabled"],
+                "related_questions_count": expected["related_questions_count"],
+                "cache_ttl_days": expected["cache_ttl_days"],
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    rows = _rows(config_store_db)
+    assert set(rows) == set(expected)
+    assert {field: rows[field].value for field in expected} == expected
+
+    applied = _simulate_restart()
+    assert set(applied) == set(expected)
+    assert {field: getattr(settings, field) for field in expected} == expected
+
+
+def test_none_folded_vector_weight_persists(admin_client, config_store_db, monkeypatch) -> None:
+    monkeypatch.setitem(_INITIAL_SETTINGS, "hybrid_folded_vector_weight", 0.3)
+    monkeypatch.setattr(settings, "hybrid_folded_vector_weight", 0.3)
+
+    response = admin_client.put("/api/config", json={"retrieval": {"hybrid_folded_vector_weight": None}})
+    assert response.status_code == 200, response.text
+
+    row = _rows(config_store_db)["hybrid_folded_vector_weight"]
+    assert row.value is None
+    assert row.encrypted_value is None
+    applied = _simulate_restart()
+    assert "hybrid_folded_vector_weight" in applied
+    assert settings.hybrid_folded_vector_weight is None
+
+    # Về đúng giá trị khởi động thì dòng bị xoá.
+    response = admin_client.put("/api/config", json={"retrieval": {"hybrid_folded_vector_weight": 0.3}})
+    assert response.status_code == 200, response.text
+    assert "hybrid_folded_vector_weight" not in _rows(config_store_db)
+
+
+def test_rejected_tuning_update_writes_nothing(admin_client, config_store_db) -> None:
+    response = admin_client.put(
+        "/api/config",
+        json={"answer": {"cache_ttl_days": 500}, "retrieval": {"top_k": _different("retrieval_default_top_k", 7, 8)}},
+    )
+
+    assert response.status_code == 422
+    assert _rows(config_store_db) == {}
+
+
+def test_reset_clears_tuning_overrides(admin_client, config_store_db) -> None:
+    deadline = _different("llm_turn_deadline_seconds", 120.0, 150.0)
+    admin_client.put("/api/config", json={"answer": {"turn_deadline_seconds": deadline}})
+    assert "llm_turn_deadline_seconds" in _rows(config_store_db)
+
+    response = admin_client.post("/api/config/reset")
+
+    assert response.status_code == 200
+    assert _rows(config_store_db) == {}
+    assert settings.llm_turn_deadline_seconds == Settings().llm_turn_deadline_seconds

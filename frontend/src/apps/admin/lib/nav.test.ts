@@ -10,6 +10,7 @@ describe("định tuyến tab Cấu hình", () => {
     expect(parseRoute("/admin/config")).toEqual({ page: "config", tab: "experiment" });
     expect(parseRoute("/admin/config/")).toEqual({ page: "config", tab: "experiment" });
     expect(parseRoute("/admin/config/models")).toEqual({ page: "config", tab: "models" });
+    expect(parseRoute("/admin/config/tuning")).toEqual({ page: "config", tab: "tuning" });
     expect(parseRoute("/admin/config/khong-co")).toEqual({ page: "config", tab: "experiment" });
   });
 
@@ -43,6 +44,8 @@ describe("định tuyến tab Cấu hình", () => {
     expect(paths.configTab("experiment")).toBe("/admin/config");
     expect(paths.configTab("models")).toBe("/admin/config/models");
     expect(parseRoute(paths.configTab("models"))).toEqual({ page: "config", tab: "models" });
+    expect(paths.configTab("tuning")).toBe("/admin/config/tuning");
+    expect(parseRoute(paths.configTab("tuning"))).toEqual({ page: "config", tab: "tuning" });
   });
 
   it("form tải lên nhận nhóm chọn sẵn qua ?group=", () => {

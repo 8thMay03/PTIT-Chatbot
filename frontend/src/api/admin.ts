@@ -29,6 +29,8 @@ import type {
   QueryReasoningEffort,
   Rating,
   SkippedDocument,
+  TuningConfig,
+  TuningPayload,
 } from "./types";
 
 const id = encodeURIComponent;
@@ -156,6 +158,12 @@ export const adminFeedback = {
 export const experiment = {
   get: (signal?: AbortSignal) => api<{ experiment: ExperimentConfig }>("config", { signal }),
   save: (payload: Partial<ExperimentConfig>) => api<{ experiment: ExperimentConfig }>("config", { method: "PUT", body: { experiment: payload } }),
+};
+
+// Tab Tham số: chỉ gửi trường đã đổi để không ghi đè thay đổi của tab khác.
+export const tuning = {
+  get: (signal?: AbortSignal) => api<TuningConfig>("config", { signal }),
+  save: (payload: TuningPayload) => api<TuningConfig>("config", { method: "PUT", body: payload }),
 };
 
 // Kiểm tra kết nối gọi thật tới nhà cung cấp, có thể lâu hơn API thường.

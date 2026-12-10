@@ -285,7 +285,7 @@ def test_update_bm25_norm_threshold_and_raw_bm25_stays_accepted(calibrated_gate)
     assert guardrails["vector_threshold_source"] == "override"
 
 
-def test_update_folded_bm25_threshold_is_clamped_and_null_restores_env(calibrated_gate, monkeypatch) -> None:
+def test_update_folded_bm25_threshold_is_clamped_and_null_disables(calibrated_gate, monkeypatch) -> None:
     from app.core.config import _INITIAL_SETTINGS
 
     monkeypatch.setitem(_INITIAL_SETTINGS, "retrieval_min_bm25_folded_norm_score", 0.40)
@@ -298,11 +298,13 @@ def test_update_folded_bm25_threshold_is_clamped_and_null_restores_env(calibrate
     response = client.put("/api/config", json={"guardrails": {"min_bm25_folded_norm_score": -0.2}})
     assert response.json()["guardrails"]["min_bm25_folded_norm_score"] == 0.0
 
-    # Bỏ trường thì giữ nguyên; null thì về giá trị `.env`.
+    # Bỏ trường thì giữ nguyên; null tắt tín hiệu bỏ dấu (D-05), không về giá trị `.env`.
     response = client.put("/api/config", json={"guardrails": {"min_bm25_norm_score": 0.25}})
     assert response.json()["guardrails"]["min_bm25_folded_norm_score"] == 0.0
     response = client.put("/api/config", json={"guardrails": {"min_bm25_folded_norm_score": None}})
-    assert response.json()["guardrails"]["min_bm25_folded_norm_score"] == 0.40
+    assert response.status_code == 200
+    assert response.json()["guardrails"]["min_bm25_folded_norm_score"] is None
+    assert settings.retrieval_min_bm25_folded_norm_score is None
 
 
 def test_null_vector_threshold_clears_override(calibrated_gate, monkeypatch) -> None:
@@ -522,3 +524,249 @@ def test_reset_config_returns_new_updated_at(calibrated_gate, monkeypatch) -> No
     reset = client.post("/api/config/reset").json()
 
     assert datetime.fromisoformat(reset["updated_at"]).isoformat() == "2026-11-17T02:05:00+00:00"
+
+
+# ==========================================
+# Tab Tham số: trường mới của GET/PUT /config
+# ==========================================
+@pytest.fixture
+def restore_settings():
+    """PUT /config đổi settings toàn cục: trả lại nguyên trạng sau test."""
+    snapshot = settings.model_dump()
+    yield
+    for field, value in snapshot.items():
+        setattr(settings, field, value)
+
+
+def test_get_config_exposes_tuning_blocks() -> None:
+    data = client.get("/api/config").json()
+
+    assert data["retrieval"]["hybrid_folded_vector_weight"] == settings.hybrid_folded_vector_weight
+    assert data["reranker"]["lexical_weight"] == settings.reranker_lexical_weight
+    assert data["conversation"] == {
+        "memory_enabled": settings.conversation_memory_enabled,
+        "max_messages": settings.conversation_memory_max_messages,
+        "max_chars": settings.conversation_memory_max_chars,
+    }
+    assert data["answer"] == {
+        "turn_deadline_seconds": settings.llm_turn_deadline_seconds,
+        "reasoning_stream_enabled": settings.llm_reasoning_stream_enabled,
+        "related_questions_count": settings.related_questions_count,
+        "cache_ttl_days": settings.cache_ttl_days,
+    }
+    assert data["chunking"] == {
+        "chunk_size": settings.chunk_size,
+        "chunk_overlap": settings.chunk_overlap,
+        "parent_child_enabled": settings.parent_child_chunking_enabled,
+        "child_chunk_size": settings.child_chunk_size,
+        "child_chunk_overlap": settings.child_chunk_overlap,
+        "min_child_chunk_chars": settings.min_child_chunk_chars,
+        "applies": "next_chunk",
+    }
+
+
+def test_tuning_defaults_are_code_defaults_not_env(monkeypatch) -> None:
+    from app.core.config import TUNING_FIELDS
+
+    monkeypatch.setattr(settings, "hybrid_rrf_k", 99)
+    defaults = client.get("/api/config").json()["tuning_defaults"]
+
+    assert set(defaults) == set(TUNING_FIELDS)
+    assert defaults["retrieval.hybrid_rrf_k"] == 60
+    assert defaults["retrieval.hybrid_folded_vector_weight"] == 0.3
+    assert defaults["guardrails.min_bm25_folded_norm_score"] == 0.40
+    assert defaults["guardrails.min_vector_score"] is None
+    assert defaults["answer.turn_deadline_seconds"] == 60.0
+    assert defaults["conversation.memory_enabled"] is True
+    # int giữ nguyên kiểu, không thành 60.0.
+    assert isinstance(defaults["retrieval.hybrid_rrf_k"], int)
+
+
+def test_put_tuning_fields_updates_settings(restore_settings) -> None:
+    payload = {
+        "retrieval": {"hybrid_folded_vector_weight": 0.2, "hybrid_candidate_multiplier": 6, "hybrid_rrf_k": 30},
+        "reranker": {"vector_weight": 0.5, "bm25_weight": 0.3, "lexical_weight": 0.2},
+        "conversation": {"memory_enabled": False, "max_messages": 10, "max_chars": 8000},
+        "answer": {
+            "turn_deadline_seconds": 120,
+            "reasoning_stream_enabled": False,
+            "related_questions_count": 2,
+            "cache_ttl_days": 30,
+        },
+    }
+    response = client.put("/api/config", json=payload)
+    assert response.status_code == 200, response.text
+    data = response.json()
+
+    assert data["retrieval"]["hybrid_candidate_multiplier"] == 6
+    assert data["conversation"]["max_chars"] == 8000
+    assert data["answer"]["turn_deadline_seconds"] == 120.0
+    assert settings.hybrid_folded_vector_weight == 0.2
+    assert settings.hybrid_rrf_k == 30
+    assert settings.reranker_vector_weight == 0.5
+    assert settings.conversation_memory_enabled is False
+    assert settings.conversation_memory_max_messages == 10
+    assert settings.llm_turn_deadline_seconds == 120.0
+    assert isinstance(settings.llm_turn_deadline_seconds, float)
+    assert settings.llm_reasoning_stream_enabled is False
+    assert settings.related_questions_count == 2
+    assert settings.cache_ttl_days == 30
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"retrieval": {"hybrid_rrf_k": 0}},
+        {"retrieval": {"hybrid_rrf_k": 1001}},
+        {"retrieval": {"hybrid_candidate_multiplier": 11}},
+        {"retrieval": {"hybrid_folded_vector_weight": 1.5}},
+        {"reranker": {"lexical_weight": -0.1}},
+        {"conversation": {"max_messages": 51}},
+        {"conversation": {"max_chars": -1}},
+        {"answer": {"turn_deadline_seconds": 4.9}},
+        {"answer": {"turn_deadline_seconds": 291}},
+        {"answer": {"related_questions_count": 6}},
+        {"answer": {"cache_ttl_days": 0}},
+    ],
+)
+def test_put_tuning_field_out_of_range_is_422_and_changes_nothing(payload, restore_settings) -> None:
+    before = settings.model_dump()
+    # Trường hợp lệ đi kèm cũng không được ghi.
+    payload = {**payload, "llm": {"temperature": 1.3}}
+
+    response = client.put("/api/config", json=payload)
+
+    assert response.status_code == 422, response.text
+    assert settings.model_dump() == before
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"retrieval": {"hybrid_rrf_k": True}},
+        {"retrieval": {"hybrid_folded_vector_weight": False}},
+        {"reranker": {"vector_weight": True}},
+        {"conversation": {"max_messages": True}},
+        {"answer": {"turn_deadline_seconds": True}},
+        {"answer": {"cache_ttl_days": 7.5}},
+        {"answer": {"cache_ttl_days": "7"}},
+        {"conversation": {"memory_enabled": 1}},
+        {"answer": {"reasoning_stream_enabled": "false"}},
+    ],
+)
+def test_put_tuning_field_wrong_type_is_422(payload, restore_settings) -> None:
+    before = settings.model_dump()
+
+    response = client.put("/api/config", json=payload)
+
+    assert response.status_code == 422, response.text
+    assert settings.model_dump() == before
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"retrieval": {"hybrid_candidate_multiplier": None}},
+        {"retrieval": {"hybrid_rrf_k": None}},
+        {"reranker": {"bm25_weight": None}},
+        {"conversation": {"memory_enabled": None}},
+        {"conversation": {"max_chars": None}},
+        {"answer": {"turn_deadline_seconds": None}},
+        {"answer": {"reasoning_stream_enabled": None}},
+        {"answer": {"related_questions_count": None}},
+        {"answer": {"cache_ttl_days": None}},
+    ],
+)
+def test_put_explicit_null_for_non_nullable_tuning_field_is_422(payload, restore_settings) -> None:
+    before = settings.model_dump()
+
+    response = client.put("/api/config", json=payload)
+
+    assert response.status_code == 422, response.text
+    assert settings.model_dump() == before
+
+
+def test_update_runtime_config_rejects_bad_numbers_directly(restore_settings) -> None:
+    from app.core.config import ConfigValidationError, update_runtime_config
+
+    with pytest.raises(ConfigValidationError):
+        update_runtime_config({"answer": {"cache_ttl_days": True}})
+    with pytest.raises(ConfigValidationError):
+        update_runtime_config({"retrieval": {"hybrid_folded_vector_weight": float("nan")}})
+
+
+def test_null_folded_vector_weight_sets_none_and_default_restores(restore_settings) -> None:
+    response = client.put("/api/config", json={"retrieval": {"hybrid_folded_vector_weight": None}})
+    assert response.status_code == 200, response.text
+    assert response.json()["retrieval"]["hybrid_folded_vector_weight"] is None
+    assert settings.hybrid_folded_vector_weight is None
+
+    default = client.get("/api/config").json()["tuning_defaults"]["retrieval.hybrid_folded_vector_weight"]
+    response = client.put("/api/config", json={"retrieval": {"hybrid_folded_vector_weight": default}})
+    assert response.json()["retrieval"]["hybrid_folded_vector_weight"] == 0.3
+
+
+def test_omitted_tuning_fields_are_unchanged(restore_settings, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "hybrid_folded_vector_weight", 0.25)
+    monkeypatch.setattr(settings, "llm_turn_deadline_seconds", 90.0)
+
+    response = client.put("/api/config", json={"answer": {"cache_ttl_days": 14}})
+
+    assert response.status_code == 200, response.text
+    assert settings.hybrid_folded_vector_weight == 0.25
+    assert settings.llm_turn_deadline_seconds == 90.0
+
+
+def test_reset_restores_tuning_fields_including_turn_deadline(restore_settings) -> None:
+    from app.core.config import _INITIAL_SETTINGS
+
+    client.put(
+        "/api/config",
+        json={
+            "answer": {"turn_deadline_seconds": 200, "cache_ttl_days": 45},
+            "retrieval": {"hybrid_rrf_k": 500, "hybrid_folded_vector_weight": None},
+            "conversation": {"max_messages": 40},
+        },
+    )
+    assert settings.llm_turn_deadline_seconds == 200.0
+
+    response = client.post("/api/config/reset")
+
+    assert response.status_code == 200
+    fresh = Settings()
+    assert settings.llm_turn_deadline_seconds == fresh.llm_turn_deadline_seconds
+    assert settings.llm_turn_deadline_seconds == _INITIAL_SETTINGS["llm_turn_deadline_seconds"]
+    assert settings.cache_ttl_days == fresh.cache_ttl_days
+    assert settings.hybrid_rrf_k == fresh.hybrid_rrf_k
+    assert settings.hybrid_folded_vector_weight == fresh.hybrid_folded_vector_weight
+    assert settings.conversation_memory_max_messages == fresh.conversation_memory_max_messages
+    assert response.json()["answer"]["turn_deadline_seconds"] == fresh.llm_turn_deadline_seconds
+
+
+def test_no_persisted_field_is_excluded_from_reset() -> None:
+    from app.core.config import _RESET_EXCLUDED_FIELDS
+    from app.core.config_store import PERSISTED_FIELDS
+
+    assert not PERSISTED_FIELDS & _RESET_EXCLUDED_FIELDS
+
+
+def test_every_tunable_field_is_persisted_and_in_schema() -> None:
+    from app.api.schemas import UpdateConfigRequest
+    from app.core.config import TUNABLE_RANGES
+    from app.core.config_store import PERSISTED_FIELDS
+
+    for (block, key), spec in TUNABLE_RANGES.items():
+        assert spec.field in PERSISTED_FIELDS, spec.field
+        block_model = UpdateConfigRequest.model_fields[block].annotation.__args__[0]
+        assert key in block_model.model_fields, f"{block}.{key}"
+
+
+def test_tuning_change_applies_to_next_retrieval_without_restart(restore_settings) -> None:
+    """Trường được đọc lúc dùng: đổi qua PUT thì lần gọi kế tiếp thấy giá trị mới."""
+    from app.retrieval.retriever import _vector_weight
+
+    folded = [{"bm25_index": "folded"}]
+    client.put("/api/config", json={"retrieval": {"hybrid_folded_vector_weight": 0.1}})
+    assert _vector_weight(folded) == 0.1
+    client.put("/api/config", json={"retrieval": {"hybrid_folded_vector_weight": None}})
+    assert _vector_weight(folded) == settings.hybrid_vector_weight
