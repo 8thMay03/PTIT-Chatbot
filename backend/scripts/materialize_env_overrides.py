@@ -150,19 +150,21 @@ def build_plan(
 
 
 def _keep_fallback_keys(plans: dict[str, FieldPlan], values: Mapping[str, object], profiles: list[ModelProfile]) -> None:
+    # Gom đủ mọi nơi còn dùng khoá (không dừng ở lý do đầu) để người dùng xử lý một lượt.
     def keep(key_field: str, reason: str) -> None:
         item = plans.get(key_field)
-        if item is not None and item.removable and not _same_as_default(key_field, values[key_field]):
+        if item is not None and not _same_as_default(key_field, values[key_field]):
             item.keep(reason)
 
+    no_embedding_key = not str(values.get("embedding_api_key") or "").strip()
     for row in profiles:
         if row.encrypted_api_key is not None:
             continue
         if row.kind == "llm" and row.provider in _LLM_ENV_KEY_FALLBACK:
             keep(_LLM_KEY_FIELDS[row.provider], f"khoá dự phòng của hồ sơ LLM '{row.name}' (hồ sơ không lưu khoá)")
-        if row.kind == "embedding" and row.provider == "openai" and not values.get("embedding_api_key"):
+        if row.kind == "embedding" and row.provider == "openai" and no_embedding_key:
             keep("openai_api_key", f"khoá dự phòng của hồ sơ embedding '{row.name}' (hồ sơ không lưu khoá)")
-    if str(values.get("embedding_provider") or "").lower() == "openai" and not values.get("embedding_api_key"):
+    if str(values.get("embedding_provider") or "").lower() == "openai" and no_embedding_key:
         keep("openai_api_key", "EMBEDDING_PROVIDER=openai dùng OPENAI_API_KEY khi EMBEDDING_API_KEY trống")
 
 

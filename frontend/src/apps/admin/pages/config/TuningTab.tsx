@@ -47,19 +47,28 @@ function toForm(config: TuningConfig): FormValues {
   return values;
 }
 
-/** Áp cấu hình mới từ server; ô đang sửa (khác baseline cũ) giữ nguyên giá trị đang nhập. */
+function isVisible(row: TuningRow, config: TuningConfig): boolean {
+  return !(row.kind === "number" && row.heuristicOnly && config.reranker.provider !== "heuristic");
+}
+
+/**
+ * Áp cấu hình mới từ server; ô đang sửa (khác baseline cũ) giữ nguyên giá trị đang nhập, trừ ô bị
+ * ẩn theo cấu hình mới (vd. trọng số heuristic sau khi đổi reranker): bỏ sửa dở, không gửi ngầm.
+ */
 function mergeServer(prev: TabState | null, config: TuningConfig): TabState {
   const baseline = toForm(config);
   if (!prev) return { config, baseline, form: baseline };
   const form = { ...baseline };
-  for (const [id, value] of Object.entries(prev.form)) {
-    if (value !== prev.baseline[id]) form[id] = value;
+  for (const row of TUNING_ROWS) {
+    const id = rowId(row);
+    if (prev.form[id] !== prev.baseline[id] && isVisible(row, config)) form[id] = prev.form[id];
   }
   return { config, baseline, form };
 }
 
-function isVisible(row: TuningRow, config: TuningConfig): boolean {
-  return !(row.kind === "number" && row.heuristicOnly && config.reranker.provider !== "heuristic");
+/** Ô đang hiện và khác giá trị đã lưu; ô ẩn không bao giờ được đếm hay gửi. */
+function dirtyRowsOf(state: TabState): TuningRow[] {
+  return TUNING_ROWS.filter((row) => isVisible(row, state.config) && state.form[rowId(row)] !== state.baseline[rowId(row)]);
 }
 
 function fieldError(state: TabState, row: TuningRow): string | null {
@@ -81,10 +90,9 @@ function rangeWarning(state: TabState, row: NumberRow): string | null {
 
 function buildPayload(state: TabState): TuningPayload {
   const payload: TuningPayload = {};
-  for (const row of TUNING_ROWS) {
+  for (const row of dirtyRowsOf(state)) {
     const id = rowId(row);
     const value = state.form[id];
-    if (value === state.baseline[id]) continue;
     const block = (payload[row.block] ??= {});
     if (row.kind === "flag") block[row.key] = Boolean(value);
     else block[row.key] = String(value).trim() === "" ? null : Number(value);
@@ -118,7 +126,7 @@ export function TuningTab({ active = true }: { active?: boolean }) {
   }, [active]);
 
   const visibleRows = state ? TUNING_ROWS.filter((row) => isVisible(row, state.config)) : [];
-  const dirtyRows = state ? TUNING_ROWS.filter((row) => state.form[rowId(row)] !== state.baseline[rowId(row)]) : [];
+  const dirtyRows = state ? dirtyRowsOf(state) : [];
   const hasErrors = state ? visibleRows.some((row) => fieldError(state, row) !== null) : false;
 
   const setValue = (id: string, value: string | boolean) =>
@@ -328,7 +336,11 @@ function NumberDetails({
         </p>
       ) : null}
       {row.threshold && state.form[id] === "" && state.baseline[id] !== "" ? (
-        <p className="text-xs text-muted-foreground">Để trống: bỏ ghi đè, dùng bảng hiệu chỉnh theo mô hình.</p>
+        <p className="text-xs text-muted-foreground">
+          {calibrated !== null
+            ? "Để trống: bỏ ghi đè, dùng bảng hiệu chỉnh theo mô hình."
+            : "Để trống: bỏ ghi đè; mô hình này chưa có bảng hiệu chỉnh nên tín hiệu này bị tắt."}
+        </p>
       ) : null}
     </>
   );

@@ -268,6 +268,25 @@ def test_env_openai_embedding_without_embedding_key_keeps_openai_key() -> None:
     assert "EMBEDDING_PROVIDER=openai" in item.reasons[-1]
 
 
+def test_every_fallback_reason_is_listed_at_once() -> None:
+    plan = _plan(
+        _env(openai_api_key=TEST_KEY, embedding_provider="openai"),
+        profiles=[_profile("llm", "openai", "Chat"), _profile("embedding", "openai", "Embed")],
+    )
+
+    reasons = _item(plan, "openai_api_key").reasons
+    assert any("hồ sơ LLM 'Chat'" in reason for reason in reasons)
+    assert any("hồ sơ embedding 'Embed'" in reason for reason in reasons)
+    assert any("EMBEDDING_PROVIDER=openai" in reason for reason in reasons)
+
+
+def test_blank_embedding_key_counts_as_missing() -> None:
+    # `EMBEDDING_API_KEY=   ` (khoảng trắng) không phải khoá: OPENAI_API_KEY vẫn là khoá dự phòng.
+    plan = _plan(_env(openai_api_key=TEST_KEY, embedding_api_key="   ", embedding_provider="openai"))
+
+    assert not _item(plan, "openai_api_key").removable
+
+
 # ==========================================
 # Secret, ghi DB
 # ==========================================

@@ -259,6 +259,38 @@ describe("TuningTab", () => {
     expect(container.textContent).toContain("RERANKER_LEXICAL_WEIGHT");
   });
 
+  it("ô heuristic sửa dở bị ẩn khi đổi reranker thì không đếm, không chặn và không gửi", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ reranker: { provider: "heuristic" } }));
+    await renderTab(true);
+    await typeInto(inputByLabel(container, "Trọng số điểm vector"), "");
+    await typeInto(inputByLabel(container, "Hằng số k của RRF"), "30");
+    await vi.waitFor(() => expect(container.textContent).toContain("2 thay đổi chưa lưu"));
+
+    // Tab Mô hình đổi sang jina: ô trọng số ẩn đi.
+    await act(async () => root.render(<TuningTab active={false} />));
+    mockTuning.get.mockResolvedValue(makeConfig({ reranker: { provider: "jina" } }));
+    mockTuning.save.mockResolvedValue(makeConfig({ retrieval: { hybrid_rrf_k: 30 } }));
+    await act(async () => root.render(<TuningTab active />));
+
+    await vi.waitFor(() => expect(container.textContent).not.toContain("RERANKER_VECTOR_WEIGHT"));
+    expect(container.textContent).toContain("1 thay đổi chưa lưu");
+    await save();
+    expect(mockTuning.save).toHaveBeenCalledWith({ retrieval: { hybrid_rrf_k: 30 } });
+  });
+
+  it("xoá trống ngưỡng khi mô hình chưa hiệu chỉnh thì báo tín hiệu bị tắt", async () => {
+    mockTuning.get.mockResolvedValue(
+      makeConfig({ guardrails: { min_rerank_score: 0.4, rerank_threshold_source: "override", calibrated_min_rerank_score: null } })
+    );
+    await renderTab();
+
+    const input = inputByLabel(container, "Ngưỡng điểm xếp hạng lại");
+    await typeInto(input, "");
+
+    expect(fieldOf(input).textContent).toContain("chưa có bảng hiệu chỉnh nên tín hiệu này bị tắt");
+    expect(fieldOf(input).textContent).not.toContain("dùng bảng hiệu chỉnh theo mô hình");
+  });
+
   it("Dùng giá trị hiệu chỉnh bỏ ghi đè ngưỡng (gửi null)", async () => {
     mockTuning.get.mockResolvedValue(
       makeConfig({ guardrails: { min_vector_score: 0.5, vector_threshold_source: "override", calibrated_min_vector_score: 0.37 } })
@@ -270,6 +302,7 @@ describe("TuningTab", () => {
     expect(fieldOf(input).textContent).toContain("Nguồn: Ghi đè");
     await act(async () => buttonByText(fieldOf(input), "Dùng giá trị hiệu chỉnh")!.click());
     expect(input.value).toBe("");
+    expect(fieldOf(input).textContent).toContain("dùng bảng hiệu chỉnh theo mô hình");
     await save();
 
     expect(mockTuning.save).toHaveBeenCalledWith({ guardrails: { min_vector_score: null } });
