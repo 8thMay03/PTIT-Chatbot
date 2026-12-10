@@ -1,6 +1,7 @@
+import math
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
@@ -30,7 +31,7 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=2, ge=0, alias="LLM_MAX_RETRIES")
     # Deadline tổng cho phần LLM của một lượt chat (BE-12): viết lại câu hỏi + đa truy vấn +
     # sinh câu trả lời (tới chunk đầu tiên với stream). Phải nhỏ hơn proxy_read_timeout
-    # của nginx (300s). Chỉ cấu hình qua env.
+    # của nginx (300s): PUT /config chỉ nhận 5..290 (TUNABLE_RANGES).
     llm_turn_deadline_seconds: float = Field(default=60.0, ge=5.0, alias="LLM_TURN_DEADLINE_SECONDS")
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0, alias="LLM_TEMPERATURE")
     # Phát reasoning (reasoning_content/thought tokens) lên /chat/stream. Tắt
@@ -445,8 +446,6 @@ _RESET_EXCLUDED_FIELDS = frozenset(
         "chat_rate_ip_per_day",
         "chat_active_slot_ttl_seconds",
         "chat_rate_limit_max_keys",
-        # Deadline LLM theo lượt chat (BE-12): chỉ cấu hình qua env.
-        "llm_turn_deadline_seconds",
         # Embedder đã tạo lúc khởi động (có thể từ profile embedding); reset không đổi được
         # mô hình đang chạy nên giữ nguyên để GET /config phản ánh đúng. Lựa chọn
         # embedding_profile_id vẫn bị reset và có hiệu lực ở lần khởi động sau.
@@ -519,25 +518,37 @@ _BUILTIN_RERANK_API_ORIGINS = (
 )
 
 
-def _default_llm_url_allowlist() -> list[str]:
+# Trường URL mà origin được thêm vào allowlist mặc định khi LLM_BASE_URL_ALLOWLIST trống.
+DEFAULT_ALLOWLIST_URL_FIELDS = (
+    "openai_base_url",
+    "openai_compatible_base_url",
+    "ollama_base_url",
+    "azure_openai_endpoint",
+    "reranker_base_url",
+    "embedding_base_url",
+    "query_llm_base_url",
+    "query_llm_endpoint",
+)
+
+
+def url_origin(value: str | None) -> str | None:
+    """Origin `scheme://host[:port]` của một URL; None nếu không tách được."""
+    parsed = _parse_origin(str(value or ""))
+    return _origin_string(*parsed) if parsed is not None else None
+
+
+def _default_llm_url_allowlist(initial: dict | None = None) -> list[str]:
     """Allowlist mặc định: origin các URL LLM đọc từ env lúc khởi động + api.openai.com
     + các dịch vụ rerank công khai trong `_BUILTIN_RERANK_API_ORIGINS`.
 
     Dùng `_INITIAL_SETTINGS` (snapshot lúc import) chứ không phải settings runtime,
-    vì PUT /config có thể đã đổi giá trị các trường này sau khi khởi động.
+    vì PUT /config có thể đã đổi giá trị các trường này sau khi khởi động. ``initial``
+    thay snapshot đó (scripts.materialize_env_overrides tính allowlist sau khi bỏ dòng `.env`).
     """
+    source = _INITIAL_SETTINGS if initial is None else initial
     entries = ["https://api.openai.com", *_BUILTIN_RERANK_API_ORIGINS]
-    for field in (
-        "openai_base_url",
-        "openai_compatible_base_url",
-        "ollama_base_url",
-        "azure_openai_endpoint",
-        "reranker_base_url",
-        "embedding_base_url",
-        "query_llm_base_url",
-        "query_llm_endpoint",
-    ):
-        parsed = _parse_origin(str(_INITIAL_SETTINGS.get(field) or ""))
+    for field in DEFAULT_ALLOWLIST_URL_FIELDS:
+        parsed = _parse_origin(str(source.get(field) or ""))
         if parsed is not None:
             entries.append(_origin_string(*parsed))
     # Giữ thứ tự ổn định và bỏ trùng lặp.
@@ -553,11 +564,12 @@ def llm_url_allowlist() -> list[str]:
     return list(dict.fromkeys(entries))
 
 
-def validate_llm_url(value: str | None) -> None:
+def validate_llm_url(value: str | None, allowlist: list[str] | None = None) -> None:
     """Kiểm tra một URL LLM trước khi ghi vào cấu hình hoặc tạo provider.
 
     Giá trị rỗng/None được phép (provider dùng mặc định của SDK). Vi phạm raise
     `ConfigValidationError`; caller phải từ chối trước khi đổi setting nào khác.
+    ``allowlist`` thay allowlist hiện hành (mặc định ``llm_url_allowlist()``).
     """
     if value is None or not str(value).strip():
         return
@@ -578,7 +590,7 @@ def validate_llm_url(value: str | None) -> None:
         raise ConfigValidationError("URL LLM thiếu tên host.")
 
     port = _normalized_port(port, scheme)
-    for entry in llm_url_allowlist():
+    for entry in llm_url_allowlist() if allowlist is None else allowlist:
         parsed = _parse_origin(entry)
         if parsed is None:
             continue
@@ -682,6 +694,7 @@ def get_runtime_config_dict() -> dict:
             "top_k": settings.retrieval_default_top_k,
             "max_top_k": settings.retrieval_max_top_k,
             "hybrid_vector_weight": settings.hybrid_vector_weight,
+            "hybrid_folded_vector_weight": settings.hybrid_folded_vector_weight,
             "hybrid_candidate_multiplier": settings.hybrid_candidate_multiplier,
             "hybrid_rrf_k": settings.hybrid_rrf_k,
         },
@@ -725,6 +738,28 @@ def get_runtime_config_dict() -> dict:
                 RERANK_THRESHOLDS.get(settings.reranker_model) if settings.reranker_provider == "cross-encoder" else None
             ),
         },
+        "conversation": {
+            "memory_enabled": settings.conversation_memory_enabled,
+            "max_messages": settings.conversation_memory_max_messages,
+            "max_chars": settings.conversation_memory_max_chars,
+        },
+        "answer": {
+            "turn_deadline_seconds": settings.llm_turn_deadline_seconds,
+            "reasoning_stream_enabled": settings.llm_reasoning_stream_enabled,
+            "related_questions_count": settings.related_questions_count,
+            "cache_ttl_days": settings.cache_ttl_days,
+        },
+        # Chỉ đọc: đặt trong `.env`, có hiệu lực ở lần chia đoạn sau (POST /api/ingest/chunk).
+        "chunking": {
+            "chunk_size": settings.chunk_size,
+            "chunk_overlap": settings.chunk_overlap,
+            "parent_child_enabled": settings.parent_child_chunking_enabled,
+            "child_chunk_size": settings.child_chunk_size,
+            "child_chunk_overlap": settings.child_chunk_overlap,
+            "min_child_chunk_chars": settings.min_child_chunk_chars,
+            "applies": "next_chunk",
+        },
+        "tuning_defaults": {key: code_default(field) for key, field in TUNING_FIELDS.items()},
         "embedding": {
             "provider": settings.embedding_provider,
             "model": settings.embedding_model,
@@ -748,6 +783,100 @@ def get_runtime_config_dict() -> dict:
 EXPERIMENT_CHOICES = {"retrieval_mode": ("vector", "bm25", "hybrid"), "chunk_strategy": ("fixed", "legal")}
 
 
+class TunableRange(NamedTuple):
+    """Miền giá trị PUT /config nhận cho một trường của tab Tham số.
+
+    Chặt hơn ràng buộc ``Field`` ở vài trường nhưng chỉ áp khi ghi qua API: `.env` cũ vẫn
+    khởi động được.
+    """
+
+    field: str
+    kind: type
+    minimum: float | None = None
+    maximum: float | None = None
+    # True: `null` tường minh đặt trường thành None; False: `null` bị từ chối (422).
+    nullable: bool = False
+
+
+# Trường thêm vào PUT /config cùng tab Tham số. Sai kiểu/miền thì từ chối cả request (422);
+# các trường cũ (top_k, multi_query_count, ...) vẫn kẹp về biên như trước.
+TUNABLE_RANGES: dict[tuple[str, str], TunableRange] = {
+    ("retrieval", "hybrid_folded_vector_weight"): TunableRange(
+        "hybrid_folded_vector_weight", float, 0.0, 1.0, nullable=True
+    ),
+    ("retrieval", "hybrid_candidate_multiplier"): TunableRange("hybrid_candidate_multiplier", int, 1, 10),
+    ("retrieval", "hybrid_rrf_k"): TunableRange("hybrid_rrf_k", int, 1, 1000),
+    ("reranker", "vector_weight"): TunableRange("reranker_vector_weight", float, 0.0, 1.0),
+    ("reranker", "bm25_weight"): TunableRange("reranker_bm25_weight", float, 0.0, 1.0),
+    ("reranker", "lexical_weight"): TunableRange("reranker_lexical_weight", float, 0.0, 1.0),
+    ("conversation", "memory_enabled"): TunableRange("conversation_memory_enabled", bool),
+    ("conversation", "max_messages"): TunableRange("conversation_memory_max_messages", int, 0, 50),
+    ("conversation", "max_chars"): TunableRange("conversation_memory_max_chars", int, 0, 50000),
+    # Dưới proxy_read_timeout 300s của nginx.
+    ("answer", "turn_deadline_seconds"): TunableRange("llm_turn_deadline_seconds", float, 5.0, 290.0),
+    ("answer", "reasoning_stream_enabled"): TunableRange("llm_reasoning_stream_enabled", bool),
+    ("answer", "related_questions_count"): TunableRange("related_questions_count", int, 0, 5),
+    ("answer", "cache_ttl_days"): TunableRange("cache_ttl_days", int, 1, 90),
+}
+
+# Mọi trường của tab Tham số ("<khối>.<khóa>" của GET /config → trường Settings), để trả
+# mặc định code trong `tuning_defaults` cho nút "Mặc định".
+TUNING_FIELDS: dict[str, str] = {
+    "llm.temperature": "llm_temperature",
+    "llm.timeout": "llm_timeout",
+    "llm.max_retries": "llm_max_retries",
+    "retrieval.top_k": "retrieval_default_top_k",
+    "retrieval.hybrid_vector_weight": "hybrid_vector_weight",
+    "retrieval.multi_query_count": "multi_query_count",
+    "retrieval.query_decomposition_max_queries": "query_decomposition_max_queries",
+    "reranker.candidate_multiplier": "reranker_candidate_multiplier",
+    "guardrails.scope_enabled": "guardrail_scope_enabled",
+    "guardrails.min_vector_score": "retrieval_min_vector_score",
+    "guardrails.min_bm25_norm_score": "retrieval_min_bm25_norm_score",
+    "guardrails.min_bm25_folded_norm_score": "retrieval_min_bm25_folded_norm_score",
+    "guardrails.min_rerank_score": "retrieval_min_rerank_score",
+    **{f"{block}.{key}": spec.field for (block, key), spec in TUNABLE_RANGES.items()},
+}
+
+
+def code_default(field: str) -> object:
+    """Mặc định khai báo trong code của một trường Settings (không đọc `.env`/biến môi trường)."""
+    return Settings.model_fields[field].get_default(call_default_factory=True)
+
+
+def _validate_tunable_fields(payload: dict) -> None:
+    """Kiểm kiểu và miền các trường trong TUNABLE_RANGES trước khi đổi setting nào."""
+    for (block_name, key), spec in TUNABLE_RANGES.items():
+        block = payload.get(block_name) or {}
+        if key not in block:
+            continue
+        value = block[key]
+        name = f"{block_name}.{key}"
+        if value is None:
+            if spec.nullable:
+                continue
+            raise ConfigValidationError(f"{name} không được để trống (null).")
+        if spec.kind is bool:
+            if not isinstance(value, bool):
+                raise ConfigValidationError(f"{name} phải là true hoặc false.")
+            continue
+        # bool là lớp con của int: `true` không được lọt thành 1.
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ConfigValidationError(f"{name} phải là số.")
+        if spec.kind is int and not isinstance(value, int):
+            raise ConfigValidationError(f"{name} phải là số nguyên.")
+        if not math.isfinite(value) or not spec.minimum <= value <= spec.maximum:
+            raise ConfigValidationError(f"{name} phải trong khoảng {spec.minimum:g}..{spec.maximum:g}.")
+
+
+def _apply_tunable_fields(payload: dict) -> None:
+    for (block_name, key), spec in TUNABLE_RANGES.items():
+        block = payload.get(block_name) or {}
+        if key in block:
+            value = block[key]
+            setattr(settings, spec.field, value if value is None or spec.kind is bool else spec.kind(value))
+
+
 def _validate_experiment_choices(payload: dict) -> None:
     experiment = payload.get("experiment") or {}
     for key, allowed in EXPERIMENT_CHOICES.items():
@@ -763,6 +892,7 @@ def update_runtime_config(payload: dict) -> dict:
     # Kiểm URL trước khi chạm vào setting nào: request vi phạm bị từ chối toàn bộ.
     _validate_llm_urls_in_payload(payload)
     _validate_experiment_choices(payload)
+    _validate_tunable_fields(payload)
     llm = payload.get("llm") or {}
     if "provider" in llm and llm["provider"]:
         settings.llm_provider = str(llm["provider"]).strip().lower()
@@ -919,10 +1049,10 @@ def update_runtime_config(payload: dict) -> dict:
         settings.retrieval_min_bm25_score = float(guardrails["min_bm25_score"])
     if "min_bm25_norm_score" in guardrails and guardrails["min_bm25_norm_score"] is not None:
         settings.retrieval_min_bm25_norm_score = max(0.0, min(1.0, float(guardrails["min_bm25_norm_score"])))
-    # null trả về giá trị `.env` (như min_rerank_score); muốn tắt hẳn tín hiệu bỏ dấu thì để
-    # trống RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE, còn 1.0 gần như tắt (cần mọi term bão hòa).
+    # null tắt tín hiệu bỏ dấu (như để trống RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE); quay về mặc
+    # định thì gửi giá trị trong `tuning_defaults`.
     if "min_bm25_folded_norm_score" in guardrails and guardrails["min_bm25_folded_norm_score"] is None:
-        settings.retrieval_min_bm25_folded_norm_score = _INITIAL_SETTINGS["retrieval_min_bm25_folded_norm_score"]
+        settings.retrieval_min_bm25_folded_norm_score = None
     elif "min_bm25_folded_norm_score" in guardrails:
         settings.retrieval_min_bm25_folded_norm_score = max(
             0.0, min(1.0, float(guardrails["min_bm25_folded_norm_score"]))
@@ -934,6 +1064,7 @@ def update_runtime_config(payload: dict) -> dict:
         if value != thresholds_from_settings().min_rerank_score:
             settings.retrieval_min_rerank_score = value
 
+    _apply_tunable_fields(payload)
     return get_runtime_config_dict()
 
 

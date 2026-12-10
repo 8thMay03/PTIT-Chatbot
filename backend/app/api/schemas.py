@@ -1,7 +1,14 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from app.core import user_auth
@@ -456,6 +463,8 @@ class RetrievalConfigPayload(BaseModel):
     top_k: int = 4
     max_top_k: int = 10
     hybrid_vector_weight: float = 0.5
+    # None = câu gõ thiếu dấu cũng dùng hybrid_vector_weight.
+    hybrid_folded_vector_weight: float | None = 0.3
     hybrid_candidate_multiplier: int = 4
     hybrid_rrf_k: int = 60
 
@@ -484,6 +493,31 @@ class GuardrailsConfigPayload(BaseModel):
     calibrated_min_vector_score: float | None = None
     rerank_threshold_source: str = "not_applicable"
     calibrated_min_rerank_score: float | None = None
+
+
+class ConversationConfigPayload(BaseModel):
+    memory_enabled: bool = True
+    max_messages: int = 6
+    max_chars: int = 6000
+
+
+class AnswerConfigPayload(BaseModel):
+    turn_deadline_seconds: float = 60.0
+    reasoning_stream_enabled: bool = True
+    related_questions_count: int = 3
+    cache_ttl_days: int = 7
+
+
+class ChunkingConfigPayload(BaseModel):
+    """Tham số chia đoạn, chỉ đọc: đặt trong `.env`, áp dụng ở lần chia đoạn sau."""
+
+    chunk_size: int = 2048
+    chunk_overlap: int = 256
+    parent_child_enabled: bool = True
+    child_chunk_size: int = 1024
+    child_chunk_overlap: int = 128
+    min_child_chunk_chars: int = 120
+    applies: Literal["next_chunk"] = "next_chunk"
 
 
 class EmbeddingConfigPayload(BaseModel):
@@ -545,8 +579,13 @@ class FullConfigResponse(BaseModel):
     retrieval: RetrievalConfigPayload
     reranker: RerankerConfigPayload
     guardrails: GuardrailsConfigPayload
+    conversation: ConversationConfigPayload = Field(default_factory=ConversationConfigPayload)
+    answer: AnswerConfigPayload = Field(default_factory=AnswerConfigPayload)
+    chunking: ChunkingConfigPayload = Field(default_factory=ChunkingConfigPayload)
     embedding: EmbeddingConfigPayload = Field(default_factory=EmbeddingConfigPayload)
     experiment: ExperimentConfigPayload = Field(default_factory=ExperimentConfigPayload)
+    # Mặc định code của các trường tab Tham số, khoá "<khối>.<khóa>" (nút "Mặc định").
+    tuning_defaults: dict[str, bool | int | float | None] = Field(default_factory=dict)
     available_providers: AvailableProviders
     persistence: ConfigPersistenceInfo = Field(default_factory=ConfigPersistenceInfo)
     # Lần lưu/khôi phục mặc định gần nhất (None: chưa từng lưu). Múi giờ do backend ghi.
@@ -591,6 +630,12 @@ class UpdateRetrievalConfig(BaseModel):
     query_decomposition_max_queries: int | None = None
     top_k: int | None = None
     hybrid_vector_weight: float | None = None
+    # Trường mới (tab Tham số): kiểu chặt, `true` không được coi là số. Miền giá trị kiểm ở
+    # app.core.config.TUNABLE_RANGES; gửi `null` tường minh bị từ chối, trừ
+    # hybrid_folded_vector_weight (null = dùng hybrid_vector_weight).
+    hybrid_folded_vector_weight: StrictFloat | None = None
+    hybrid_candidate_multiplier: StrictInt | None = None
+    hybrid_rrf_k: StrictInt | None = None
 
 
 class UpdateRerankerConfig(BaseModel):
@@ -598,6 +643,23 @@ class UpdateRerankerConfig(BaseModel):
     provider: str | None = None
     model: str | None = None
     candidate_multiplier: int | None = None
+    # Trọng số reranker heuristic.
+    vector_weight: StrictFloat | None = None
+    bm25_weight: StrictFloat | None = None
+    lexical_weight: StrictFloat | None = None
+
+
+class UpdateConversationConfig(BaseModel):
+    memory_enabled: StrictBool | None = None
+    max_messages: StrictInt | None = None
+    max_chars: StrictInt | None = None
+
+
+class UpdateAnswerConfig(BaseModel):
+    turn_deadline_seconds: StrictFloat | None = None
+    reasoning_stream_enabled: StrictBool | None = None
+    related_questions_count: StrictInt | None = None
+    cache_ttl_days: StrictInt | None = None
 
 
 class UpdateGuardrailsConfig(BaseModel):
@@ -605,7 +667,7 @@ class UpdateGuardrailsConfig(BaseModel):
     min_vector_score: float | None = None
     min_bm25_score: float | None = None
     min_bm25_norm_score: float | None = None
-    # null = trả về giá trị `.env`; bỏ trường = giữ nguyên.
+    # null = tắt tín hiệu bỏ dấu; bỏ trường = giữ nguyên.
     min_bm25_folded_norm_score: float | None = None
     min_rerank_score: float | None = None
 
@@ -617,6 +679,8 @@ class UpdateConfigRequest(BaseModel):
     reranker: UpdateRerankerConfig | None = None
     guardrails: UpdateGuardrailsConfig | None = None
     experiment: UpdateExperimentConfig | None = None
+    conversation: UpdateConversationConfig | None = None
+    answer: UpdateAnswerConfig | None = None
 
 
 class TestLLMRequest(BaseModel):
