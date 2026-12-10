@@ -99,3 +99,27 @@ def test_snapshot_config_records_query_decomposition(monkeypatch: pytest.MonkeyP
     assert snapshot["query_decomposition_max_queries"] == 4
     # Cờ cũ vẫn được ghi để so sánh được với báo cáo trước.
     assert "multi_query_use_llm" in snapshot
+
+
+def test_snapshot_config_records_effective_vector_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import settings
+
+    # 0.30 cũ bị gate coi là chưa đặt: snapshot ghi ngưỡng hiệu lực, không phải giá trị thô.
+    monkeypatch.setattr(settings, "embedding_model", "uncalibrated-embedding")
+    monkeypatch.setattr(settings, "retrieval_min_vector_score", 0.30)
+    snapshot = run_info.snapshot_config()
+    assert snapshot["retrieval_min_vector_score"] is None
+    assert snapshot["retrieval_min_vector_score_source"] == "uncalibrated"
+
+    monkeypatch.setattr(settings, "embedding_model", "text-embedding-3-small")
+    snapshot = run_info.snapshot_config()
+    assert snapshot["retrieval_min_vector_score"] == 0.37
+    assert snapshot["retrieval_min_vector_score_source"] == "calibrated"
+
+    monkeypatch.setattr(settings, "retrieval_min_vector_score", 0.42)
+    snapshot = run_info.snapshot_config()
+    assert snapshot["retrieval_min_vector_score"] == 0.42
+    assert snapshot["retrieval_min_vector_score_source"] == "override"
+
+    assert "retrieval_min_bm25_score" not in snapshot
+    assert set(snapshot) == {*run_info.CONFIG_FIELDS, *run_info.DERIVED_CONFIG_FIELDS}

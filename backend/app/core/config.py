@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     # Google Gemini Settings
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini-1.5-flash", alias="GEMINI_MODEL")
+    gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
 
     # Azure OpenAI Settings
     azure_openai_api_key: str | None = Field(default=None, alias="AZURE_OPENAI_API_KEY")
@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     # đổi qua UI; giá trị lưu ở app_config_overrides.
     llm_profile_id: str | None = Field(default=None, alias="LLM_PROFILE_ID")
     reranker_profile_id: str | None = Field(default=None, alias="RERANKER_PROFILE_ID")
-    # Embedding đã chọn chỉ có hiệu lực ở lần khởi động sau (embedder tạo một lần).
+    # Chọn profile embedding tạo lại embedder ngay (model_profiles._load_embedding).
     embedding_profile_id: str | None = Field(default=None, alias="EMBEDDING_PROFILE_ID")
     # Profile LLM riêng cho các bước xử lý truy vấn (sửa câu, rewrite, multi-query LLM);
     # None = dùng model chat. Các trường `query_llm_*` copy từ profile lúc chọn
@@ -182,14 +182,16 @@ class Settings(BaseSettings):
         default=900.0, ge=10.0, alias="LLAMAPARSE_TIMEOUT_SECONDS"
     )
     llamaparse_max_retries: int = Field(default=2, ge=0, alias="LLAMAPARSE_MAX_RETRIES")
-    chunk_size: int = Field(default=900, alias="CHUNK_SIZE")
-    chunk_overlap: int = Field(default=150, alias="CHUNK_OVERLAP")
+    # Kích thước chunk của index và các bộ eval D26 (overlap = 1/8 kích thước). Đổi giá trị
+    # thì phải chia đoạn lại (POST /api/ingest/chunk) trước khi so báo cáo eval.
+    chunk_size: int = Field(default=2048, alias="CHUNK_SIZE")
+    chunk_overlap: int = Field(default=256, alias="CHUNK_OVERLAP")
     parent_child_chunking_enabled: bool = Field(
         default=True,
         alias="PARENT_CHILD_CHUNKING_ENABLED",
     )
-    child_chunk_size: int = Field(default=450, ge=100, alias="CHILD_CHUNK_SIZE")
-    child_chunk_overlap: int = Field(default=75, ge=0, alias="CHILD_CHUNK_OVERLAP")
+    child_chunk_size: int = Field(default=1024, ge=100, alias="CHILD_CHUNK_SIZE")
+    child_chunk_overlap: int = Field(default=128, ge=0, alias="CHILD_CHUNK_OVERLAP")
     min_child_chunk_chars: int = Field(
         default=120,
         ge=0,

@@ -479,6 +479,16 @@ def test_hybrid_vector_weight_default_matches_api_schema(monkeypatch) -> None:
     assert RetrievalConfigPayload.model_fields["hybrid_vector_weight"].default == 0.5
 
 
+def test_chunk_defaults_match_eval_index(monkeypatch) -> None:
+    # Không có .env/biến môi trường: mặc định code là kích thước của index và bộ eval D26.
+    for name in ("CHUNK_SIZE", "CHUNK_OVERLAP", "CHILD_CHUNK_SIZE", "CHILD_CHUNK_OVERLAP"):
+        monkeypatch.delenv(name, raising=False)
+    defaults = Settings(_env_file=None)
+
+    assert (defaults.chunk_size, defaults.chunk_overlap) == (2048, 256)
+    assert (defaults.child_chunk_size, defaults.child_chunk_overlap) == (1024, 128)
+
+
 def test_get_config_updated_at_is_null_then_iso_with_timezone(calibrated_gate, monkeypatch) -> None:
     from datetime import datetime
 

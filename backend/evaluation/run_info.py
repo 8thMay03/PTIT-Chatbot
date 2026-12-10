@@ -25,8 +25,10 @@ CONFIG_FIELDS = (
     "hybrid_vector_weight",
     "hybrid_candidate_multiplier",
     "hybrid_rrf_k",
+    # Ngưỡng cosine hiệu lực của confidence gate (bảng hiệu chỉnh theo model hoặc ghi đè),
+    # không phải giá trị thô trong cấu hình: 0.30 cũ được coi là chưa đặt. Kèm nguồn ở
+    # ``retrieval_min_vector_score_source``.
     "retrieval_min_vector_score",
-    "retrieval_min_bm25_score",
     "query_rewrite_use_llm",
     "query_correction_enabled",
     "multi_query_enabled",
@@ -48,6 +50,8 @@ CONFIG_FIELDS = (
     "reranker_lexical_weight",
     "retrieval_default_top_k",
 )
+# Khóa suy ra (không phải trường Settings) mà snapshot_config ghi thêm.
+DERIVED_CONFIG_FIELDS = ("retrieval_min_vector_score_source",)
 
 
 def snapshot_corpus() -> dict:
@@ -86,8 +90,13 @@ def snapshot_corpus() -> dict:
 
 def snapshot_config() -> dict:
     from app.core.config import settings
+    from app.generation.confidence import thresholds_from_settings
 
-    return {field: getattr(settings, field) for field in CONFIG_FIELDS}
+    config = {field: getattr(settings, field) for field in CONFIG_FIELDS}
+    thresholds = thresholds_from_settings()
+    config["retrieval_min_vector_score"] = thresholds.min_vector_score
+    config["retrieval_min_vector_score_source"] = thresholds.vector_source
+    return config
 
 
 def git_info() -> dict:

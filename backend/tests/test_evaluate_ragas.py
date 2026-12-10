@@ -300,7 +300,7 @@ def test_cli_writes_run_metadata_and_redacts_api_keys(
         "split": "dev",
     }
     assert payload["corpus"]["fingerprint"] == "abc123"
-    assert set(payload["config"]) == set(run_info.CONFIG_FIELDS)
+    assert set(payload["config"]) == {*run_info.CONFIG_FIELDS, *run_info.DERIVED_CONFIG_FIELDS}
     assert payload["llm"] == {"provider": "openai", "model": "gpt-4.1-mini", "configured": True}
     assert payload["judge"] == {
         "judge_model": "openai/gpt-4.1-mini",
