@@ -16,8 +16,13 @@ from app.retrieval.tokenization import (
     accented_terms,
     accented_terms_from_tokenized,
     folded_terms,
+    segmentation_enabled,
 )
-from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES, is_document_valid, today_vn
+from app.retrieval.validity import (
+    INACTIVE_DOCUMENT_STATUSES,
+    is_document_valid,
+    today_vn,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +60,8 @@ class BM25Search:
 
     def __init__(self) -> None:
         self._lock = RLock()
+        # Khoá riêng cho lần dựng lại chỉ mục, để chỉ một luồng đọc DB và token hoá cả kho.
+        self._rebuild_lock = RLock()
         self._generation = -1
         # Chiến lược chia đoạn của snapshot; đổi CHUNK_STRATEGY lúc chạy thì dựng lại.
         self._strategy: str | None = None
@@ -72,66 +79,77 @@ class BM25Search:
         if not query_terms:
             return []
 
+        # Dựng lại chỉ mục (nếu cần) trước, ngoài khóa đọc.
+        self._ensure_index()
+        # Chỉ chụp ảnh chỉ mục trong khóa rồi nhả khóa ngay: truy vấn DB trạng thái tài liệu và
+        # tính điểm là việc của **riêng lượt này**, nếu giữ khóa suốt thì mọi lượt chat đồng thời
+        # phải xếp hàng sau một truy vấn DB (một lượt chậm làm nghẽn cả tiến trình). Ảnh chụp là
+        # danh sách bất biến và các scorer chỉ đọc, nên nhiều lượt tính điểm song song an toàn;
+        # lượt dựng lại chỉ mục thay tham chiếu chứ không sửa danh sách đang được đọc.
         with self._lock:
-            self._ensure_index()
-            if self._scorer is None:
-                return []
+            scorer, folded_scorer = self._scorer, self._folded_scorer
+            chunks = self._chunks
+        if scorer is None:
+            return []
 
-            # Lọc dataset trước khi cắt top_k; snapshot đã chỉ chứa dataset đang bật.
-            # Trạng thái tài liệu xét lại lúc tìm (QT3): xóa mềm một tài liệu phải có hiệu lực
-            # ngay, không chờ tới lần dựng lại chỉ mục kế tiếp (người dùng mở hội thoại cũ, hoặc
-            # hỏi câu mới, ngay sau khi quản trị viên xóa). Hạn tài liệu cũng xét lúc tìm.
-            today = today_vn()
-            inactive = self._inactive_document_ids()
-            candidates = [
-                c
-                for c in self._chunks
-                if is_document_valid(c.get("document_status"), c.get("expiry_date"), today)
-                and c.get("document_id") not in inactive
-            ]
-            if dataset_ids is not None:
-                wanted = set(dataset_ids)
-                candidates = [c for c in candidates if c.get("dataset_id") in wanted]
-            if not candidates:
-                return []
-            # Tính điểm trên toàn index rồi lọc theo dataset để giữ IDF ổn định,
-            # sau đó cắt top_k trong tập được phép.
-            accented_scores, accented_bound = self._score_all(self._scorer, query_terms)
-            ranked = _rank(candidates, accented_scores)
-            index = "accented"
-            folded_scores: dict | None = None
-            folded_bound = 0.0
-            if self._missing_accents(query_terms):
-                folded_scores, folded_bound = self._score_all(self._folded_scorer, folded_terms(query))
-                ranked = _rank(candidates, folded_scores)
-                index = "folded"
+        # Lọc dataset trước khi cắt top_k; snapshot đã chỉ chứa dataset đang bật.
+        # Trạng thái tài liệu xét lại lúc tìm (QT3): xóa mềm một tài liệu phải có hiệu lực
+        # ngay, không chờ tới lần dựng lại chỉ mục kế tiếp (người dùng mở hội thoại cũ, hoặc
+        # hỏi câu mới, ngay sau khi quản trị viên xóa). Hạn tài liệu cũng xét lúc tìm.
+        today = today_vn()
+        inactive = self._inactive_document_ids(chunks)
+        candidates = [
+            c
+            for c in chunks
+            if is_document_valid(c.get("document_status"), c.get("expiry_date"), today)
+            and c.get("document_id") not in inactive
+        ]
+        if dataset_ids is not None:
+            wanted = set(dataset_ids)
+            candidates = [c for c in candidates if c.get("dataset_id") in wanted]
+        if not candidates:
+            return []
+        # Tính điểm trên toàn index rồi lọc theo dataset để giữ IDF ổn định,
+        # sau đó cắt top_k trong tập được phép.
+        accented_scores, accented_bound = _score_all(scorer, chunks, query_terms)
+        ranked = _rank(candidates, accented_scores)
+        index = "accented"
+        folded_scores: dict | None = None
+        folded_bound = 0.0
+        if _missing_accents(scorer, folded_scorer, query_terms):
+            folded_scores, folded_bound = _score_all(folded_scorer, chunks, folded_terms(query))
+            ranked = _rank(candidates, folded_scores)
+            index = "folded"
 
-            results: list[dict] = []
-            for chunk, score in ranked[:top_k]:
-                chunk_id = chunk.get("chunk_id")
-                result = chunk.copy()
-                result["score"] = score
-                result["bm25_norm_score"] = normalize_bm25_score(
-                    accented_scores.get(chunk_id, 0.0), accented_bound
-                )
-                result["bm25_folded_norm_score"] = (
-                    normalize_bm25_score(folded_scores.get(chunk_id, 0.0), folded_bound)
-                    if folded_scores is not None
-                    else None
-                )
-                result["bm25_index"] = index
-                results.append(result)
-            return results
+        results: list[dict] = []
+        for chunk, score in ranked[:top_k]:
+            chunk_id = chunk.get("chunk_id")
+            result = chunk.copy()
+            result["score"] = score
+            result["bm25_norm_score"] = normalize_bm25_score(
+                accented_scores.get(chunk_id, 0.0), accented_bound
+            )
+            result["bm25_folded_norm_score"] = (
+                normalize_bm25_score(folded_scores.get(chunk_id, 0.0), folded_bound)
+                if folded_scores is not None
+                else None
+            )
+            result["bm25_index"] = index
+            results.append(result)
+        return results
 
-    def _inactive_document_ids(self) -> set[str]:
+    def _inactive_document_ids(self, chunks: list[dict]) -> set[str]:
         """Tài liệu đã bị thay, đã xóa mềm hoặc đã quá hạn tính tới hôm nay.
 
         Đọc lại từ DB mỗi lượt tìm vì chỉ mục BM25 dựng từ ảnh chụp trong bộ nhớ: nếu chỉ lọc lúc
         dựng, tài liệu vừa xóa mềm vẫn được trích dẫn cho tới lần hủy chỉ mục kế tiếp. Chỉ hỏi trạng
         thái của tài liệu **có trong chỉ mục** (không quét cả bảng): tài liệu ngoài chỉ mục vốn
         không trả về được nên không cần biết trạng thái. Bỏ qua lỗi DB thì dùng ảnh chụp lúc dựng.
+
+        Nhận ``chunks`` của lượt tìm (ảnh chụp lấy trong khóa, ngắn) để hàm này chạy **ngoài** khóa
+        của ``search``: truy vấn DB không được giữ khóa chỉ mục.
         """
-        document_ids = {str(chunk["document_id"]) for chunk in self._chunks if chunk.get("document_id")}
+        document_ids = {str(chunk["document_id"]) for chunk in chunks if chunk.get("document_id")}
         if not document_ids:
             return set()
         today = today_vn()
@@ -151,65 +169,65 @@ class BM25Search:
             if not is_document_valid(status, expiry_date, today)
         }
 
-    def _missing_accents(self, query_terms: list[str]) -> bool:
-        """Có chữ không dấu chỉ xuất hiện trong kho ở dạng có dấu (câu gõ thiếu dấu)."""
-        accented_vocabulary = self._scorer.idf
-        folded_vocabulary = self._folded_scorer.idf
-        return any(
-            term not in accented_vocabulary and term in folded_vocabulary and strip_accents(term) == term
-            for term in query_terms
-        )
-
-    def _score_all(self, scorer: BM25Okapi, query_terms: list[str]) -> tuple[dict, float]:
-        """Điểm thô > 0 theo chunk_id trên toàn index và cận trên của query."""
-        scores = scorer.get_scores(query_terms)
-        by_id = {self._chunks[i].get("chunk_id"): float(score) for i, score in enumerate(scores) if score > 0}
-        return by_id, _score_upper_bound(scorer, query_terms)
-
     def _ensure_index(self) -> None:
         """Build once; rebuild after ingestion invalidates the cache, the chunk strategy or the
-        segmentation flag changes."""
+        segmentation flag changes.
+
+        Dựng chỉ mục (đọc DB + token hoá cả kho) chạy dưới ``_rebuild_lock``, **không** dưới
+        ``_lock``: chỉ một luồng dựng lại, nhưng các lượt tìm khác vẫn đọc được ảnh chụp cũ trong
+        lúc chờ, thay vì xếp hàng sau một lần dựng chỉ mục. Kết quả công bố dưới ``_lock`` bằng
+        một phép gán, nên lượt đọc luôn thấy ảnh chụp hoàn chỉnh.
+        """
         strategy = settings.chunk_strategy
         segmentation = settings.bm25_segmentation_enabled
-        with _generation_lock:
-            current_generation = _cache_generation
-        if (
-            self._generation == current_generation
-            and self._strategy == strategy
-            and self._segmentation == segmentation
-        ):
+        if self._is_current(strategy, segmentation):
             return
 
-        with self._lock:
+        with self._rebuild_lock:
+            # Luồng khác có thể vừa dựng xong trong lúc ta chờ khoá.
+            if self._is_current(strategy, segmentation):
+                return
             with _generation_lock:
                 current_generation = _cache_generation
-            if (
-                self._generation == current_generation
-                and self._strategy == strategy
-                and self._segmentation == segmentation
-            ):
-                return
 
             chunks = self._load_chunks()
             documents = [chunk.get("search_text") or chunk["text"] for chunk in chunks]
-            self._chunks = chunks
-            self._scorer = (
+            scorer = (
                 BM25Okapi([self._accented_document_terms(chunk, text) for chunk, text in zip(chunks, documents)])
                 if documents
                 else None
             )
-            self._folded_scorer = (
+            folded_scorer = (
                 BM25Okapi([folded_terms(text) for text in documents]) if documents else None
             )
-            self._generation = current_generation
-            self._strategy = strategy
-            self._segmentation = segmentation
+            with self._lock:
+                self._chunks = chunks
+                self._scorer = scorer
+                self._folded_scorer = folded_scorer
+                self._generation = current_generation
+                self._strategy = strategy
+                self._segmentation = segmentation
+
+    def _is_current(self, strategy: str, segmentation: bool) -> bool:
+        with _generation_lock:
+            current_generation = _cache_generation
+        return (
+            self._generation == current_generation
+            and self._strategy == strategy
+            and self._segmentation == segmentation
+        )
 
     @staticmethod
     def _accented_document_terms(chunk: dict, search_text: str) -> list[str]:
-        """Token chỉ mục có dấu của một đoạn: dùng ``tokenized_text`` đã lưu, trống thì tách tại chỗ."""
+        """Token chỉ mục có dấu của một đoạn: dùng ``tokenized_text`` đã lưu, trống thì tách tại chỗ.
+
+        Tắt ``BM25_SEGMENTATION_ENABLED`` thì **bỏ qua** cột ``tokenized_text``: cột đó giữ kết
+        quả tách từ của lần nạp trước, nên dùng nó lúc cờ tắt là dựng chỉ mục bằng token đã tách
+        từ còn câu hỏi thì tách theo khoảng trắng — hai bên ở hai không gian token khác nhau.
+        Bảng 3.5.3 đo "tắt" bằng đúng cách tách cũ, nên phải tách lại tại chỗ.
+        """
         stored = chunk.get("tokenized_text")
-        if stored and str(stored).strip():
+        if segmentation_enabled() and stored and str(stored).strip():
             return accented_terms_from_tokenized(str(stored))
         return accented_terms(search_text)
 
@@ -264,6 +282,35 @@ class BM25Search:
             }
             snapshots.append(copy_legal_metadata(metadata, snapshot))
         return snapshots
+
+
+def _missing_accents(
+    scorer: BM25Okapi | None,
+    folded_scorer: BM25Okapi | None,
+    query_terms: list[str],
+) -> bool:
+    """Có chữ không dấu chỉ xuất hiện trong kho ở dạng có dấu (câu gõ thiếu dấu)."""
+    if scorer is None or folded_scorer is None:
+        return False
+    accented_vocabulary = scorer.idf
+    folded_vocabulary = folded_scorer.idf
+    return any(
+        term not in accented_vocabulary and term in folded_vocabulary and strip_accents(term) == term
+        for term in query_terms
+    )
+
+
+def _score_all(
+    scorer: BM25Okapi | None,
+    chunks: list[dict],
+    query_terms: list[str],
+) -> tuple[dict, float]:
+    """Điểm thô > 0 theo chunk_id trên toàn index và cận trên của query."""
+    if scorer is None:
+        return {}, 0.0
+    scores = scorer.get_scores(query_terms)
+    by_id = {chunks[i].get("chunk_id"): float(score) for i, score in enumerate(scores) if score > 0}
+    return by_id, _score_upper_bound(scorer, query_terms)
 
 
 def _rank(candidates: list[dict], scores: dict) -> list[tuple[dict, float]]:
