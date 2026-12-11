@@ -471,7 +471,9 @@ def test_rejected_correction_reports_reason_and_uses_original(correction_enabled
     assert debug["query_corrected"] is False
     assert debug["corrected_query"] == ""
     assert debug["correction_reason"] == "too_different"
-    assert retriever.query == "ktx o dau"
+    # Bước sửa câu bị loại nên truy vấn vẫn là bản không dấu của câu gốc ("o dau"), tức
+    # câu sửa "ký túc xá ở đâu" không được dùng; "ktx" mở rộng nhờ từ điển viết tắt.
+    assert retriever.query == "ký túc xá o dau"
 
 
 # ---------------------------------------------------------------------------

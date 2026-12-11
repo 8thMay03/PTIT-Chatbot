@@ -1,10 +1,76 @@
-from app.generation.query_rewriter import VietnameseQueryRewriter, rule_based_rewrite
+import pytest
+
+from app.generation.query_rewriter import ABBREVIATIONS, VietnameseQueryRewriter, rule_based_rewrite
+from app.guardrails import ScopeDecision, check_scope
 
 
 def test_rule_based_rewrite_removes_filler_and_expands_vietnamese_abbreviations() -> None:
     rewritten = rule_based_rewrite("Cho mình hỏi SV đăng ký ĐKHP ở đâu ạ?")
 
     assert rewritten == "sinh viên đăng ký học phần ở đâu"
+
+
+@pytest.mark.parametrize(("abbreviation", "expansion"), sorted(ABBREVIATIONS.items()))
+def test_every_dictionary_entry_is_expanded(abbreviation: str, expansion: str) -> None:
+    rewritten = rule_based_rewrite(f"Cho mình hỏi {abbreviation} là gì?")
+
+    assert expansion in rewritten
+    assert not rewritten.startswith("cho mình"), "lời dẫn hội thoại phải bị bỏ trước khi mở rộng"
+
+
+@pytest.mark.parametrize("abbreviation", ["hp", "tc", "đk", "kt", "dt"])
+def test_ambiguous_abbreviations_are_not_expanded(abbreviation: str) -> None:
+    # Viết tắt đa nghĩa bị loại khỏi từ điển: mở rộng chúng làm sai truy vấn.
+    assert abbreviation not in ABBREVIATIONS
+    assert rule_based_rewrite(abbreviation) == abbreviation
+
+
+def test_abbreviations_expand_regardless_of_letter_case() -> None:
+    assert "đồ án tốt nghiệp" in rule_based_rewrite("ĐATN")
+    assert "đồ án tốt nghiệp" in rule_based_rewrite("đatn")
+    assert "đồ án tốt nghiệp" in rule_based_rewrite("Đatn")
+
+
+def test_abbreviation_prefix_of_a_longer_word_is_not_replaced() -> None:
+    rewritten = rule_based_rewrite("xđatny và datn2024")
+
+    assert "đồ án tốt nghiệp" not in rewritten
+    assert "xđatny" in rewritten
+    assert "datn2024" in rewritten
+
+
+def test_codes_and_cohorts_are_left_verbatim() -> None:
+    rewritten = rule_based_rewrite("Môn INT1340 khóa K2024 mở cho ĐATN khi nào?")
+
+    assert "int1340" in rewritten
+    assert "k2024" in rewritten
+    assert "đồ án tốt nghiệp" in rewritten
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["ĐRL được tính thế nào?", "KTHP là gì?", "đrl tinh the nao"],
+)
+def test_expanded_abbreviation_does_not_trip_the_scope_guardrail(question: str) -> None:
+    # "đrl" mở rộng thành "điểm rèn luyện": có đối tượng cá nhân nhưng không có điểm neo
+    # ngôi thứ nhất, nên câu vẫn được trả lời (ticket 10, AC cuối).
+    rewritten = rule_based_rewrite(question)
+
+    assert check_scope(question) == ScopeDecision(True, "passed")
+    assert check_scope(rewritten) == ScopeDecision(True, "passed")
+
+
+def test_rewrite_keeps_the_documented_dictionary_size() -> None:
+    # Danh sách đã chốt với chủ dự án: 7 mục cũ + 27 mục mới, không có từ đa nghĩa.
+    approved = {
+        "đkhp", "ctsv", "bhyt", "gpa", "cpa", "sv", "gv",
+        "đatn", "tttn", "ktx", "cntt", "attt", "dtvt", "qldt", "cvht", "đrl", "ncs", "kqht",
+        "bctt", "cdtn", "gvhd", "gvcn", "kltn", "thpt", "kthp", "cnpm", "httt", "ktpm", "clc",
+        "nvqs", "vp1c", "ctđt", "csvc", "tchc",
+    }
+    assert set(ABBREVIATIONS) == approved
+    assert len(ABBREVIATIONS) == 34
+    assert not {"hp", "tc"} & set(ABBREVIATIONS)
 
 
 def test_rule_based_rewrite_preserves_codes_and_numbers() -> None:

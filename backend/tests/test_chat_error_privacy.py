@@ -238,7 +238,7 @@ def test_chat_success_has_request_id_header(api_db, student_client, monkeypatch)
 
 
 # ==========================================
-# AC-05: hai loại câu trả lời dự phòng
+# AC-05: chưa cấu hình LLM được xử lý như lỗi LLM (ticket 04)
 # ==========================================
 @pytest.fixture
 def real_chain(api_db, monkeypatch):
@@ -259,22 +259,33 @@ def _failing_openai() -> OpenAIProvider:
 
 
 @pytest.mark.parametrize("path", ["/api/chat", "/api/chat/stream"])
-def test_fallback_says_not_configured_without_key(api_db, student_client, real_chain, monkeypatch, path) -> None:
+def test_unconfigured_provider_errors_instead_of_returning_raw_chunks(
+    api_db, student_client, real_chain, monkeypatch, path
+) -> None:
+    # Ticket 04: chưa cấu hình LLM xử lý y như LLM lỗi — không trả đoạn thô, không ghi đệm.
     monkeypatch.setattr(routes.settings, "cache_enabled", True)
     _use_provider(monkeypatch, OpenAIProvider(api_key=None))
 
     response = student_client.post(path, json={"message": "Học phí bao nhiêu?"})
 
-    answer = response.json()["answer"] if path == "/api/chat" else _events(response)[-1]["answer"]
-    assert answer.startswith(NOT_CONFIGURED_PREFIX)
-    assert "#" not in answer
+    assert NOT_CONFIGURED_PREFIX not in response.text
+    if path == "/api/chat":
+        assert response.status_code == 503
+        assert "Học phí năm 2026" not in response.text
+    else:
+        events = _events(response)
+        assert events[-1]["type"] == "error"
+        assert not any(event["type"] == "delta" for event in events)
+        assert "Học phí năm 2026" not in response.text
     with api_db() as session:
         assert list(session.scalars(select(AnswerCache))) == []
 
 
-def test_unconfigured_fallback_strips_markdown_headings_and_skips_cache(api_db, student_client, monkeypatch) -> None:
+def test_unconfigured_provider_saves_error_without_markdown_chunks(api_db, student_client, monkeypatch) -> None:
     class MarkdownHeadingRetriever:
-        def retrieve(self, question: str, top_k: int, dataset_ids: list[str] | None = None) -> list[dict]:
+        def retrieve(
+            self, question: str, top_k: int, dataset_ids: list[str] | None = None, audience=None, **kwargs
+        ) -> list[dict]:
             return [
                 {
                     "source_name": "handbook.md",
@@ -298,11 +309,10 @@ def test_unconfigured_fallback_strips_markdown_headings_and_skips_cache(api_db, 
 
     response = student_client.post("/api/chat/stream", json={"message": "Điều 6 học phí?"})
 
-    done_event = _events(response)[-1]
-    assert done_event["type"] == "done"
-    assert done_event["answer"].startswith(NOT_CONFIGURED_PREFIX)
-    assert "#" not in done_event["answer"]
-    assert "Điều 6. Học phí Theo từng tín chỉ Đóng đầu kỳ [1]" in done_event["answer"]
+    events = _events(response)
+    assert events[-1]["type"] == "error"
+    assert not any(event["type"] == "done" for event in events)
+    assert "Điều 6" not in response.text
     with api_db() as session:
         assert list(session.scalars(select(AnswerCache))) == []
 
