@@ -38,6 +38,12 @@ def test_deleted_is_an_inactive_status_and_validity_follows() -> None:
     assert is_document_valid("active", None)
 
 
+def test_supersedes_index_excludes_deleted_replacements() -> None:
+    """Bản thay đã xóa mềm không chiếm suất của chỉ mục duy nhất `supersedes_id` (migration 0016)."""
+    index = next(item for item in Document.__table__.indexes if item.name == "uq_documents_supersedes")
+    assert str(index.dialect_options["postgresql"]["where"]) == "supersedes_id IS NOT NULL AND status <> 'deleted'"
+
+
 def _factory():
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool, future=True
@@ -105,17 +111,15 @@ def _seed(factory) -> PgVectorStore:
 
 
 def _set_status(factory, status: str) -> None:
-    """Đổi trạng thái như route PATCH của admin: ghi DB rồi hủy ảnh chụp chỉ mục BM25.
+    """Đổi trạng thái như đường xóa mềm của admin: chỉ ghi DB, KHÔNG hủy chỉ mục BM25.
 
-    Chỉ mục BM25 lọc trạng thái lúc dựng, nên đường đổi trạng thái phải hủy chỉ mục — đúng
-    như `test_vector_and_bm25_filter_disabled_dataset` làm khi tắt một nhóm tri thức. Tìm
-    vector tự lọc lúc truy vấn nên không cần bước này.
+    Test cố ý không hủy chỉ mục: QT3 đòi tài liệu đã xóa không bao giờ được trả lời câu mới,
+    kể cả trước lần dựng lại chỉ mục kế tiếp.
     """
     with factory() as session:
         document = session.get(Document, DOC_ID)
         document.status = status
         session.commit()
-    invalidate_bm25_cache()
 
 
 def test_deleted_document_is_not_retrieved_by_bm25(monkeypatch) -> None:

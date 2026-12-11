@@ -98,8 +98,8 @@ def test_vector_context_copies_legal_metadata_only_when_present() -> None:
 
 def test_bm25_snapshot_copies_legal_metadata_only_when_present(monkeypatch) -> None:
     rows = [
-        (_row({"heading": "Điều 33. Cảnh báo", **LEGAL}), "ds1", None),
-        (_row({"heading": "Điều 33. Cảnh báo"}), "ds1", None),
+        (_row({"heading": "Điều 33. Cảnh báo", **LEGAL}), "ds1", None, "active"),
+        (_row({"heading": "Điều 33. Cảnh báo"}), "ds1", None, "active"),
     ]
 
     @contextmanager
