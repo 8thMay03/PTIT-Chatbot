@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { ErrorAlert } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
@@ -59,6 +59,7 @@ function isVisible(row: TuningRow, config: TuningConfig): boolean {
 }
 
 const inputIdOf = (row: TuningRow) => `tuning-${rowId(row).replace(".", "-")}`;
+const sectionDomId = (sectionId: string) => `tuning-section-${sectionId}`;
 
 /**
  * Áp cấu hình mới từ server; ô đang sửa (khác baseline cũ) giữ nguyên giá trị đang nhập, trừ ô bị
@@ -136,6 +137,25 @@ function defaultChip(state: TabState, row: TuningRow): { label: string; value: s
   return { label: `Mặc định: ${def}`, value: String(def) };
 }
 
+/** Số trong ô, hoặc null nếu ô trống hay chưa phải số. */
+function formNumber(state: TabState, id: string): number | null {
+  const text = String(state.form[id]).trim();
+  const value = Number(text);
+  return text === "" || !Number.isFinite(value) ? null : value;
+}
+
+/**
+ * Ngưỡng chọn nhóm ≥ ngưỡng cosine có hiệu lực (ô cosine, trống thì giá trị hiệu chỉnh) thì nhánh
+ * chọn nhóm không bao giờ chạy. Chỉ cảnh báo, không chặn lưu; tín hiệu vector tắt thì bỏ qua.
+ */
+function groupThresholdWarning(state: TabState, row: NumberRow): string | null {
+  if (rowId(row) !== "guardrails.min_group_vector_score") return null;
+  const group = formNumber(state, "guardrails.min_group_vector_score");
+  const cosine = formNumber(state, "guardrails.min_vector_score") ?? state.config.guardrails.calibrated_min_vector_score;
+  if (group === null || cosine === null || group < cosine) return null;
+  return `Không thấp hơn ngưỡng căn cứ cosine (${cosine}) nên nhánh chọn nhóm sẽ không bao giờ chạy.`;
+}
+
 /**
  * Cờ điều khiển đang tắt: trả lý do để làm mờ ô (vẫn sửa và lưu được). Lịch sử hội thoại tính theo
  * giá trị đang nhập; cờ tab Chatbot đọc theo GET /config (tải lại mỗi lần tab hiện).
@@ -193,7 +213,16 @@ export function TuningTab({ active = true }: { active?: boolean }) {
   }, [active]);
 
   const dirtyRows = state ? dirtyRowsOf(state) : [];
-  const hasErrors = state ? TUNING_ROWS.some((row) => isVisible(row, state.config) && fieldError(state, row) !== null) : false;
+  // TUNING_ROWS theo đúng thứ tự hiển thị nên ô lỗi đầu danh sách là ô lỗi đầu tiên trên màn.
+  const errorRows = state ? TUNING_ROWS.filter((row) => isVisible(row, state.config) && fieldError(state, row) !== null) : [];
+  const hasErrors = errorRows.length > 0;
+
+  const showFirstError = () => {
+    const input = errorRows[0] ? document.getElementById(inputIdOf(errorRows[0])) : null;
+    if (!input) return;
+    input.scrollIntoView({ block: "center", behavior: "smooth" });
+    input.focus({ preventScroll: true });
+  };
 
   const setValue: OnChange = (id, value) => setState((prev) => (prev ? { ...prev, form: { ...prev.form, [id]: value } } : prev));
 
@@ -227,14 +256,26 @@ export function TuningTab({ active = true }: { active?: boolean }) {
       {saveError ? <ErrorAlert message={saveError} /> : null}
 
       {state ? (
-        <div className="min-w-0 max-w-[760px] space-y-6">
-          {TUNING_SECTIONS.map((section) => (
-            <SectionCard key={section.id} section={section} state={state} onChange={setValue} />
-          ))}
+        <div className="flex items-start gap-10">
+          <div className="min-w-0 max-w-[760px] flex-1 space-y-6">
+            {TUNING_SECTIONS.map((section) => (
+              <SectionCard key={section.id} section={section} state={state} onChange={setValue} />
+            ))}
+          </div>
+          <TuningToc state={state} />
         </div>
       ) : null}
 
-      <UnsavedChangesBar count={dirtyRows.length} busy={busy} canSave={Boolean(state) && !hasErrors} onRevert={revert} onSave={save} />
+      <UnsavedChangesBar
+        count={dirtyRows.length}
+        busy={busy}
+        canSave={Boolean(state) && !hasErrors}
+        onRevert={revert}
+        onSave={save}
+        note="Lưu sẽ xóa bộ nhớ đệm câu trả lời"
+        errorCount={errorRows.length}
+        onShowErrors={showFirstError}
+      />
     </div>
   );
 }
@@ -245,7 +286,7 @@ function SectionCard({ section, state, onChange }: { section: TuningSection; sta
   const inactive = inactiveReason(state, section.requires);
   return (
     <section
-      id={`tuning-section-${section.id}`}
+      id={sectionDomId(section.id)}
       aria-labelledby={titleId}
       data-inactive={inactive ? "" : undefined}
       className="scroll-mt-6"
@@ -281,9 +322,12 @@ function TuningField({ row, state, onChange }: { row: TuningRow; state: TabState
   const meta = row.kind === "number" ? `${row.name} · ${row.min}–${rowMax(state.config, row)}` : row.name;
   const chip = defaultChip(state, row);
   const inactive = inactiveReason(state, row.requires);
+  const dirty = isDirty(state, row);
 
   return (
-    <div data-field={id} data-inactive={inactive ? "" : undefined} className="relative py-3">
+    <div data-field={id} data-dirty={dirty ? "" : undefined} data-inactive={inactive ? "" : undefined} className="relative py-3">
+      {/* Vạch ở mép trái thẻ: ô đã sửa mà chưa lưu. */}
+      {dirty ? <span aria-hidden="true" className="absolute inset-y-2 -left-6 w-[3px] rounded-r-full bg-primary" /> : null}
       <div className={cn("space-y-1.5", inactive && "opacity-55")}>
         {/* Màn hẹp: ô nhập xuống dưới nhãn thay vì ép nhãn thành cột chữ. */}
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -373,7 +417,7 @@ function NumberInput({ row, inputId, state, onChange }: { row: NumberRow; inputI
 function NumberDetails({ row, state }: { row: NumberRow; state: TabState }) {
   const id = rowId(row);
   const error = fieldError(state, row);
-  const warning = error ? null : rangeWarning(state, row);
+  const warning = error ? null : (rangeWarning(state, row) ?? groupThresholdWarning(state, row));
   const { reranker } = state.config;
   const source = thresholdSource(state, row);
   const calibrated = calibratedValue(state, row);
@@ -406,6 +450,97 @@ function NumberDetails({ row, state }: { row: NumberRow; state: TabState }) {
         </p>
       ) : null}
     </>
+  );
+}
+
+/** Phần tử cuộn gần nhất (vùng `main` của AdminLayout), hoặc null nếu cả trang cuộn. */
+function scrollParentOf(element: HTMLElement | null): HTMLElement | null {
+  for (let node = element?.parentElement ?? null; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+  }
+  return null;
+}
+
+/** Khoảng từ mép trên vùng cuộn tới đầu nhóm để coi nhóm đó là nhóm đang xem. */
+const ACTIVE_OFFSET_PX = 120;
+
+/**
+ * Mục lục dính bên phải (từ `lg`): mỗi nhóm một mục kèm số ô đã sửa và chấm đỏ nếu có ô lỗi; bấm
+ * thì cuộn tới nhóm. Nhóm đang xem là nhóm cuối cùng có đầu đã cuộn qua mốc ACTIVE_OFFSET_PX.
+ */
+function TuningToc({ state }: { state: TabState }) {
+  const [activeId, setActiveId] = useState(TUNING_SECTIONS[0].id);
+  const navRef = useRef<HTMLElement>(null);
+  // Sau khi bấm một mục, bỏ qua sự kiện cuộn của chính lần cuộn đó để mục vừa bấm giữ đánh dấu.
+  const clickedAt = useRef(0);
+
+  useEffect(() => {
+    const scroller = scrollParentOf(navRef.current);
+    const target: HTMLElement | Window = scroller ?? window;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      if (Date.now() - clickedAt.current < 1000) return;
+      const elements = TUNING_SECTIONS.map((section) => document.getElementById(sectionDomId(section.id)));
+      // Tab đang ẩn: không có hộp hiển thị, giữ nguyên mục đang chọn.
+      if (!elements[0] || elements[0].getClientRects().length === 0) return;
+      const top = scroller ? scroller.getBoundingClientRect().top : 0;
+      let current = TUNING_SECTIONS[0].id;
+      elements.forEach((element, index) => {
+        if (element && element.getBoundingClientRect().top - top <= ACTIVE_OFFSET_PX) current = TUNING_SECTIONS[index].id;
+      });
+      setActiveId(current);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    target.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      target.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  const goTo = (sectionId: string) => {
+    clickedAt.current = Date.now();
+    setActiveId(sectionId);
+    document.getElementById(sectionDomId(sectionId))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  return (
+    <nav ref={navRef} aria-label="Mục lục tham số" className="sticky top-0 hidden w-52 shrink-0 lg:block">
+      <p className="mb-2 px-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Mục lục</p>
+      <ul className="space-y-0.5 border-l">
+        {TUNING_SECTIONS.map((section) => {
+          const rows = section.rows.filter((row) => isVisible(row, state.config));
+          const dirtyCount = rows.filter((row) => isDirty(state, row)).length;
+          const hasError = rows.some((row) => fieldError(state, row) !== null);
+          const active = section.id === activeId;
+          return (
+            <li key={section.id}>
+              <button
+                type="button"
+                aria-current={active ? "true" : undefined}
+                onClick={() => goTo(section.id)}
+                className={cn(
+                  "-ml-px flex w-full items-center gap-1.5 border-l-2 px-3 py-1.5 text-left text-[13px] transition-colors",
+                  active
+                    ? "border-[var(--primary)] font-medium text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>
+                  {section.title}
+                  {dirtyCount > 0 ? <span className="tabular-nums text-primary"> · {dirtyCount}</span> : null}
+                </span>
+                {hasError ? <span role="img" aria-label="Có ô lỗi" className="size-1.5 shrink-0 rounded-full bg-destructive" /> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 

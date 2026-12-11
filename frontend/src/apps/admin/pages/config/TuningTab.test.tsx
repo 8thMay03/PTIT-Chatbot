@@ -351,6 +351,102 @@ describe("TuningTab", () => {
     expect(sectionByTitle("Truy xuất").hasAttribute("data-inactive")).toBe(false);
   });
 
+  it("ngưỡng chọn nhóm không thấp hơn ngưỡng cosine đang nhập thì cảnh báo, không chặn lưu", async () => {
+    await renderTab();
+
+    const group = inputByLabel(container, "Ngưỡng chọn nhóm");
+    expect(fieldOf(group).textContent).not.toContain("không bao giờ chạy");
+    await typeInto(inputByLabel(container, "Ngưỡng căn cứ: cosine vector"), "0.3");
+
+    expect(fieldOf(group).textContent).toContain("nhánh chọn nhóm sẽ không bao giờ chạy");
+    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    expect(buttonByText(bar, "Lưu cấu hình")!.disabled).toBe(false);
+  });
+
+  it("ô cosine trống thì so ngưỡng chọn nhóm với giá trị hiệu chỉnh", async () => {
+    mockTuning.get.mockResolvedValue(
+      makeConfig({ guardrails: { min_vector_score: null, vector_threshold_source: "uncalibrated", calibrated_min_vector_score: 0.37 } })
+    );
+    await renderTab();
+
+    const group = inputByLabel(container, "Ngưỡng chọn nhóm");
+    await typeInto(group, "0.37");
+    expect(fieldOf(group).textContent).toContain("nhánh chọn nhóm sẽ không bao giờ chạy");
+    await typeInto(group, "0.3");
+    expect(fieldOf(group).textContent).not.toContain("không bao giờ chạy");
+  });
+
+  it("không có ngưỡng cosine lẫn giá trị hiệu chỉnh thì không cảnh báo ngưỡng chọn nhóm", async () => {
+    mockTuning.get.mockResolvedValue(
+      makeConfig({ guardrails: { min_vector_score: null, vector_threshold_source: "uncalibrated", calibrated_min_vector_score: null } })
+    );
+    await renderTab();
+
+    const group = inputByLabel(container, "Ngưỡng chọn nhóm");
+    await typeInto(group, "0.9");
+    expect(fieldOf(group).textContent).not.toContain("không bao giờ chạy");
+  });
+
+  it("thanh lưu nhắc việc xóa bộ nhớ đệm câu trả lời", async () => {
+    await renderTab();
+    await typeInto(inputByLabel(container, "Hằng số k của RRF"), "30");
+
+    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    expect(bar.textContent).toContain("Lưu sẽ xóa bộ nhớ đệm câu trả lời");
+    expect(bar.textContent).not.toContain("ô lỗi");
+  });
+
+  it("liên kết N ô lỗi focus ô lỗi đầu tiên theo thứ tự hiển thị", async () => {
+    await renderTab();
+    await typeInto(inputByLabel(container, "Hằng số k của RRF"), "0");
+    await typeInto(inputByLabel(container, "Số tin nhắn tối đa"), "500");
+
+    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    await act(async () => buttonByText(bar, "2 ô lỗi")!.click());
+
+    expect(document.activeElement).toBe(inputByLabel(container, "Số tin nhắn tối đa"));
+  });
+
+  it("ô đã sửa mà chưa lưu được đánh dấu, sửa về như cũ thì bỏ dấu", async () => {
+    await renderTab();
+
+    const input = inputByLabel(container, "Hằng số k của RRF");
+    expect(fieldOf(input).hasAttribute("data-dirty")).toBe(false);
+    await typeInto(input, "30");
+    expect(fieldOf(input).hasAttribute("data-dirty")).toBe(true);
+    await typeInto(input, "60");
+    expect(fieldOf(input).hasAttribute("data-dirty")).toBe(false);
+  });
+
+  it("mục lục: mỗi nhóm một mục, kèm số ô đã sửa và chấm lỗi, bấm thì cuộn tới nhóm", async () => {
+    await renderTab();
+
+    const toc = container.querySelector('nav[aria-label="Mục lục tham số"]')!;
+    const items = () => [...toc.querySelectorAll("button")];
+    expect(items().map((btn) => btn.textContent)).toEqual([
+      "Hội thoại",
+      "Truy vấn",
+      "Truy xuất",
+      "Xếp hạng lại",
+      "Ngưỡng căn cứ và phạm vi",
+      "Sinh câu trả lời",
+      "Nạp tài liệu",
+    ]);
+
+    await typeInto(inputByLabel(container, "Hằng số k của RRF"), "30");
+    await typeInto(inputByLabel(container, "Trọng số vector"), "2");
+    const retrieval = items().find((btn) => btn.textContent?.startsWith("Truy xuất"))!;
+    expect(retrieval.textContent).toBe("Truy xuất · 2");
+    expect(retrieval.querySelector('[aria-label="Có ô lỗi"]')).not.toBeNull();
+    expect(items()[0].querySelector('[aria-label="Có ô lỗi"]')).toBeNull();
+
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    await act(async () => retrieval.click());
+    expect(scroll.mock.contexts[0]).toBe(sectionByTitle("Truy xuất"));
+    expect(retrieval.getAttribute("aria-current")).toBe("true");
+    scroll.mockRestore();
+  });
+
   it("tên biến .env chung dòng với khoảng hợp lệ, max của số đoạn theo API", async () => {
     mockTuning.get.mockResolvedValue(makeConfig({ retrieval: { max_top_k: 8 } }));
     await renderTab();
