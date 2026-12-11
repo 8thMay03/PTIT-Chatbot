@@ -1,4 +1,4 @@
-"""Kiểm soát câu trả lời sau khi sinh (CN14): QT1 trích dẫn, QT2 phòng ban, câu hỏi liên quan (CN04)."""
+"""Kiểm soát câu trả lời sau khi sinh (CN14): QT1 trích dẫn, QT2 phòng ban, QT5 khuyến cáo, câu hỏi liên quan (CN04)."""
 
 from __future__ import annotations
 
@@ -11,9 +11,33 @@ from app.core.config import settings
 from app.generation.citations import public_citations
 from app.generation.rag_chain import ANSWERED, NO_CONTEXT
 from app.generation.refusal import CITATION_RE, NO_CONTEXT_ANSWER, is_refusal
+from app.guardrails.normalization import strip_accents
 from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_llm_provider
 
 logger = logging.getLogger(__name__)
+
+# QT5: câu khuyến cáo cố định, nối **bằng code** ở cuối câu trả lời cho chủ đề quan trọng.
+# Hai dòng trống để markdown hiển thị thành đoạn riêng, không dính vào câu cuối của LLM.
+ADVISORY = (
+    "\n\nLưu ý: thông tin trên chỉ mang tính tham khảo và có thể thay đổi. "
+    "Bạn hãy đối chiếu văn bản gốc trước khi thực hiện các thủ tục quan trọng."
+)
+
+# Chủ đề quan trọng (học phí, lệ phí, hạn nộp, thời hạn, điều kiện tốt nghiệp) cùng các cách
+# viết thường gặp. So khớp trên bản **bỏ dấu**, nên "hoc phi" cũng kích hoạt như "học phí".
+# Biên ``\b`` chặn khớp một phần của từ khác (ví dụ "học phần" không phải "học phí").
+_ADVISORY_PATTERNS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"\bhoc phi\b",
+        r"\ble phi\b",
+        r"\bhan nop\b",
+        r"\bhan dong\b",
+        r"\bthoi han\b",
+        r"\bdieu kien (?:xet )?tot nghiep\b",
+        r"\bxet tot nghiep\b",
+    )
+)
 
 RELATED_PROMPT = (
     "Bạn gợi ý câu hỏi tiếp theo cho sinh viên PTIT. Dựa trên câu hỏi và câu trả lời dưới đây, "
@@ -34,6 +58,30 @@ def no_context_answer(department: str | None = None, contact: str | None = None)
 
 def valid_citation_ids(contexts: list[dict]) -> set[int]:
     return {citation["citation_id"] for citation in public_citations(contexts)}
+
+
+def build_advisory(question: str, contexts: list[dict], status: str | None) -> str | None:
+    """Câu khuyến cáo QT5 cần nối vào câu trả lời, hoặc ``None``.
+
+    Hàm thuần: chạm danh sách từ khóa quan trọng (học phí, lệ phí, hạn nộp, thời hạn, điều kiện
+    tốt nghiệp) ở **câu hỏi hoặc các đoạn đã dùng**. Chỉ nối khi đã trả lời được: câu không đủ
+    căn cứ, câu bị từ chối và lượt lỗi không có gì để đối chiếu. So khớp không phân biệt dấu.
+    """
+    if not settings.advisory_enabled or status != ANSWERED:
+        return None
+    if _touches_sensitive_topic(question):
+        return ADVISORY
+    return ADVISORY if any(_touches_sensitive_topic(_context_text(context)) for context in contexts) else None
+
+
+def _context_text(context: dict) -> str:
+    """Phần chữ của đoạn đã dùng để dò từ khóa (không dò id hay tên tệp)."""
+    return str(context.get("text") or context.get("evidence_text") or "")
+
+
+def _touches_sensitive_topic(text: str) -> bool:
+    normalized = " ".join(strip_accents(str(text or "")).casefold().split())
+    return any(pattern.search(normalized) for pattern in _ADVISORY_PATTERNS)
 
 
 def classify_answer(answer: str, contexts: list[dict]) -> tuple[str, bool]:

@@ -152,7 +152,12 @@ from app.embeddings.api_clients import (
 from app.api.routes_quyen import PUBLIC_ROUTES as QUYEN_PUBLIC_ROUTES
 from app.api.routes_quyen import admin_user_id
 from app.cache import answer_cache
-from app.generation.answer_control import classify_answer, generate_related_questions, no_context_answer
+from app.generation.answer_control import (
+    build_advisory,
+    classify_answer,
+    generate_related_questions,
+    no_context_answer,
+)
 from app.generation.citations import public_citations
 from app.generation.llm import (
     _normalize_answer_citations,
@@ -2071,6 +2076,10 @@ def chat(
                 result = {**result, "answer": no_context, "sources": []}
         elif answer_status == NO_CONTEXT and result["answer"] == NO_CONTEXT_ANSWER:
             result = {**result, "answer": _no_context_answer_for(session_factory, result["retrieval_debug"])}
+        # QT5: khuyến cáo nối bằng code, cùng chuỗi với đường stream (lưu vào tin nhắn luôn).
+        advisory = build_advisory(request.message, result["contexts"], answer_status)
+        if advisory:
+            result = {**result, "answer": result["answer"] + advisory}
         result = {**result, "sources": _sources_with_document_info(session_factory, result["sources"])}
         _save_chat_answer(
             session_factory,
@@ -2267,6 +2276,12 @@ def _iter_chat_stream_events(
             related_questions = generate_related_questions(request.message, answer, budget=budget)
             if related_questions:
                 yield _ndjson({"type": "related", "questions": related_questions})
+            # QT5: khuyến cáo nối bằng code, thành delta nội dung cuối cùng trước `done`; cũng là
+            # phần được lưu vào tin nhắn và bộ nhớ đệm nên trúng đệm phát lại nguyên văn.
+            advisory = build_advisory(request.message, contexts, answer_status)
+            if advisory:
+                answer += advisory
+                yield _ndjson({"type": "delta", "content": advisory})
 
     reasoning_text = "".join(state.reasoning_parts)
     assistant_metadata: dict[str, Any] = {

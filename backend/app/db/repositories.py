@@ -1016,6 +1016,40 @@ def get_document_citation_info(session: Session, document_ids: list[str]) -> dic
     }
 
 
+def load_context_info(session: Session, contexts: list[dict]) -> dict[str, dict]:
+    """Tên văn bản, ngày ban hành và **mọi** dòng ``audiences`` của các đoạn trong ngữ cảnh (QT4).
+
+    Một truy vấn tài liệu và một truy vấn ``audiences`` cho cả lượt hỏi. Khác
+    :func:`get_document_citation_info` (chỉ dòng cấp tài liệu, dùng cho nguồn trích dẫn), ở đây
+    trả cả dòng cấp đoạn để bên gọi tự chọn dòng có hiệu lực bằng ``effective_rows``.
+    Đoạn không có ``document_id`` bị bỏ qua; không đoạn nào có thì không truy vấn.
+    """
+    ids = sorted({str(context["document_id"]) for context in contexts if context.get("document_id")})
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(Document.id, Document.title, Document.file_name, Document.issued_date).where(Document.id.in_(ids))
+    ).all()
+    audiences_by_doc: dict[str, list[dict]] = {}
+    audience_rows = session.execute(
+        select(Audience.document_id, Audience.chunk_id, Audience.cohort, Audience.major).where(
+            Audience.document_id.in_(ids)
+        )
+    ).all()
+    for document_id, chunk_id, cohort, major in audience_rows:
+        audiences_by_doc.setdefault(str(document_id), []).append(
+            {"chunk_id": chunk_id, "cohort": cohort, "major": major}
+        )
+    return {
+        doc_id: {
+            "document_title": title or file_name,
+            "issued_date": issued.isoformat() if issued else None,
+            "audiences": audiences_by_doc.get(doc_id, []),
+        }
+        for doc_id, title, file_name, issued in rows
+    }
+
+
 def get_group_contact(session: Session, document_id: str | None) -> tuple[str | None, str | None]:
     """Phòng ban và liên hệ của nhóm chứa tài liệu; không có thì của nhóm mặc định (QT2)."""
     group = None

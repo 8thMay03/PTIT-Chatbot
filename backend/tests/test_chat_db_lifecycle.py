@@ -230,7 +230,9 @@ def test_chat_stream_holds_no_connection_while_llm_streams(chat_db, monkeypatch)
     user, assistant = _messages(factory, events[0]["conversation_id"])
     assert (user.role, user.content) == ("user", "Học phí?")
     assert user.message_metadata == {"retrieval_debug": RETRIEVAL_RESULT["retrieval_debug"]}
-    assert (assistant.role, assistant.content) == ("assistant", "Học phí PTIT [1]")
+    # QT5: câu hỏi chạm chủ đề học phí nên câu lưu có khuyến cáo, khớp bản `done`.
+    assert (assistant.role, assistant.content) == ("assistant", events[-1]["answer"])
+    assert assistant.content.startswith("Học phí PTIT [1]")
     assert "interrupted" not in assistant.message_metadata
 
 

@@ -63,6 +63,34 @@ def test_prompt_separates_conversation_memory_from_document_context() -> None:
     assert "NGỮ CẢNH TÀI LIỆU ĐƯỢC PHÉP SỬ DỤNG" in prompt
 
 
+def test_context_prompt_states_document_name_issued_date_and_audience() -> None:
+    contexts = _contexts()
+    contexts[0].update(
+        {"document_title": "Quy chế đào tạo", "issued_date": "2024-09-01", "audiences": []}
+    )
+
+    prompt = build_context_prompt("Học phí thế nào?", contexts)
+
+    assert "Văn bản: Quy chế đào tạo" in prompt
+    assert "Ngày ban hành: 2024-09-01" in prompt
+    # Đoạn không có dòng audiences nào có hiệu lực → áp dụng cho mọi đối tượng.
+    assert "Đối tượng áp dụng: Mọi khóa, ngành" in prompt
+
+
+def test_context_prompt_falls_back_to_source_name_for_document_name() -> None:
+    prompt = build_context_prompt("Học phí thế nào?", _contexts())
+
+    assert "Văn bản: handbook.md" in prompt
+    assert "Ngày ban hành: Không rõ" in prompt
+
+
+def test_context_prompt_requires_stating_the_audience() -> None:
+    prompt = build_context_prompt("Học phí thế nào?", _contexts())
+
+    assert "Nêu rõ đối tượng áp dụng" in prompt
+    assert "trình bày theo từng trường hợp" in prompt
+
+
 def test_system_prompt_enforces_ptit_scope_and_blocks_code_generation() -> None:
     assert "Phạm vi duy nhất" in SYSTEM_PROMPT
     assert "Không viết mã nguồn" in SYSTEM_PROMPT

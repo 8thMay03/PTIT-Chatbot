@@ -1,6 +1,7 @@
+import logging
 import math
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -15,6 +16,7 @@ from app.guardrails import (
 from app.generation.llm import answer_with_llm
 from app.generation.citations import public_citations
 from app.generation.multi_query import VietnameseMultiQueryGenerator
+from app.generation.prompts import Contexts
 from app.generation.query_corrector import QueryCorrectionResult
 from app.generation.query_decomposer import (
     QueryDecompositionResult,
@@ -27,11 +29,14 @@ from app.retrieval.audience import (
     AudienceTarget,
     UserContext,
     build_target,
+    effective_rows,
     has_mismatch,
     prioritize,
 )
 from app.retrieval.multi_query import fuse_multi_query_results, merge_decomposed_results
 from app.retrieval.reranker import API_RERANK_PROVIDERS, Reranker
+
+logger = logging.getLogger(__name__)
 
 DEBUG_CHUNK_FIELDS = (
     "chunk_id",
@@ -143,6 +148,7 @@ class RagChain:
         reranker: Reranker | None = None,
         llm_provider: BaseLLMProvider | None = None,
         query_decomposer: VietnameseQueryDecomposer | None = None,
+        context_info_loader: Callable[[list[dict]], dict[str, dict]] | None = None,
     ) -> None:
         self.retriever = retriever_ or retriever
         self.query_rewriter = query_rewriter or VietnameseQueryRewriter()
@@ -150,6 +156,10 @@ class RagChain:
         self.reranker = reranker or Reranker()
         self.llm_provider = llm_provider
         self.query_decomposer = query_decomposer or VietnameseQueryDecomposer()
+        # QT4: tên văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn, nạp một lần cho cả
+        # lượt. Mặc định mượn session của kho vector (như ``make_audience_loader``); bộ truy xuất
+        # giả trong test không có session nên không truy vấn DB.
+        self.context_info_loader = context_info_loader or _default_context_info_loader(self.retriever)
 
     def answer(
         self,
@@ -448,6 +458,9 @@ class RagChain:
             for rank, context in enumerate(contexts, start=1)
         ]
         yield timer.event("rerank", {"selected_count": len(contexts), "enabled": settings.reranker_enabled})
+        # QT4: gắn tên văn bản, ngày ban hành và dòng đối tượng áp dụng có hiệu lực lên từng đoạn
+        # đem đi sinh câu trả lời (một truy vấn cho cả lượt, không phụ thuộc đích so khớp).
+        _annotate_context_info(contexts, self.context_info_loader)
         thresholds = thresholds_from_settings()
         decision = assess_context(contexts, thresholds)
         strong_context = decision.strong
@@ -485,7 +498,9 @@ class RagChain:
             ]
         yield {
             "result": prepared.result(
-                contexts=contexts, retrieval_debug=retrieval_debug, strong_context=strong_context
+                contexts=Contexts(contexts, student_profile=_student_profile(prepared.user_context)),
+                retrieval_debug=retrieval_debug,
+                strong_context=strong_context,
             )
         }
 
@@ -618,6 +633,72 @@ def _audience_target(user_context: UserContext | None, query: str) -> AudienceTa
 def _audience_option(target: AudienceTarget | None) -> dict:
     """Tham số ``retrieve`` chỉ thêm khi có đích, để fake retriever trong test cũ không phải sửa."""
     return {"audience": target} if target is not None else {}
+
+
+def _default_context_info_loader(retriever_: object) -> Callable[[list[dict]], dict[str, dict]] | None:
+    """Bộ nạp thông tin văn bản dùng session của kho vector (giống ``audience_loader``).
+
+    Bộ truy xuất giả trong test không có session → ``None``, và prompt chỉ thiếu dòng đối tượng.
+    """
+    factory = getattr(getattr(retriever_, "vector_store", None), "session_factory", None)
+    if factory is None:
+        return None
+
+    def loader(contexts: list[dict]) -> dict[str, dict]:
+        if not any(context.get("document_id") for context in contexts):
+            return {}
+        from app.db.repositories import load_context_info
+
+        with factory() as session:  # type: ignore[operator]
+            return load_context_info(session, contexts)
+
+    return loader
+
+
+def _annotate_context_info(
+    contexts: list[dict], loader: Callable[[list[dict]], dict[str, dict]] | None
+) -> None:
+    """Gắn tên văn bản, ngày ban hành và dòng đối tượng áp dụng **có hiệu lực** lên từng đoạn (QT4).
+
+    Lỗi đọc bảng không làm hỏng lượt hỏi: prompt vẫn dựng được, chỉ thiếu dòng đối tượng áp
+    dụng. Đoạn đã được ``annotate`` ở bước truy xuất (lượt có đích so khớp) giữ nguyên nhãn để
+    không truy vấn lặp.
+    """
+    if not contexts or loader is None:
+        return
+    try:
+        info = loader(contexts) or {}
+    except Exception as exc:  # noqa: BLE001 - lượt hỏi vẫn phải chạy khi bảng audiences lỗi
+        logger.warning("Không đọc được thông tin văn bản cho ngữ cảnh: %s", type(exc).__name__)
+        return
+    for context in contexts:
+        details = info.get(str(context.get("document_id") or "")) or {}
+        if details.get("document_title"):
+            context["document_title"] = details["document_title"]
+        if details.get("issued_date"):
+            context["issued_date"] = details["issued_date"]
+        if "audiences" in context:
+            continue
+        rows = details.get("audiences") or []
+        context["audiences"] = [
+            {
+                "cohort": row.get("cohort"),
+                "major": row.get("major"),
+                "level": "chunk" if row.get("chunk_id") else "document",
+            }
+            for row in effective_rows(context, rows)
+        ]
+
+
+def _student_profile(user_context: UserContext | None) -> dict | None:
+    """Khóa/ngành đã chuẩn hoá của sinh viên; ``None`` khi không có trường nào."""
+    if user_context is None:
+        return None
+    cohort = str(user_context.cohort or "").strip()
+    major = str(user_context.major or "").strip()
+    if not cohort and not major:
+        return None
+    return {"cohort": cohort or None, "major": major or None}
 
 
 def _prioritized_cut(contexts: list[dict], top_k: int) -> list[dict]:
