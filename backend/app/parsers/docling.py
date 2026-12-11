@@ -25,9 +25,11 @@ _GPU_BATCH_SIZE = 32
 
 _converter: Any | None = None
 _converter_options: tuple[bool, str] | None = None
-# Converter theo (ocr, device): bản scan bật OCR cho riêng nó trong khi PDF có lớp chữ thì không,
-# nên cùng một tiến trình cần cả hai chế độ mà không dựng lại model mỗi lần đổi.
-_converters: dict[tuple[bool, str], Any] = {}
+# Một bộ model tại một thời điểm, không phải một bộ cho mỗi chế độ OCR. Bản scan bật OCR cho
+# riêng nó còn PDF có lớp chữ thì không, nên chế độ OCR đổi qua lại trong cùng tiến trình —
+# giữ cả hai bộ model là giữ hai lần bộ nhớ (hàng GB cả RAM lẫn VRAM) cho một tiến trình mà mọi
+# lượt chuyển đổi vốn đã chạy tuần tự sau ``_conversion_lock``. Đổi chế độ thì dựng lại bộ model
+# và nhả bộ cũ; nạp lại model chậm hơn dùng lại, nhưng đổi chế độ là chuyện hiếm (mỗi tệp scan).
 _converter_lock = Lock()
 _conversion_lock = Lock()
 
@@ -263,19 +265,21 @@ def _instrument_pipeline(pipeline: Any) -> None:
 
 
 def _get_converter(ocr: bool | None = None) -> Any:
-    """Build a shared DocumentConverter per (OCR, device); models are expensive to load.
+    """Bộ chuyển đổi dùng chung cho chế độ OCR của lượt này; model đắt nên giữ lại để tái dùng.
 
-    Hai chế độ OCR trong cùng tiến trình là chuyện bình thường từ A1 (bản scan bật OCR cho
-    riêng nó), nên phải giữ một converter cho mỗi chế độ thay vì dựng lại mỗi lần đổi chế độ.
+    Chỉ giữ **một** bộ model: đổi chế độ OCR (hoặc thiết bị) thì bộ cũ bị bỏ và dựng bộ mới, thay
+    vì giữ song song hai bộ cho cả vòng đời tiến trình. Lượt chuyển đổi vốn đã chạy tuần tự sau
+    ``_conversion_lock``, nên không có hai lượt dùng hai chế độ cùng lúc để cần hai bộ.
     """
     global _converter, _converter_options
     use_ocr = resolved_ocr(ocr)
     options = (use_ocr, settings.docling_device)
     with _converter_lock:
-        cached = _converters.get(options)
-        if cached is not None:
-            _converter, _converter_options = cached, options
-            return cached
+        if _converter is not None and _converter_options == options:
+            return _converter
+        # Nhả bộ cũ trước khi dựng bộ mới: giữ cả hai là giữ hai lần bộ nhớ.
+        _converter = None
+        _converter_options = None
 
         try:
             from docling.datamodel.accelerator_options import AcceleratorOptions
@@ -318,7 +322,6 @@ def _get_converter(ocr: bool | None = None) -> Any:
             allowed_formats=[InputFormat.PDF, InputFormat.DOCX],
             format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=pdf_options)},
         )
-        _converters[options] = converter
         _converter, _converter_options = converter, options
         return converter
 
