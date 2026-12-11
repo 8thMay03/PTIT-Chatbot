@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 from threading import RLock
 
 from rank_bm25 import BM25Okapi
@@ -13,6 +12,11 @@ from app.db.models import Chunk, Document
 from app.db.session import SessionLocal
 from app.guardrails.normalization import strip_accents
 from app.ingestion.legal_units import copy_legal_metadata
+from app.retrieval.tokenization import (
+    accented_terms,
+    accented_terms_from_tokenized,
+    folded_terms,
+)
 from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES, is_document_valid, today_vn
 
 logger = logging.getLogger(__name__)
@@ -38,6 +42,12 @@ class BM25Search:
     mục có dấu như trước. Không dùng một chỉ mục bỏ dấu duy nhất vì bỏ dấu gộp các từ khác
     nghĩa (``học viện``/``học viên``) và đổi điểm của mọi câu có dấu.
 
+    Token của hai chỉ mục do ``app.retrieval.tokenization`` quyết định (A1): chỉ mục có dấu
+    tách từ tiếng Việt và lưu **cả từ ghép lẫn âm tiết** của nó (``học phần`` →
+    ``học_phần``, ``học``, ``phần``), nên "học phần" là một token riêng mà câu tách khác vẫn
+    khớp nhờ âm tiết; chỉ mục bỏ dấu giữ cách tách theo âm tiết. Văn bản đã tách sẵn nằm ở
+    cột ``chunks.tokenized_text``; đoạn chưa có giá trị (kho cũ) được tách lúc dựng chỉ mục.
+
     Mỗi kết quả có ``bm25_norm_score`` (luôn theo chỉ mục có dấu), ``bm25_folded_norm_score``
     (chỉ mục bỏ dấu, ``None`` khi không dùng) và ``bm25_index`` (chỉ mục quyết định thứ hạng,
     ``accented`` hoặc ``folded``); ``score`` là điểm thô của chỉ mục đó.
@@ -48,6 +58,8 @@ class BM25Search:
         self._generation = -1
         # Chiến lược chia đoạn của snapshot; đổi CHUNK_STRATEGY lúc chạy thì dựng lại.
         self._strategy: str | None = None
+        # Trạng thái cờ tách từ lúc dựng chỉ mục: bật/tắt không cần restart, lần tìm sau dựng lại.
+        self._segmentation: bool | None = None
         self._chunks: list[dict] = []
         self._scorer: BM25Okapi | None = None
         self._folded_scorer: BM25Okapi | None = None
@@ -56,7 +68,7 @@ class BM25Search:
         if top_k <= 0:
             return []
 
-        query_terms = _tokenize(query)
+        query_terms = accented_terms(query)
         if not query_terms:
             return []
 
@@ -90,9 +102,7 @@ class BM25Search:
             folded_scores: dict | None = None
             folded_bound = 0.0
             if self._missing_accents(query_terms):
-                folded_scores, folded_bound = self._score_all(
-                    self._folded_scorer, _tokenize_folded(query)
-                )
+                folded_scores, folded_bound = self._score_all(self._folded_scorer, folded_terms(query))
                 ranked = _rank(candidates, folded_scores)
                 index = "folded"
 
@@ -157,28 +167,51 @@ class BM25Search:
         return by_id, _score_upper_bound(scorer, query_terms)
 
     def _ensure_index(self) -> None:
-        """Build once; rebuild after ingestion invalidates the cache or the chunk strategy changes."""
+        """Build once; rebuild after ingestion invalidates the cache, the chunk strategy or the
+        segmentation flag changes."""
         strategy = settings.chunk_strategy
+        segmentation = settings.bm25_segmentation_enabled
         with _generation_lock:
             current_generation = _cache_generation
-        if self._generation == current_generation and self._strategy == strategy:
+        if (
+            self._generation == current_generation
+            and self._strategy == strategy
+            and self._segmentation == segmentation
+        ):
             return
 
         with self._lock:
             with _generation_lock:
                 current_generation = _cache_generation
-            if self._generation == current_generation and self._strategy == strategy:
+            if (
+                self._generation == current_generation
+                and self._strategy == strategy
+                and self._segmentation == segmentation
+            ):
                 return
 
             chunks = self._load_chunks()
             documents = [chunk.get("search_text") or chunk["text"] for chunk in chunks]
             self._chunks = chunks
-            self._scorer = BM25Okapi([_tokenize(text) for text in documents]) if documents else None
+            self._scorer = (
+                BM25Okapi([self._accented_document_terms(chunk, text) for chunk, text in zip(chunks, documents)])
+                if documents
+                else None
+            )
             self._folded_scorer = (
-                BM25Okapi([_tokenize_folded(text) for text in documents]) if documents else None
+                BM25Okapi([folded_terms(text) for text in documents]) if documents else None
             )
             self._generation = current_generation
             self._strategy = strategy
+            self._segmentation = segmentation
+
+    @staticmethod
+    def _accented_document_terms(chunk: dict, search_text: str) -> list[str]:
+        """Token chỉ mục có dấu của một đoạn: dùng ``tokenized_text`` đã lưu, trống thì tách tại chỗ."""
+        stored = chunk.get("tokenized_text")
+        if stored and str(stored).strip():
+            return accented_terms_from_tokenized(str(stored))
+        return accented_terms(search_text)
 
     @staticmethod
     def _load_chunks(strategy: str | None = None) -> list[dict]:
@@ -218,6 +251,8 @@ class BM25Search:
                 "chunk_index": chunk.chunk_index,
                 "text": chunk.text,
                 "search_text": chunk.search_text or chunk.text,
+                # Kết quả tách từ đã lưu lúc chia đoạn; rỗng với kho nạp trước A1.
+                "tokenized_text": chunk.tokenized_text or "",
                 "parent_id": metadata.get("parent_id", chunk.id),
                 "parent_index": metadata.get("parent_index", chunk.chunk_index),
                 "child_index": metadata.get("child_index", 0),
@@ -242,9 +277,12 @@ def _rank(candidates: list[dict], scores: dict) -> list[tuple[dict, float]]:
 
 
 def rank_bm25(query: str, documents: list[str], top_k: int) -> list[tuple[int, float]]:
-    """Rank document indexes with rank-bm25's Okapi BM25 implementation."""
-    query_terms = _tokenize(query)
-    tokenized_documents = [_tokenize(document) for document in documents]
+    """Rank document indexes with rank-bm25's Okapi BM25 implementation.
+
+    Dùng đúng hàm tách từ của chỉ mục có dấu để kết quả so sánh được với ``BM25Search``.
+    """
+    query_terms = accented_terms(query)
+    tokenized_documents = [accented_terms(document) for document in documents]
     if not query_terms or not tokenized_documents or top_k <= 0:
         return []
 
@@ -279,12 +317,3 @@ def _score_upper_bound(scorer: BM25Okapi, query_terms: list[str]) -> float:
     )
     total_idf = sum(scorer.idf.get(term, unseen_idf) for term in query_terms)
     return total_idf * (scorer.k1 + 1)
-
-
-def _tokenize(text: str) -> list[str]:
-    return re.findall(r"\w+", text.casefold(), flags=re.UNICODE)
-
-
-def _tokenize_folded(text: str) -> list[str]:
-    """Token bỏ dấu tiếng Việt (``học phí`` → ``hoc``, ``phi``; ``đ`` → ``d``)."""
-    return _tokenize(strip_accents(text))

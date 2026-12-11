@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
 from app.core.config import ConfigValidationError, settings, validate_llm_url
-from app.guardrails.normalization import has_accents, strip_accents
+from app.guardrails.normalization import has_accents
+from app.retrieval.tokenization import accented_terms, folded_terms
 
 logger = logging.getLogger(__name__)
 
@@ -304,8 +304,10 @@ def heuristic_rerank(query: str, contexts: list[dict], top_k: int) -> list[dict]
     bm25_scores = _normalize([context.get("bm25_score") for context in contexts])
     # Câu gõ thiếu dấu (BM25 đã xếp theo chỉ mục bỏ dấu, kể cả thiếu một phần) hoặc không dấu:
     # so term trên dạng bỏ dấu để "hoc phi" phủ được "học phí".
+    # Cùng hàm tách từ với BM25 (app.retrieval.tokenization) nên "độ phủ từ khóa" đo đúng
+    # không gian từ của chỉ mục: từ ghép được cộng điểm riêng.
     folded = not has_accents(query) or any(context.get("bm25_index") == "folded" for context in contexts)
-    tokenize = _tokenize_folded if folded else _tokenize
+    tokenize = folded_terms if folded else accented_terms
     query_terms = set(tokenize(query))
     reranked: list[dict] = []
 
@@ -338,11 +340,3 @@ def _normalize(values: list[object]) -> list[float]:
     if maximum == minimum:
         return [1.0 if value > 0 else 0.0 for value in numeric]
     return [(value - minimum) / (maximum - minimum) for value in numeric]
-
-
-def _tokenize(text: str) -> list[str]:
-    return re.findall(r"\w+", text.casefold(), flags=re.UNICODE)
-
-
-def _tokenize_folded(text: str) -> list[str]:
-    return _tokenize(strip_accents(text))

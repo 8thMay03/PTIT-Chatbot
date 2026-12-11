@@ -11,6 +11,9 @@ dependencies = [
   "pydantic>=2.7.0",
   "pydantic-settings>=2.3.0",
   "rank-bm25>=0.2.2",
+  # Vietnamese word segmentation for the BM25 index (app.retrieval.tokenization). Optional at
+  # import time: a missing library only warns and falls back to whitespace tokenization.
+  "underthesea>=9,<10",
   # Đọc lớp chữ của PDF để nhận diện bản scan (app.parsers.scanned); không dùng để parse.
   "pypdf>=5,<8",
   "sqlalchemy>=2.0.30",
