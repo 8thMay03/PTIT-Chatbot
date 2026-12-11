@@ -83,6 +83,22 @@ export const TUNING_SECTIONS: TuningSection[] = [
         note: "Mỗi nhánh lấy số đoạn × hệ số ứng viên trước khi trộn.",
       },
       { kind: "number", block: "retrieval", key: "hybrid_rrf_k", label: "Hằng số k của RRF", name: "HYBRID_RRF_K", min: 1, max: 1000, step: 1, integer: true },
+      {
+        kind: "flag",
+        block: "retrieval",
+        key: "bm25_segmentation_enabled",
+        label: "Tách từ tiếng Việt cho tìm kiếm từ khoá",
+        name: "BM25_SEGMENTATION_ENABLED",
+        note: "Từ ghép như \"học phần\" được tính là một từ thay vì hai từ rời. Tắt để so với RAG cơ bản.",
+      },
+      {
+        kind: "flag",
+        block: "retrieval",
+        key: "official_priority_enabled",
+        label: "Ưu tiên văn bản chính thức",
+        name: "OFFICIAL_PRIORITY_ENABLED",
+        note: "Đoạn từ văn bản chính thức đứng trước đoạn không chính thức cùng mức liên quan; không bỏ đoạn nào.",
+      },
     ],
   },
   {
@@ -234,6 +250,14 @@ export const TUNING_SECTIONS: TuningSection[] = [
         note: "0 là tắt gợi ý câu hỏi liên quan.",
       },
       { kind: "number", block: "answer", key: "cache_ttl_days", label: "Thời hạn bộ nhớ đệm (ngày)", name: "CACHE_TTL_DAYS", min: 1, max: 90, step: 1, integer: true },
+      {
+        kind: "flag",
+        block: "answer",
+        key: "advisory_enabled",
+        label: "Khuyến cáo đối chiếu văn bản gốc",
+        name: "ADVISORY_ENABLED",
+        note: "Nối một câu khuyến cáo khi câu hỏi chạm học phí, hạn nộp, điều kiện tốt nghiệp… Câu không đủ căn cứ và câu bị từ chối không kèm.",
+      },
     ],
   },
   {

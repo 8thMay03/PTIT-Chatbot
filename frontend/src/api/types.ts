@@ -400,6 +400,10 @@ export interface TuningConfig {
     hybrid_rrf_k: number;
     multi_query_count: number;
     query_decomposition_max_queries: number;
+    /** A1: tách từ tiếng Việt cho chỉ mục từ khoá; tắt = tách theo khoảng trắng. */
+    bm25_segmentation_enabled: boolean;
+    /** A1: đưa đoạn từ văn bản chính thức lên trước (sắp xếp ổn định, không lọc). */
+    official_priority_enabled: boolean;
   };
   reranker: {
     enabled: boolean;
@@ -428,6 +432,8 @@ export interface TuningConfig {
     reasoning_stream_enabled: boolean;
     related_questions_count: number;
     cache_ttl_days: number;
+    /** A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc khi chạm chủ đề quan trọng. */
+    advisory_enabled: boolean;
   };
   chunking: {
     chunk_size: number;
