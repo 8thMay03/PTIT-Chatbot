@@ -399,6 +399,8 @@ export interface ExperimentConfig {
 
 /** Phần GET /config tab Tham số đọc (mục 2.7.1, env-to-admin-config). */
 export interface TuningConfig {
+  /** Cờ tab Chatbot: tab Tham số chỉ đọc để làm mờ ô phụ thuộc cờ đang tắt. */
+  experiment: ExperimentConfig;
   llm: { temperature: number; timeout: number; max_retries: number };
   retrieval: {
     top_k: number;

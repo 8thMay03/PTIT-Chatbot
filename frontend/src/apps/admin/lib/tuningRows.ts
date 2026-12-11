@@ -1,12 +1,24 @@
 import type { TuningBlock, TuningConfig } from "@/api/types";
 
+/**
+ * Cờ điều khiển một ô hay một nhóm: khi cờ tắt, ô mờ đi kèm lý do nhưng vẫn sửa và lưu được.
+ * `memory` đọc giá trị đang nhập ở tab này; ba cờ còn lại đọc GET /config (tab Chatbot).
+ */
+export type TuningDependency = "memory" | "multi_query" | "decomposition" | "reranker";
+
 interface RowBase {
   block: TuningBlock;
   key: string;
   label: string;
   /** Tên biến `.env` tương ứng. */
   name: string;
+  /** Ghi chú hiện dưới ô: tối đa một câu. */
   note?: string;
+  /** Giải thích dài, mở bằng nút ⓘ; đoạn trong dấu `…` hiện dạng mã. */
+  detail?: string;
+  /** Chip cạnh nhãn, vd. thời điểm áp dụng. */
+  chip?: string;
+  requires?: TuningDependency;
 }
 
 export interface NumberRow extends RowBase {
@@ -15,12 +27,17 @@ export interface NumberRow extends RowBase {
   max: number;
   step: number;
   integer?: boolean;
-  /** Ô trống gửi `null`; có nút "Mặc định" (giá trị trong `tuning_defaults`). */
+  /** Ô trống gửi `null`. */
   optional?: boolean;
-  /** Ngưỡng confidence gate: hiện nguồn, ô trống = bỏ ghi đè (về bảng hiệu chỉnh). */
+  /** Ngưỡng căn cứ có bảng hiệu chỉnh: hiện nguồn, ô trống = bỏ ghi đè (về bảng hiệu chỉnh). */
   threshold?: "vector" | "rerank";
   /** Chỉ hiện khi reranker đang dùng provider `heuristic`. */
   heuristicOnly?: boolean;
+  /**
+   * Khoá (`rowId`) của ô ngưỡng mà ô này phải thấp hơn. Giá trị đang nhập không thấp hơn ngưỡng có
+   * hiệu lực của ô đó (ô trống thì giá trị hiệu chỉnh) thì cảnh báo, không chặn lưu.
+   */
+  belowRow?: string;
 }
 
 export interface FlagRow extends RowBase {
@@ -34,13 +51,83 @@ export interface TuningSection {
   title: string;
   description: string;
   rows: TuningRow[];
+  /** Cả nhóm mờ đi khi cờ này tắt. */
+  requires?: TuningDependency;
+  /** Chip "Mô hình: <provider>" cạnh tiêu đề khi reranker không dùng `heuristic`. */
+  providerChip?: boolean;
+  /** Cuối thẻ có danh sách tham số chia đoạn chỉ đọc (CHUNK_ROWS). */
+  readOnlyChunking?: boolean;
 }
 
 /** Khoá "<khối>.<khóa>" như trong `tuning_defaults`. */
 export const rowId = (row: Pick<RowBase, "block" | "key">) => `${row.block}.${row.key}`;
 
-// Miền giá trị khớp TUNABLE_RANGES (trường mới) và cách kẹp hiện có (trường cũ) ở backend.
+// Thứ tự nhóm theo luồng một lượt chat. Miền giá trị khớp TUNABLE_RANGES (trường mới) và cách kẹp
+// hiện có (trường cũ) ở backend.
 export const TUNING_SECTIONS: TuningSection[] = [
+  {
+    id: "conversation",
+    title: "Hội thoại",
+    description: "Lịch sử đưa vào khi viết lại câu hỏi nối tiếp và sinh câu trả lời",
+    rows: [
+      { kind: "flag", block: "conversation", key: "memory_enabled", label: "Dùng lịch sử hội thoại", name: "CONVERSATION_MEMORY_ENABLED" },
+      {
+        kind: "number",
+        block: "conversation",
+        key: "max_messages",
+        label: "Số tin nhắn tối đa",
+        name: "CONVERSATION_MEMORY_MAX_MESSAGES",
+        min: 0,
+        max: 50,
+        step: 1,
+        integer: true,
+        requires: "memory",
+      },
+      {
+        kind: "number",
+        block: "conversation",
+        key: "max_chars",
+        label: "Số ký tự tối đa",
+        name: "CONVERSATION_MEMORY_MAX_CHARS",
+        min: 0,
+        max: 50000,
+        step: 100,
+        integer: true,
+        requires: "memory",
+      },
+    ],
+  },
+  {
+    id: "query",
+    title: "Truy vấn",
+    description: "Áp dụng khi bật các cờ tương ứng ở tab Chatbot",
+    rows: [
+      {
+        kind: "number",
+        block: "retrieval",
+        key: "multi_query_count",
+        label: "Số biến thể truy vấn",
+        name: "MULTI_QUERY_COUNT",
+        min: 1,
+        max: 8,
+        step: 1,
+        integer: true,
+        requires: "multi_query",
+      },
+      {
+        kind: "number",
+        block: "retrieval",
+        key: "query_decomposition_max_queries",
+        label: "Số truy vấn con tối đa",
+        name: "QUERY_DECOMPOSITION_MAX_QUERIES",
+        min: 2,
+        max: 5,
+        step: 1,
+        integer: true,
+        requires: "decomposition",
+      },
+    ],
+  },
   {
     id: "retrieval",
     title: "Truy xuất",
@@ -68,7 +155,8 @@ export const TUNING_SECTIONS: TuningSection[] = [
         max: 1,
         step: 0.05,
         optional: true,
-        note: "Dùng khi BM25 xếp theo chỉ mục bỏ dấu. Để trống thì dùng trọng số vector ở trên.",
+        note: "Để trống thì dùng trọng số vector ở trên.",
+        detail: "Dùng khi câu hỏi gõ thiếu dấu và BM25 xếp theo chỉ mục bỏ dấu.",
       },
       {
         kind: "number",
@@ -89,7 +177,8 @@ export const TUNING_SECTIONS: TuningSection[] = [
         key: "bm25_segmentation_enabled",
         label: "Tách từ tiếng Việt cho tìm kiếm từ khoá",
         name: "BM25_SEGMENTATION_ENABLED",
-        note: "Từ ghép như \"học phần\" được tính là một từ thay vì hai từ rời. Tắt để so với RAG cơ bản.",
+        note: "Từ ghép như \"học phần\" được tính là một từ thay vì hai từ rời.",
+        detail: "Tắt thì BM25 tách theo khoảng trắng, dùng để so với RAG cơ bản.",
       },
       {
         kind: "flag",
@@ -105,34 +194,9 @@ export const TUNING_SECTIONS: TuningSection[] = [
         key: "audience_context_enabled",
         label: "Nêu đối tượng áp dụng trong ngữ cảnh",
         name: "AUDIENCE_CONTEXT_ENABLED",
-        note: "Prompt ghi tên văn bản, ngày ban hành, đối tượng áp dụng của từng đoạn và hồ sơ sinh viên. Tắt để so với RAG cơ bản (prompt cũ, không có ba dòng đó).",
-      },
-      {
-        kind: "flag",
-        block: "chunking",
-        key: "scan_detection_enabled",
-        label: "Tự nhận diện bản scan",
-        name: "SCAN_DETECTION_ENABLED",
-        note: "PDF ít chữ bị đánh dấu là bản scan và bật OCR cho riêng lượt parse. Tắt thì tài liệu giữ cờ đang có và parse theo công tắc OCR chung. Áp dụng ở lần parse sau.",
-      },
-    ],
-  },
-  {
-    id: "query",
-    title: "Truy vấn",
-    description: "Áp dụng khi bật các cờ tương ứng ở tab Chatbot",
-    rows: [
-      { kind: "number", block: "retrieval", key: "multi_query_count", label: "Số biến thể truy vấn", name: "MULTI_QUERY_COUNT", min: 1, max: 8, step: 1, integer: true },
-      {
-        kind: "number",
-        block: "retrieval",
-        key: "query_decomposition_max_queries",
-        label: "Số truy vấn con tối đa",
-        name: "QUERY_DECOMPOSITION_MAX_QUERIES",
-        min: 2,
-        max: 5,
-        step: 1,
-        integer: true,
+        note: "Prompt nêu văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn.",
+        detail:
+          "Prompt ghi tên văn bản, ngày ban hành, đối tượng áp dụng của từng đoạn và hồ sơ sinh viên. Tắt để so với RAG cơ bản (prompt cũ, không có ba dòng đó).",
       },
     ],
   },
@@ -140,6 +204,8 @@ export const TUNING_SECTIONS: TuningSection[] = [
     id: "reranker",
     title: "Xếp hạng lại",
     description: "Mô hình xếp hạng lại chọn ở tab Mô hình",
+    requires: "reranker",
+    providerChip: true,
     rows: [
       {
         kind: "number",
@@ -170,8 +236,8 @@ export const TUNING_SECTIONS: TuningSection[] = [
   },
   {
     id: "gate",
-    title: "Confidence gate & guardrail",
-    description: "Ngưỡng để trả lời; dưới ngưỡng thì chatbot báo không tìm thấy thông tin",
+    title: "Ngưỡng căn cứ và phạm vi",
+    description: "Đoạn đứng đầu phải đạt mọi ngưỡng căn cứ đang bật; không đạt thì chatbot trả câu không đủ căn cứ",
     rows: [
       {
         kind: "flag",
@@ -184,7 +250,7 @@ export const TUNING_SECTIONS: TuningSection[] = [
         kind: "number",
         block: "guardrails",
         key: "min_bm25_norm_score",
-        label: "Ngưỡng BM25 chuẩn hóa",
+        label: "Ngưỡng căn cứ: BM25 chuẩn hóa",
         name: "RETRIEVAL_MIN_BM25_NORM_SCORE",
         min: 0,
         max: 1,
@@ -194,7 +260,7 @@ export const TUNING_SECTIONS: TuningSection[] = [
         kind: "number",
         block: "guardrails",
         key: "min_bm25_folded_norm_score",
-        label: "Ngưỡng BM25 cho câu thiếu dấu",
+        label: "Ngưỡng căn cứ: BM25 cho câu thiếu dấu",
         name: "RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE",
         min: 0,
         max: 1,
@@ -206,34 +272,42 @@ export const TUNING_SECTIONS: TuningSection[] = [
         kind: "number",
         block: "guardrails",
         key: "min_vector_score",
-        label: "Ngưỡng cosine vector",
+        label: "Ngưỡng căn cứ: cosine vector",
         name: "RETRIEVAL_MIN_VECTOR_SCORE",
         min: -1,
         max: 1,
         step: 0.01,
         threshold: "vector",
+        detail:
+          "Để trống thì dùng bảng hiệu chỉnh theo mô hình nhúng. Đo lại ngưỡng trên bộ câu hỏi đánh giá bằng `python -m evaluation.confidence --sweep`.",
       },
       {
         kind: "number",
         block: "guardrails",
         key: "min_group_vector_score",
-        label: "Ngưỡng chọn nhóm khi không đủ căn cứ",
+        label: "Ngưỡng chọn nhóm",
         name: "RETRIEVAL_MIN_GROUP_VECTOR_SCORE",
         min: 0,
         max: 1,
         step: 0.01,
-        note: "Câu không đủ căn cứ: đoạn đứng đầu (đã xếp hạng lại) đạt ngưỡng này thì chỉ phòng ban của nhóm chứa đoạn đó, không thì chỉ nhóm mặc định. Phải thấp hơn ngưỡng cosine vector, nếu không nhánh này không bao giờ chạy.",
+        belowRow: "guardrails.min_vector_score",
+        note: "Chọn phòng ban nêu trong câu không đủ căn cứ; phải thấp hơn ngưỡng căn cứ cosine.",
+        detail:
+          "Câu không đủ căn cứ: đoạn đứng đầu (đã xếp hạng lại) đạt ngưỡng này thì chỉ phòng ban của nhóm tri thức chứa đoạn đó, không thì chỉ nhóm mặc định. Phải thấp hơn ngưỡng căn cứ cosine, nếu không nhánh này không bao giờ chạy.",
       },
       {
         kind: "number",
         block: "guardrails",
         key: "min_rerank_score",
-        label: "Ngưỡng điểm xếp hạng lại",
+        label: "Ngưỡng căn cứ: điểm xếp hạng lại",
         name: "RETRIEVAL_MIN_RERANK_SCORE",
         min: -20,
         max: 20,
         step: 0.01,
         threshold: "rerank",
+        requires: "reranker",
+        detail:
+          "Mỗi mô hình xếp hạng lại cho điểm theo thang riêng; bảng hiệu chỉnh chỉ có cho cross-encoder. Với mô hình khác, đo bằng `python -m evaluation.confidence --sweep` rồi nhập ngưỡng.",
       },
     ],
   },
@@ -254,7 +328,9 @@ export const TUNING_SECTIONS: TuningSection[] = [
         min: 5,
         max: 290,
         step: 1,
-        note: "Tính cả viết lại câu hỏi, tạo truy vấn và sinh câu trả lời. Phải dưới thời gian chờ 300 giây của proxy.",
+        note: "Tính cả viết lại câu hỏi, tạo truy vấn và sinh câu trả lời.",
+        detail:
+          "Phải dưới thời gian chờ 300 giây của proxy. Hết hạn thì các lần gọi còn lại bị cắt, kể cả khi thời gian chờ × số lần thử lại dài hơn.",
       },
       {
         kind: "flag",
@@ -283,18 +359,28 @@ export const TUNING_SECTIONS: TuningSection[] = [
         key: "advisory_enabled",
         label: "Khuyến cáo đối chiếu văn bản gốc",
         name: "ADVISORY_ENABLED",
-        note: "Nối một câu khuyến cáo khi câu hỏi chạm học phí, hạn nộp, điều kiện tốt nghiệp… Câu không đủ căn cứ và câu bị từ chối không kèm.",
+        note: "Nối một câu khuyến cáo khi câu hỏi chạm học phí, hạn nộp, điều kiện tốt nghiệp…",
+        detail: "Câu không đủ căn cứ và câu ngoài phạm vi không kèm khuyến cáo.",
       },
     ],
   },
   {
-    id: "conversation",
-    title: "Hội thoại",
-    description: "Lịch sử đưa vào khi viết lại câu hỏi nối tiếp và sinh câu trả lời",
+    id: "ingest",
+    title: "Nạp tài liệu",
+    description: "Áp dụng khi parse và chia đoạn tài liệu, không ảnh hưởng tài liệu đã nạp",
+    readOnlyChunking: true,
     rows: [
-      { kind: "flag", block: "conversation", key: "memory_enabled", label: "Dùng lịch sử hội thoại", name: "CONVERSATION_MEMORY_ENABLED" },
-      { kind: "number", block: "conversation", key: "max_messages", label: "Số tin nhắn tối đa", name: "CONVERSATION_MEMORY_MAX_MESSAGES", min: 0, max: 50, step: 1, integer: true },
-      { kind: "number", block: "conversation", key: "max_chars", label: "Số ký tự tối đa", name: "CONVERSATION_MEMORY_MAX_CHARS", min: 0, max: 50000, step: 100, integer: true },
+      {
+        kind: "flag",
+        block: "chunking",
+        key: "scan_detection_enabled",
+        label: "Tự nhận diện bản scan",
+        name: "SCAN_DETECTION_ENABLED",
+        chip: "Áp dụng ở lần nạp sau",
+        note: "PDF ít chữ được đánh dấu là bản scan và parse bằng OCR.",
+        detail:
+          "PDF ít chữ bị đánh dấu là bản scan và bật OCR cho riêng lượt parse. Tắt thì tài liệu giữ cờ đang có và parse theo công tắc OCR chung. Áp dụng ở lần parse sau.",
+      },
     ],
   },
 ];
