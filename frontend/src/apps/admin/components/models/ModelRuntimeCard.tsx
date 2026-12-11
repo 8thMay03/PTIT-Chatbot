@@ -49,7 +49,7 @@ export function ModelRuntimeCard({ registry }: { registry: ModelRegistry }) {
                     <p className="text-sm font-semibold">
                       {KIND_LABELS[kind]} · {runningProviderLabel(kind, running.provider)}
                     </p>
-                    <p className="font-mono text-[13px] break-all text-foreground [overflow-wrap:anywhere]">
+                    <p className="text-[13px] break-all text-foreground [overflow-wrap:anywhere]">
                       {running.model || "—"}
                     </p>
                     <p className="text-xs leading-[18px] break-words text-muted-foreground [overflow-wrap:anywhere]">

@@ -229,7 +229,7 @@ function TuningField({
           <label htmlFor={inputId} className="text-[14px] font-medium leading-snug text-foreground">
             {row.label}
           </label>
-          <div className="mt-0.5 font-mono text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">{row.name}</div>
+          <div className="mt-0.5 text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">{row.name}</div>
         </div>
         {row.kind === "flag" ? (
           <Switch id={inputId} checked={Boolean(value)} aria-label={row.label} onCheckedChange={(checked) => onChange(id, checked)} />
@@ -331,7 +331,7 @@ function NumberDetails({
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>
-            Điểm của {reranker.provider} chưa có bảng hiệu chỉnh. Đo bằng <code className="font-mono">python -m evaluation.confidence --sweep</code> rồi nhập ngưỡng.
+            Điểm của {reranker.provider} chưa có bảng hiệu chỉnh. Đo bằng <code>python -m evaluation.confidence --sweep</code> rồi nhập ngưỡng.
           </span>
         </p>
       ) : null}
@@ -363,7 +363,7 @@ function ChunkingCard({ config }: { config: TuningConfig }) {
               <div key={row.key} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
                 <dt className="min-w-0">
                   <div className="text-[14px] leading-snug text-foreground">{row.label}</div>
-                  <div className="mt-0.5 font-mono text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">{row.name}</div>
+                  <div className="mt-0.5 text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">{row.name}</div>
                 </dt>
                 <dd className="shrink-0 text-sm font-medium tabular-nums">{typeof value === "boolean" ? (value ? "Bật" : "Tắt") : value}</dd>
               </div>

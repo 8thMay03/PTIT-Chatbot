@@ -285,7 +285,14 @@ describe("DocumentsPage — thêm, sửa, xóa nhóm tri thức", () => {
       rowTrigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
     });
     await clickMenuItem("Chuyển nhóm…");
-    const options = [...dialog().querySelectorAll("option")].map((option) => option.textContent);
+    const trigger = dialog().querySelector<HTMLButtonElement>('button[aria-label="Nhóm đích"]')!;
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    const options = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].map((option) =>
+      option.textContent?.trim()
+    );
     expect(options).toContain("Học phí 2027");
     expect(options).not.toContain("Học phí");
   });

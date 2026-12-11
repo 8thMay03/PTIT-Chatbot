@@ -122,7 +122,7 @@ export function ReviewPage({ id }: { id: string }) {
           <CardContent className="flex flex-1 flex-col">
             <Textarea
               id="review-text"
-              className="min-h-[460px] flex-1 resize-y font-mono text-[13px] leading-relaxed"
+              className="min-h-[460px] flex-1 resize-y text-[13px] leading-relaxed"
               value={text}
               onChange={(e) => setText(e.target.value)}
               disabled={busy}

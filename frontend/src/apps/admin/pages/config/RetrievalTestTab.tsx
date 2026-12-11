@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { retrieval as retrievalApi } from "@/api/admin";
@@ -13,10 +14,7 @@ import type { RetrievalGateThresholds, RetrievalTestChunk, RetrievalTestResult }
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import { navigate, paths } from "@/apps/admin/lib/nav";
 
-const SELECT_CLS =
-  "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
-
-const ALL_GROUPS = "";
+const ALL_GROUPS = "__all__";
 
 const REASON_COPY: Record<string, string> = {
   passed: "Mọi tín hiệu đang dùng đều đạt ngưỡng nên chatbot sẽ gọi mô hình trả lời.",
@@ -133,7 +131,7 @@ export function RetrievalTestTab() {
     setRunning(true);
     setError("");
     try {
-      const data = await retrievalApi.test(text, group ? [group] : undefined, controller.signal);
+      const data = await retrievalApi.test(text, group && group !== ALL_GROUPS ? [group] : undefined, controller.signal);
       if (controller.signal.aborted) return;
       setResult(data);
     } catch (err) {
@@ -184,14 +182,19 @@ export function RetrievalTestTab() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-[220px] flex-1 space-y-1.5 sm:max-w-xs">
               <Label htmlFor={groupId}>Nhóm tri thức</Label>
-              <select id={groupId} className={SELECT_CLS} value={group} onChange={(event) => setGroup(event.target.value)}>
-                <option value={ALL_GROUPS}>Tất cả nhóm đang bật</option>
-                {groups.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
+              <Select value={group} onValueChange={setGroup}>
+                <SelectTrigger id={groupId} aria-label="Nhóm tri thức" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_GROUPS}>Tất cả nhóm đang bật</SelectItem>
+                  {groups.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <Button type="button" onClick={() => void run()} disabled={running || !question.trim()}>
               {running ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}

@@ -1,11 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { KnowledgeGroup } from "@/api/types";
 
 const OTHER_SOURCE = "__other__";
-const SELECT_CLS =
-  "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
 
 /** Chọn đơn vị ban hành theo phòng ban của nhóm tri thức, hoặc nhập tay khi chọn Khác. */
 export function SourceField({
@@ -42,12 +41,9 @@ export function SourceField({
   return (
     <div className="space-y-1.5">
       <Label htmlFor={selectId}>Nguồn ban hành</Label>
-      <select
-        id={selectId}
-        className={SELECT_CLS}
+      <Select
         value={selectValue}
-        onChange={(e) => {
-          const picked = e.target.value;
+        onValueChange={(picked) => {
           autoRef.current = false;
           if (picked === OTHER_SOURCE) {
             setManualOther(true);
@@ -58,14 +54,18 @@ export function SourceField({
           }
         }}
       >
-        <option value="">Chọn đơn vị ban hành</option>
-        {departments.map((dept) => (
-          <option key={dept} value={dept}>
-            {dept}
-          </option>
-        ))}
-        <option value={OTHER_SOURCE}>Khác…</option>
-      </select>
+        <SelectTrigger id={selectId} aria-label="Nguồn ban hành" className="w-full">
+          <SelectValue placeholder="Chọn đơn vị ban hành" />
+        </SelectTrigger>
+        <SelectContent>
+          {departments.map((dept) => (
+            <SelectItem key={dept} value={dept}>
+              {dept}
+            </SelectItem>
+          ))}
+          <SelectItem value={OTHER_SOURCE}>Khác…</SelectItem>
+        </SelectContent>
+      </Select>
       {isCustom ? (
         <Input
           aria-label="Nguồn ban hành khác"

@@ -39,11 +39,20 @@ const GROUPS: KnowledgeGroup[] = [
   { id: "g4", name: "Khác", department: "", contact: null, is_default: false, is_enabled: true },
 ];
 
-function changeSelect(select: HTMLSelectElement, value: string) {
+function openSelect(trigger: HTMLElement): HTMLElement[] {
   act(() => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    setter.call(select, value);
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    trigger.focus();
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  return [...document.body.querySelectorAll<HTMLElement>('[role="option"]')];
+}
+
+function chooseSelect(trigger: HTMLElement, label: string) {
+  const options = openSelect(trigger);
+  const item = options.find((el) => el.textContent?.trim() === label);
+  if (!item) throw new Error(`Không thấy lựa chọn "${label}"`);
+  act(() => {
+    item.click();
   });
 }
 
@@ -196,22 +205,22 @@ describe("SourceField", () => {
 
     act(() => root.render(<Harness />));
 
-    const select = container.querySelector("select")!;
-    expect([...select.options].map((o) => o.textContent)).toEqual([
-      "Chọn đơn vị ban hành",
-      "Phòng Đào tạo",
-      "Phòng Công tác sinh viên",
-      "Khác…",
-    ]);
-    expect(select.value).toBe("Phòng Đào tạo");
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Nguồn ban hành"]')!;
+    expect(trigger.textContent).toContain("Phòng Đào tạo");
     expect(latest).toBe("Phòng Đào tạo");
     expect(container.querySelector("input")).toBeNull();
 
+    const optionLabels = openSelect(trigger).map((el) => el.textContent?.trim());
+    expect(optionLabels).toEqual(["Phòng Đào tạo", "Phòng Công tác sinh viên", "Khác…"]);
+    act(() => {
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+
     act(() => buttonByText(container, "Đổi nhóm")!.click());
     expect(latest).toBe("Phòng Công tác sinh viên");
-    expect(select.value).toBe("Phòng Công tác sinh viên");
+    expect(trigger.textContent).toContain("Phòng Công tác sinh viên");
 
-    changeSelect(select, "__other__");
+    chooseSelect(trigger, "Khác…");
     expect(latest).toBe("");
     const customInput = container.querySelector<HTMLInputElement>('input[aria-label="Nguồn ban hành khác"]')!;
     expect(customInput.maxLength).toBe(255);
@@ -223,7 +232,7 @@ describe("SourceField", () => {
     act(() => {
       root.render(<SourceField value="Cổng thông tin PTIT" onChange={() => {}} groups={GROUPS} groupId="g1" />);
     });
-    expect(container.querySelector("select")!.value).toBe("__other__");
+    expect(container.querySelector('button[aria-label="Nguồn ban hành"]')?.textContent).toContain("Khác…");
     expect(container.querySelector<HTMLInputElement>("input")!.value).toBe("Cổng thông tin PTIT");
   });
 });
