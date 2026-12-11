@@ -275,23 +275,27 @@ def test_prompt_omits_student_profile_when_profile_has_single_field() -> None:
 
 
 def test_chain_carries_student_profile_into_the_generation_prompt(monkeypatch) -> None:
-    """Đường một lần: prompt LLM thực nhận có hồ sơ sinh viên (đi kèm tập đoạn của lượt)."""
+    """Đường một lần: prompt LLM thực nhận có hồ sơ, truyền tường minh qua tham số."""
     import app.generation.rag_chain as rag_chain_module
 
     _quiet(monkeypatch)
     prompts: list[str] = []
+    seen_profiles: list[object] = []
 
-    def fake_answer_with_llm(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
-        prompts.append(build_context_prompt(question, contexts, history))
+    def fake_answer_with_llm(
+        question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None
+    ):
+        seen_profiles.append(user_context)
+        prompts.append(build_context_prompt(question, contexts, history, user_context=user_context))
         return "Học phí thu theo tín chỉ [1]."
 
     monkeypatch.setattr(rag_chain_module, "answer_with_llm", fake_answer_with_llm)
 
-    result = _chain([STRONG_CONTEXT], loader=None).answer(
-        "Học phí thế nào?", user_context=UserContext(cohort="D21", major="CN")
-    )
+    profile = UserContext(cohort="D21", major="CN")
+    result = _chain([STRONG_CONTEXT], loader=None).answer("Học phí thế nào?", user_context=profile)
 
     assert result["answer_status"] == "answered"
+    assert seen_profiles == [profile]
     assert "HỒ SƠ SINH VIÊN: khóa D21, ngành CN" in prompts[0]
     # Nhãn hồ sơ không nằm trong khối ngữ cảnh tài liệu.
     context_section = prompts[0].split("NGỮ CẢNH TÀI LIỆU ĐƯỢC PHÉP SỬ DỤNG:")[1].split("CÂU HỎI:")[0]
@@ -304,8 +308,10 @@ def test_chain_omits_student_profile_line_for_anonymous_turn(monkeypatch) -> Non
     _quiet(monkeypatch)
     prompts: list[str] = []
 
-    def fake_answer_with_llm(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
-        prompts.append(build_context_prompt(question, contexts, history))
+    def fake_answer_with_llm(
+        question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None
+    ):
+        prompts.append(build_context_prompt(question, contexts, history, user_context=user_context))
         return "Học phí thu theo tín chỉ [1]."
 
     monkeypatch.setattr(rag_chain_module, "answer_with_llm", fake_answer_with_llm)
@@ -313,6 +319,20 @@ def test_chain_omits_student_profile_line_for_anonymous_turn(monkeypatch) -> Non
     _chain([STRONG_CONTEXT], loader=None).answer("Học phí thế nào?")
 
     assert "HỒ SƠ SINH VIÊN" not in prompts[0]
+
+
+def test_student_profile_survives_slicing_and_copying_the_context_list() -> None:
+    """Hồ sơ là tham số, không phải thuộc tính trên danh sách: cắt/sao chép không làm mất.
+
+    Trước đây ``rag_chain`` gắn ``student_profile`` lên một lớp con của ``list``, nên
+    ``contexts[:top_k]`` trong chính prompt là đủ để dòng hồ sơ biến mất mà không báo lỗi.
+    """
+    contexts = [dict(STRONG_CONTEXT), {**STRONG_CONTEXT, "chunk_id": "c-2"}]
+    profile = UserContext(cohort="D21", major="CN")
+
+    for given in (contexts, list(contexts), contexts[:1]):
+        prompt = build_context_prompt("Học phí thế nào?", given, user_context=profile)
+        assert "HỒ SƠ SINH VIÊN: khóa D21, ngành CN" in prompt
 
 
 def test_retrieval_result_stays_a_plain_list_of_the_same_contexts(monkeypatch) -> None:

@@ -138,7 +138,7 @@ async def _read_events(response) -> list[dict]:
 
 
 def _fake_stream(text: str):
-    def stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text=text)
 
     return stream
@@ -291,7 +291,7 @@ async def test_stream_does_not_append_advisory_for_llm_error(monkeypatch) -> Non
     stored_messages: list[dict] = []
     _prepare(monkeypatch, stored_messages)
 
-    def failing(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def failing(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Học phí ")
         raise LLMStreamError("boom")
 

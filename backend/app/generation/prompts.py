@@ -4,7 +4,6 @@ from app.generation.refusal import NO_CONTEXT_ANSWER
 from app.guardrails import OUT_OF_SCOPE_ANSWER
 from app.retrieval.audience import UserContext
 
-
 SYSTEM_PROMPT = """Bạn là chatbot tư vấn dựa trên tài liệu nội bộ PTIT.
 
 MỤC TIÊU
@@ -53,19 +52,6 @@ ALL_COHORTS = "Mọi khóa"
 UNKNOWN_ISSUED_DATE = "Không rõ"
 
 
-class Contexts(list):
-    """Danh sách đoạn của một lượt hỏi, mang thêm hồ sơ sinh viên (QT4).
-
-    Là ``list`` nên so sánh, lặp và ``zip`` y như danh sách thường (hợp đồng kết quả truy xuất
-    không đổi); chỉ thêm ``student_profile`` để ``build_context_prompt`` nêu hồ sơ ở phần yêu
-    cầu trả lời mà không phải thêm tham số cho hàm sinh câu trả lời.
-    """
-
-    def __init__(self, contexts: list[dict] = (), student_profile: dict | None = None) -> None:
-        super().__init__(contexts)
-        self.student_profile = student_profile
-
-
 def build_context_prompt(
     question: str,
     contexts: list[dict],
@@ -76,9 +62,11 @@ def build_context_prompt(
 
     Mỗi khối ngữ cảnh nêu tên văn bản, ngày ban hành và đối tượng áp dụng của chính đoạn đó;
     khóa/ngành của sinh viên nằm ở dòng ``HỒ SƠ SINH VIÊN`` của phần yêu cầu trả lời, **không**
-    nằm trong khối ngữ cảnh, để LLM không trích dẫn hồ sơ như một nguồn. Không truyền
-    ``user_context`` thì hồ sơ lấy từ ``contexts.student_profile`` (``rag_chain`` gắn lên tập
-    đoạn của lượt, xem :class:`Contexts`).
+    nằm trong khối ngữ cảnh, để LLM không trích dẫn hồ sơ như một nguồn.
+
+    Hồ sơ đến từ **tham số tường minh**, không từ thuộc tính gắn lên danh sách đoạn: trước đây
+    ``rag_chain`` gắn ``student_profile`` lên một lớp con của ``list``, nên chỉ cần cắt danh sách
+    (``contexts[:top_k]``) hoặc sao chép nó là hồ sơ biến mất mà không báo lỗi.
 
     ``AUDIENCE_CONTEXT_ENABLED`` (ticket 15) tắt phần ngữ cảnh đối tượng: bỏ ba dòng đó trong mỗi
     khối, bỏ dòng hồ sơ sinh viên và yêu cầu nêu đối tượng áp dụng, để so được "RAG cơ bản" với
@@ -115,7 +103,7 @@ def build_context_prompt(
         f"{'Người dùng' if message.get('role') == 'user' else 'Trợ lý'}: {message.get('content', '')}"
         for message in (history or [])
     ) or "(Không có)"
-    profile_line = (_profile_line(user_context) or _context_profile(contexts)) if show_audience else ""
+    profile_line = _profile_line(user_context) if show_audience else ""
     audience_requirement = (
         "- Nêu rõ đối tượng áp dụng (khóa, ngành) của quy định vừa trả lời; nếu các đoạn khác nhau "
         "theo khóa/ngành mà câu hỏi và hồ sơ sinh viên chưa xác định được đối tượng thì trình bày "
@@ -178,15 +166,3 @@ def _profile_text(cohort: object, major: object) -> str:
         f"\n- HỒ SƠ SINH VIÊN: {', '.join(parts)}. "
         "Chỉ dùng để chọn trường hợp phù hợp; không trích dẫn hồ sơ như nguồn."
     )
-
-
-def _context_profile(contexts: list[dict]) -> str:
-    """Hồ sơ sinh viên đi kèm tập đoạn của lượt (``Contexts.student_profile``).
-
-    ``rag_chain`` dựng ``Contexts`` cho mỗi lượt nên prompt vẫn nêu được hồ sơ dù hàm sinh câu
-    trả lời chỉ nhận ``contexts`` (nhánh khác đang giữ file ``llm.py``).
-    """
-    profile = getattr(contexts, "student_profile", None)
-    if not isinstance(profile, dict):
-        return ""
-    return _profile_text(profile.get("cohort"), profile.get("major"))

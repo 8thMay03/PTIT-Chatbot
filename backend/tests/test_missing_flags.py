@@ -13,7 +13,8 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.models import Chunk, Document
-from app.generation.prompts import Contexts, build_context_prompt
+from app.generation.prompts import build_context_prompt
+from app.retrieval.audience import UserContext
 
 from tests.test_scan_detection import DATASET_ID, _pdf, pipeline_env  # noqa: F401  (fixture dùng lại)
 
@@ -40,7 +41,7 @@ def test_audience_context_on_adds_document_and_audience_lines(monkeypatch) -> No
     monkeypatch.setattr(settings, "audience_context_enabled", True)
 
     prompt = build_context_prompt(
-        "Học phí thế nào?", Contexts(_contexts(), student_profile={"cohort": "D26", "major": "CN"})
+        "Học phí thế nào?", _contexts(), user_context=UserContext(cohort="D26", major="CN")
     )
 
     assert "Văn bản: Sổ tay sinh viên D26" in prompt
@@ -54,7 +55,7 @@ def test_audience_context_off_keeps_the_baseline_prompt(monkeypatch) -> None:
     monkeypatch.setattr(settings, "audience_context_enabled", False)
 
     prompt = build_context_prompt(
-        "Học phí thế nào?", Contexts(_contexts(), student_profile={"cohort": "D26", "major": "CN"})
+        "Học phí thế nào?", _contexts(), user_context=UserContext(cohort="D26", major="CN")
     )
 
     assert "Văn bản:" not in prompt

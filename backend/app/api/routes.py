@@ -2215,6 +2215,7 @@ def _iter_chat_stream_events(
             history=turn.history,
             budget=budget,
             reasoning_effort=request.reasoning_effort,
+            user_context=turn.user_context,
         )
 
     try:

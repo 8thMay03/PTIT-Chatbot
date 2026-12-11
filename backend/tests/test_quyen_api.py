@@ -597,7 +597,7 @@ def test_stream_stores_then_serves_cached_answer(api_db, monkeypatch) -> None:
         calls["retrieve"] += 1
         yield {"result": prepared.result(contexts=[context], retrieval_debug={}, strong_context=True)}
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Thu theo tín chỉ [1].")
 
     monkeypatch.setattr(routes.rag_chain, "iter_prepare_query", fake_prepare)
@@ -641,7 +641,7 @@ def _fake_rag(monkeypatch) -> None:
     def fake_answer_context(prepared, top_k=4, dataset_ids=None, budget=None):
         yield {"result": prepared.result(contexts=[context], retrieval_debug={}, strong_context=True)}
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Thu theo tín chỉ [1].")
 
     monkeypatch.setattr(routes.rag_chain, "iter_prepare_query", fake_prepare)
@@ -901,7 +901,7 @@ def test_stream_skips_cache_when_conversation_has_history(api_db, monkeypatch) -
             ).result(contexts=[context], retrieval_debug={}, strong_context=True)
         }
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Thu theo tín chỉ [1].")
 
     monkeypatch.setattr(routes.rag_chain, "iter_prepare_query", fake_prepare)
@@ -1103,13 +1103,13 @@ def _audience_chain(monkeypatch) -> tuple[_RecordingRetriever, object]:
     monkeypatch.setattr(
         routes,
         "stream_answer_deltas_with_llm",
-        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None: iter(
+        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None: iter(
             [StreamDelta(kind=CONTENT_DELTA, text="Học phí là 20 triệu [1].")]
         ),
     )
     monkeypatch.setattr(
         "app.generation.rag_chain.answer_with_llm",
-        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None: "Học phí là 20 triệu [1].",
+        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None: "Học phí là 20 triệu [1].",
     )
     return retriever, chain
 

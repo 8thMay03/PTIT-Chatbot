@@ -18,6 +18,7 @@ from app.llm import (
     get_llm_provider,
 )
 from app.llm.base import error_status_code
+from app.retrieval.audience import UserContext
 
 logger = logging.getLogger(__name__)
 
@@ -103,8 +104,13 @@ def answer_with_llm(
     provider: BaseLLMProvider | None = None,
     budget: LLMBudget | None = None,
     reasoning_effort: str | None = None,
+    user_context: UserContext | None = None,
 ) -> str:
-    """``reasoning_effort``: một giá trị của ``REASONING_EFFORTS``; None = model tự quyết."""
+    """``reasoning_effort``: một giá trị của ``REASONING_EFFORTS``; None = model tự quyết.
+
+    ``user_context``: khóa/ngành của sinh viên, để prompt nêu dòng ``HỒ SƠ SINH VIÊN`` (QT4).
+    Truyền tường minh vì prompt không được suy hồ sơ từ thuộc tính gắn lên danh sách đoạn.
+    """
     if not contexts:
         return NO_CONTEXT_ANSWER
 
@@ -113,7 +119,10 @@ def answer_with_llm(
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": build_context_prompt(question, contexts, history)},
+        {
+            "role": "user",
+            "content": build_context_prompt(question, contexts, history, user_context=user_context),
+        },
     ]
     try:
         answer = llm.generate(
@@ -139,11 +148,12 @@ def stream_answer_deltas_with_llm(
     provider: BaseLLMProvider | None = None,
     budget: LLMBudget | None = None,
     reasoning_effort: str | None = None,
+    user_context: UserContext | None = None,
 ) -> Iterator[StreamDelta]:
     """Yield typed answer deltas (content + reasoning) as they arrive.
 
     ``reasoning_effort`` như ở ``answer_with_llm``; model từ chối tham số này trước
-    token đầu tiên thì stream lại không kèm nó.
+    token đầu tiên thì stream lại không kèm nó. ``user_context`` như ở ``answer_with_llm``.
 
     - Lỗi (trước hay sau token đầu tiên): raise :class:`LLMStreamError` để caller
       (ví dụ ``/chat/stream``) lưu trạng thái lỗi và phát event báo lỗi.
@@ -159,7 +169,10 @@ def stream_answer_deltas_with_llm(
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": build_context_prompt(question, contexts, history)},
+        {
+            "role": "user",
+            "content": build_context_prompt(question, contexts, history, user_context=user_context),
+        },
     ]
     emitted = 0
     try:
@@ -195,10 +208,17 @@ def stream_answer_with_llm(
     provider: BaseLLMProvider | None = None,
     budget: LLMBudget | None = None,
     reasoning_effort: str | None = None,
+    user_context: UserContext | None = None,
 ) -> Iterator[str]:
     """Yield answer text deltas only (reasoning deltas are filtered out)."""
     for delta in stream_answer_deltas_with_llm(
-        question, contexts, history=history, provider=provider, budget=budget, reasoning_effort=reasoning_effort
+        question,
+        contexts,
+        history=history,
+        provider=provider,
+        budget=budget,
+        reasoning_effort=reasoning_effort,
+        user_context=user_context,
     ):
         if delta.kind == CONTENT_DELTA:
             yield delta.text
