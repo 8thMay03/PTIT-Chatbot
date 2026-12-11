@@ -382,6 +382,8 @@ export interface ExperimentConfig {
   retrieval_mode: "vector" | "bm25" | "hybrid";
   reranker_enabled: boolean;
   cache_enabled: boolean;
+  /** QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (không lọc cứng). */
+  audience_priority_enabled: boolean;
   chunk_strategy: "fixed" | "legal";
 }
 

@@ -266,6 +266,9 @@ class Settings(BaseSettings):
     # Cờ thực nghiệm Bảng 2.25: bật/tắt từng cải tiến để so với RAG cơ bản (mục 2.6, app_config_overrides).
     normalization_enabled: bool = Field(default=True, alias="NORMALIZATION_ENABLED")
     follow_up_rewrite_enabled: bool = Field(default=True, alias="FOLLOW_UP_REWRITE_ENABLED")
+    # QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (không lọc cứng). Tắt để so với RAG
+    # cơ bản; kho không có dòng `audiences` thì cờ không đổi kết quả truy xuất.
+    audience_priority_enabled: bool = Field(default=True, alias="AUDIENCE_PRIORITY_ENABLED")
     retrieval_mode: Literal["vector", "bm25", "hybrid"] = Field(default="hybrid", alias="RETRIEVAL_MODE")
     chunk_strategy: Literal["fixed", "legal"] = Field(default="legal", alias="CHUNK_STRATEGY")
     cache_enabled: bool = Field(default=True, alias="CACHE_ENABLED")
@@ -704,6 +707,7 @@ def get_runtime_config_dict() -> dict:
             "retrieval_mode": settings.retrieval_mode,
             "reranker_enabled": settings.reranker_enabled,
             "cache_enabled": settings.cache_enabled,
+            "audience_priority_enabled": settings.audience_priority_enabled,
             "chunk_strategy": settings.chunk_strategy,
         },
         "guardrails": {
@@ -1006,6 +1010,7 @@ def update_runtime_config(payload: dict) -> dict:
         "query_decomposition_enabled",
         "reranker_enabled",
         "cache_enabled",
+        "audience_priority_enabled",
     ):
         if experiment.get(key) is not None:
             setattr(settings, key, bool(experiment[key]))
