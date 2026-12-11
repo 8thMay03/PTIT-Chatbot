@@ -756,7 +756,7 @@ def test_config_experiment_flags_round_trip_and_clear_cache(api_db, admin_client
             "normalization_enabled", "follow_up_rewrite_enabled", "retrieval_mode",
             "reranker_enabled", "cache_enabled", "chunk_strategy",
             "query_correction_enabled", "query_rewrite_use_llm", "multi_query_enabled", "multi_query_use_llm",
-            "query_decomposition_enabled",
+            "query_decomposition_enabled", "audience_priority_enabled",
         }
         response = admin_client.put("/api/config", json={"experiment": {"retrieval_mode": "vector", "cache_enabled": False}})
         assert response.status_code == 200, response.text
@@ -1054,3 +1054,138 @@ def test_retrieval_test_uses_default_top_k(api_db, admin_client, monkeypatch) ->
     assert admin_client.post("/api/retrieval/test", json={"query": "học phí", "top_k": 3}).status_code == 200
 
     assert seen == [6, 3]
+
+
+# ==========================================
+# QT4 (AC-01): khóa, ngành của sinh viên đi tới bộ truy xuất
+# ==========================================
+class _RecordingRetriever:
+    """Ghi lại đích so khớp đối tượng mà `Retriever` nhận được ở mỗi lượt truy xuất."""
+
+    def __init__(self) -> None:
+        self.audiences: list[object] = []
+
+    def retrieve(self, question, top_k=4, dataset_ids=None, **options):
+        self.audiences.append(options.get("audience"))
+        return [
+            {
+                "chunk_id": "chunk-1",
+                "document_id": "d-new",
+                "source_name": "handbook.md",
+                "heading": "Học phí",
+                "section_path": "Học phí",
+                "text": "Học phí năm 2026 là 20 triệu đồng.",
+                "vector_score": 0.9,
+                "bm25_score": 5.0,
+                "bm25_norm_score": 0.6,
+            }
+        ]
+
+
+def _audience_chain(monkeypatch) -> tuple[_RecordingRetriever, object]:
+    from app.generation.rag_chain import RagChain
+    from app.llm import CONTENT_DELTA, StreamDelta
+
+    monkeypatch.setattr(settings, "guardrail_scope_enabled", False)
+    monkeypatch.setattr(settings, "reranker_enabled", False)
+    monkeypatch.setattr(settings, "query_rewrite_use_llm", False)
+    monkeypatch.setattr(settings, "multi_query_use_llm", False)
+    monkeypatch.setattr(settings, "query_decomposition_enabled", False)
+    monkeypatch.setattr(settings, "cache_enabled", False)
+    monkeypatch.setattr(settings, "audience_priority_enabled", True)
+    retriever = _RecordingRetriever()
+    chain = RagChain(retriever_=retriever)
+    monkeypatch.setattr(routes, "rag_chain", chain)
+    monkeypatch.setattr(
+        routes,
+        "stream_answer_deltas_with_llm",
+        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None: iter(
+            [StreamDelta(kind=CONTENT_DELTA, text="Học phí là 20 triệu [1].")]
+        ),
+    )
+    monkeypatch.setattr(
+        "app.generation.rag_chain.answer_with_llm",
+        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None: "Học phí là 20 triệu [1].",
+    )
+    return retriever, chain
+
+
+def test_chat_and_stream_pass_student_audience_to_retriever(api_db, monkeypatch) -> None:
+    _seed_documents(api_db)
+    _seed_student(api_db)  # B21DCCN567 → khóa D21, ngành CN
+    retriever, _chain = _audience_chain(monkeypatch)
+    client = _student_client()
+
+    chat = client.post("/api/chat", json={"message": "Học phí là bao nhiêu?"})
+    stream = client.post("/api/chat/stream", json={"message": "Học phí là bao nhiêu?"})
+
+    assert chat.status_code == 200, chat.text
+    assert stream.status_code == 200, stream.text
+    assert len(retriever.audiences) == 2
+    for target in retriever.audiences:
+        assert target is not None
+        assert target.cohorts == frozenset({"D21"})
+        assert target.major == "CN"
+        assert target.cohort_source == "profile"
+
+
+def test_cacheable_stream_miss_still_passes_student_audience_to_retriever(api_db, monkeypatch) -> None:
+    """AC-01: lượt `turn.cacheable` tra đệm TRƯỢT vẫn đi qua `iter_answer_context` với đích khóa/ngành.
+
+    `test_chat_and_stream_pass_student_audience_to_retriever` tắt `cache_enabled` nên `/chat/stream`
+    chỉ chạy nhánh `else` (`iter_retrieve_context`). Ở đây bật đệm để đi đúng nhánh
+    `if turn.cacheable:` và buộc tra đệm trượt.
+    """
+    import json as _json
+
+    _seed_documents(api_db)
+    _seed_student(api_db)  # B21DCCN567 → khóa D21, ngành CN
+    retriever, _chain = _audience_chain(monkeypatch)
+    monkeypatch.setattr(settings, "cache_enabled", True)
+    monkeypatch.setattr(settings, "chunk_strategy", "legal")
+
+    lookups: list[str] = []
+
+    def fake_lookup(session_factory, prepared):
+        """Ghi nhận lần tra đệm rồi trả None: mô phỏng trượt đệm."""
+        lookups.append(prepared.rewritten_query)
+
+    monkeypatch.setattr(routes, "_lookup_cached_answer", fake_lookup)
+    client = _student_client()
+
+    response = client.post("/api/chat/stream", json={"message": "Học phí là bao nhiêu?"})
+
+    assert response.status_code == 200, response.text
+    # Tra đệm đã thực sự chạy → đúng nhánh cacheable, rồi mới tới truy xuất.
+    assert len(lookups) == 1
+    events = [_json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert events[-1]["type"] == "done"
+    assert events[-1]["from_cache"] is False
+    # Trượt đệm không làm mất đích: bộ truy xuất vẫn nhận khóa/ngành của sinh viên.
+    assert len(retriever.audiences) == 1
+    target = retriever.audiences[0]
+    assert target is not None
+    assert target.cohorts == frozenset({"D21"})
+    assert target.major == "CN"
+    assert target.cohort_source == "profile"
+
+
+def test_anonymous_admin_retrieval_test_never_passes_audience(api_db, admin_client, monkeypatch) -> None:
+    """Màn thử truy xuất của admin không có hồ sơ sinh viên → không ưu tiên đối tượng."""
+    from app.generation.rag_chain import RagChain
+
+    seen: list[object] = []
+
+    class _Retriever:
+        def retrieve(self, question, top_k=4, dataset_ids=None, **options):
+            seen.append(options.get("audience"))
+            return []
+
+    monkeypatch.setattr(settings, "guardrail_scope_enabled", False)
+    monkeypatch.setattr(settings, "reranker_enabled", False)
+    monkeypatch.setattr(routes, "rag_chain", RagChain(retriever_=_Retriever()))
+
+    response = admin_client.post("/api/retrieval/test", json={"query": "học phí K20"})
+
+    assert response.status_code == 200, response.text
+    assert seen and all(target is None for target in seen)

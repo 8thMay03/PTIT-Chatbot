@@ -61,6 +61,7 @@ describe("ConfigPage", () => {
         retrieval_mode: "hybrid",
         reranker_enabled: true,
         cache_enabled: true,
+        audience_priority_enabled: true,
         chunk_strategy: "legal",
       },
     });
@@ -91,6 +92,7 @@ describe("ConfigPage", () => {
         retrieval_mode: "vector",
         reranker_enabled: false,
         cache_enabled: true,
+        audience_priority_enabled: true,
         chunk_strategy: "legal",
       },
     });

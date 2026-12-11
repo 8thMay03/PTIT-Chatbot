@@ -7,7 +7,8 @@ type FlagKey =
   | "multi_query_use_llm"
   | "query_decomposition_enabled"
   | "reranker_enabled"
-  | "cache_enabled";
+  | "cache_enabled"
+  | "audience_priority_enabled";
 type ChoiceKey = "retrieval_mode" | "chunk_strategy";
 
 export type ConfigRow =
@@ -74,6 +75,14 @@ export const CONFIG_ROWS: ConfigRow[] = [
   },
   { kind: "flag", key: "reranker_enabled", label: "Xếp hạng lại", name: "RERANKER_ENABLED", component: "bộ xếp hạng lại" },
   { kind: "flag", key: "cache_enabled", label: "Bộ nhớ đệm", name: "CACHE_ENABLED", component: "bộ nhớ đệm" },
+  {
+    kind: "flag",
+    key: "audience_priority_enabled",
+    label: "Ưu tiên đúng khóa, ngành",
+    name: "AUDIENCE_PRIORITY_ENABLED",
+    component: "bộ truy xuất",
+    note: "Đoạn khớp khóa, ngành của sinh viên (hoặc áp dụng chung) đứng trước đoạn của khóa, ngành khác; không bỏ đoạn nào. Kho chưa khai báo đối tượng thì không đổi kết quả.",
+  },
   {
     kind: "choice",
     key: "chunk_strategy",

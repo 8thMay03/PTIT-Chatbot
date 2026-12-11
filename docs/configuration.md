@@ -204,6 +204,7 @@ Cờ thực nghiệm (Bảng 2.25 của luận văn) bật/tắt từng cải ti
 | `NORMALIZATION_ENABLED` | `true` | Chatbot | Chuẩn hoá câu hỏi trước khi truy xuất (sửa câu nếu bật `QUERY_CORRECTION_ENABLED`, mở rộng viết tắt theo luật); tắt = truy xuất bằng câu gốc. |
 | `FOLLOW_UP_REWRITE_ENABLED` | `true` | Chatbot | Viết lại câu hỏi nối tiếp thành câu độc lập theo lịch sử. |
 | `CACHE_ENABLED` | `true` | Chatbot | Cache câu trả lời (CN13), chỉ cho sinh viên đã đăng nhập có khoá và ngành. |
+| `AUDIENCE_PRIORITY_ENABLED` | `true` | Chatbot | QT4: sau khi hợp nhất kết quả, ưu tiên đoạn đúng khoá, ngành của sinh viên (đoạn khớp hoặc áp dụng chung đứng trước đoạn của khoá/ngành khác, không bỏ đoạn nào). Tắt = bỏ bước ưu tiên này. Kho chưa có dữ liệu `audiences` thì cờ không đổi kết quả. |
 | `CACHE_TTL_DAYS` | `7` | Tham số | Thời hạn cache (1..90 ngày). |
 | `RELATED_QUESTIONS_COUNT` | `3` | Tham số | Số câu hỏi liên quan sinh sau mỗi câu trả lời có căn cứ (CN04); 0 = tắt. |
 

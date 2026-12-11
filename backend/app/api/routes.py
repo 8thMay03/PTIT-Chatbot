@@ -2033,12 +2033,15 @@ def chat(
             response.headers[CHAT_REQUEST_ID_HEADER] = turn.request_id
         try:
             budget = LLMBudget(settings.llm_turn_deadline_seconds)
+            # QT4: khóa, ngành của sinh viên đi xuống bộ truy xuất (như /chat/stream).
+            options = {"user_context": turn.user_context} if turn.user_context is not None else {}
             result = rag_chain.answer(
                 request.message,
                 top_k=request.effective_top_k,
                 history=turn.history,
                 budget=budget,
                 reasoning_effort=request.reasoning_effort,
+                **options,
             )
         except Exception as exc:
             # Câu hỏi đã được lưu ở pha (a): ghi câu trả lời lỗi để giữ cặp hỏi - đáp, rồi

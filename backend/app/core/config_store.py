@@ -95,6 +95,7 @@ PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
         "guardrail_scope_enabled",
         "normalization_enabled",
         "follow_up_rewrite_enabled",
+        "audience_priority_enabled",
         "retrieval_mode",
         "chunk_strategy",
         "cache_enabled",

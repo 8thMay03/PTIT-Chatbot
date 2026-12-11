@@ -133,6 +133,18 @@ def test_query_correction_flag_persists_and_survives_restart(admin_client, confi
     assert admin_client.get("/api/config").json()["retrieval"]["query_correction_enabled"] is enabled
 
 
+def test_audience_priority_flag_persists_and_survives_restart(admin_client, config_store_db) -> None:
+    enabled = not _INITIAL_SETTINGS["audience_priority_enabled"]
+
+    response = admin_client.put("/api/config", json={"experiment": {"audience_priority_enabled": enabled}})
+    assert response.status_code == 200, response.text
+    assert _rows(config_store_db)["audience_priority_enabled"].value is enabled
+    assert settings.audience_priority_enabled is enabled
+
+    assert _simulate_restart() == ["audience_priority_enabled"]
+    assert admin_client.get("/api/config").json()["experiment"]["audience_priority_enabled"] is enabled
+
+
 def test_query_decomposition_flags_persist_and_survive_restart(admin_client, config_store_db) -> None:
     enabled = not _INITIAL_SETTINGS["query_decomposition_enabled"]
     max_queries = _different("query_decomposition_max_queries", 2, 5)

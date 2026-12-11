@@ -557,6 +557,8 @@ class ExperimentConfigPayload(BaseModel):
     retrieval_mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
     reranker_enabled: bool = True
     cache_enabled: bool = True
+    # QT4: ưu tiên đoạn đúng khóa, ngành (không lọc cứng).
+    audience_priority_enabled: bool = True
     chunk_strategy: Literal["fixed", "legal"] = "legal"
 
 
@@ -571,6 +573,7 @@ class UpdateExperimentConfig(BaseModel):
     retrieval_mode: Literal["vector", "bm25", "hybrid"] | None = None
     reranker_enabled: bool | None = None
     cache_enabled: bool | None = None
+    audience_priority_enabled: bool | None = None
     chunk_strategy: Literal["fixed", "legal"] | None = None
 
 

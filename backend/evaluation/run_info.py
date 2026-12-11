@@ -49,6 +49,8 @@ CONFIG_FIELDS = (
     "reranker_bm25_weight",
     "reranker_lexical_weight",
     "retrieval_default_top_k",
+    # QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (eval chạy không có hồ sơ nên chỉ ghi cờ).
+    "audience_priority_enabled",
 )
 # Khóa suy ra (không phải trường Settings) mà snapshot_config ghi thêm.
 DERIVED_CONFIG_FIELDS = ("retrieval_min_vector_score_source",)

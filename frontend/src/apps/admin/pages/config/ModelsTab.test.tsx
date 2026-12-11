@@ -504,6 +504,7 @@ describe("ConfigPage — tab", () => {
         retrieval_mode: "hybrid",
         reranker_enabled: true,
         cache_enabled: true,
+        audience_priority_enabled: true,
         chunk_strategy: "legal",
       },
     });
