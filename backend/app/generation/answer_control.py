@@ -56,6 +56,23 @@ def no_context_answer(department: str | None = None, contact: str | None = None)
     return f"{NO_CONTEXT_ANSWER} Bạn vui lòng liên hệ {where} để được hỗ trợ."
 
 
+def select_group_document_id(selected_chunks: list[dict] | None, threshold: float | None) -> str | None:
+    """Tài liệu quyết định nhóm cho câu không đủ căn cứ (QT2), hoặc ``None`` = nhóm mặc định.
+
+    Hàm thuần: đọc **đoạn đứng đầu** của danh sách đã xếp hạng lại (không phải danh sách ứng
+    viên thô, để đoạn bị xếp hạng lại hay ưu tiên loại bỏ xuống dưới không quyết định phòng ban).
+    Đoạn đó đạt ``threshold`` (ngưỡng chọn nhóm, luôn thấp hơn ngưỡng căn cứ) thì lấy nhóm của nó;
+    không có đoạn, đoạn thiếu điểm vector, hoặc dưới ngưỡng thì trả ``None`` để dùng nhóm mặc định.
+    """
+    if not selected_chunks:
+        return None
+    document_id = (selected_chunks[0] or {}).get("document_id")
+    vector_score = (selected_chunks[0] or {}).get("vector_score")
+    if not document_id or vector_score is None or threshold is None:
+        return None
+    return str(document_id) if float(vector_score) >= float(threshold) else None
+
+
 def valid_citation_ids(contexts: list[dict]) -> set[int]:
     return {citation["citation_id"] for citation in public_citations(contexts)}
 

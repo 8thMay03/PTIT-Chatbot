@@ -157,6 +157,7 @@ from app.generation.answer_control import (
     classify_answer,
     generate_related_questions,
     no_context_answer,
+    select_group_document_id,
 )
 from app.generation.citations import public_citations
 from app.generation.llm import (
@@ -2448,9 +2449,15 @@ def _sources_with_document_info(session_factory: Callable[[], Session], sources:
 
 
 def _no_context_answer_for(session_factory: Callable[[], Session], retrieval_debug: dict | None) -> str:
-    """Câu không đủ căn cứ kèm phòng ban của nhóm có đoạn điểm cao nhất (QT2)."""
-    chunks = (retrieval_debug or {}).get("retrieved_chunks") or []
-    document_id = chunks[0].get("document_id") if chunks else None
+    """Câu không đủ căn cứ kèm phòng ban của nhóm liên quan thật (QT2, hai ngưỡng).
+
+    Đoán nhóm theo **đoạn đứng đầu danh sách đã xếp hạng lại** (``selected_chunks``), không phải
+    danh sách ứng viên thô: đoạn bị xếp hạng lại hay ưu tiên đẩy xuống không được quyết định
+    phòng ban. Đoạn đứng đầu dưới ngưỡng chọn nhóm, thiếu điểm vector hoặc không có đoạn nào thì
+    dùng nhóm mặc định — không đoán bừa phòng ban từ một đoạn gần như không liên quan.
+    """
+    selected = (retrieval_debug or {}).get("selected_chunks") or []
+    document_id = select_group_document_id(selected, settings.retrieval_min_group_vector_score)
     try:
         with session_factory() as session:
             department, contact = get_group_contact(session, document_id)
