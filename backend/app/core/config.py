@@ -715,6 +715,8 @@ def get_runtime_config_dict() -> dict:
             # A1: tách từ tiếng Việt cho BM25 và ưu tiên văn bản chính thức (tab Tham số).
             "bm25_segmentation_enabled": settings.bm25_segmentation_enabled,
             "official_priority_enabled": settings.official_priority_enabled,
+            # A1 (QT4, ticket 15): nêu đối tượng áp dụng trong prompt (tab Tham số).
+            "audience_context_enabled": settings.audience_context_enabled,
         },
         "reranker": {
             "enabled": settings.reranker_enabled,

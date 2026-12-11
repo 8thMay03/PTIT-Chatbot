@@ -793,6 +793,89 @@ def test_every_tunable_field_is_persisted_and_in_schema() -> None:
         assert key in block_model.model_fields, f"{block}.{key}"
 
 
+def test_every_tunable_field_is_returned_by_get_config(restore_settings) -> None:
+    """Trường chỉnh được phải trả **đúng giá trị đang chạy**, không chỉ có mặt.
+
+    Bug bắt được: `audience_context_enabled` có trong TUNABLE_RANGES và schema nhưng thiếu
+    trong `get_runtime_config_dict()`. Vì payload có mặc định, GET vẫn trả đủ khóa nhưng luôn
+    trả `True`, nên tắt cờ rồi GET lại vẫn thấy bật. Vì vậy phải so giá trị, không chỉ so khóa.
+    """
+    from app.core.config import TUNABLE_RANGES
+
+    # Hai ngưỡng gate trả **giá trị hiệu lực** (bảng hiệu chỉnh theo model hoặc ghi đè), không
+    # phải giá trị thô trong Settings; đã có test riêng cho chúng.
+    effective_only = {"guardrails.min_vector_score", "guardrails.min_rerank_score"}
+    for (block, key), spec in TUNABLE_RANGES.items():
+        if f"{block}.{key}" in effective_only:
+            continue
+        current = getattr(settings, spec.field)
+        data = client.get("/api/config").json()
+        assert key in (data.get(block) or {}), f"GET /config thiếu {block}.{key}"
+        assert data[block][key] == current, f"{block}.{key}: GET trả {data[block][key]}, settings là {current}"
+
+
+def test_every_tunable_flag_reaches_the_next_get(restore_settings) -> None:
+    """Mỗi cờ A1: tắt qua PUT rồi GET phải thấy tắt (không bị mặc định schema che)."""
+    from app.core.config import TUNABLE_RANGES
+
+    flags = [(block, key, spec) for (block, key), spec in TUNABLE_RANGES.items() if spec.kind is bool]
+    assert flags, "không có cờ nào để kiểm"
+    for block, key, spec in flags:
+        original = getattr(settings, spec.field)
+        client.put("/api/config", json={block: {key: not original}})
+        seen = client.get("/api/config").json()[block][key]
+        client.put("/api/config", json={block: {key: original}})
+        assert seen is (not original), f"{block}.{key}: GET trả {seen}, mong đợi {not original}"
+
+
+def test_every_config_payload_key_is_returned_by_get_config() -> None:
+    """Mọi khóa khai trong hợp đồng GET /config phải có giá trị thật, không chỉ có trong schema."""
+    from app.api import schemas
+
+    data = client.get("/api/config").json()
+    blocks = {
+        "llm": schemas.LLMConfigPayload,
+        "retrieval": schemas.RetrievalConfigPayload,
+        "reranker": schemas.RerankerConfigPayload,
+        "guardrails": schemas.GuardrailsConfigPayload,
+        "conversation": schemas.ConversationConfigPayload,
+        "answer": schemas.AnswerConfigPayload,
+        "chunking": schemas.ChunkingConfigPayload,
+        "embedding": schemas.EmbeddingConfigPayload,
+        "experiment": schemas.ExperimentConfigPayload,
+    }
+    missing = {
+        block: sorted(set(model.model_fields) - set(data.get(block) or {}))
+        for block, model in blocks.items()
+        if set(model.model_fields) - set(data.get(block) or {})
+    }
+    assert not missing, f"GET /config thiếu khóa: {missing}"
+
+
+@pytest.mark.parametrize(
+    ("block", "key"),
+    [
+        ("retrieval", "bm25_segmentation_enabled"),
+        ("retrieval", "official_priority_enabled"),
+        ("retrieval", "audience_context_enabled"),
+        ("answer", "advisory_enabled"),
+        ("chunking", "scan_detection_enabled"),
+        ("guardrails", "scope_enabled"),
+    ],
+)
+def test_flag_round_trips_through_get_config(restore_settings, block, key) -> None:
+    """Bật/tắt từng cờ A1: giá trị PUT vào phải hiện lại ngay ở GET (không cần restart)."""
+    original = client.get("/api/config").json()[block][key]
+
+    turned_off = client.put("/api/config", json={block: {key: False}})
+    assert turned_off.status_code == 200, turned_off.text
+    assert turned_off.json()[block][key] is False
+    assert client.get("/api/config").json()[block][key] is False
+
+    back = client.put("/api/config", json={block: {key: original}})
+    assert back.json()[block][key] is original
+
+
 def test_tuning_change_applies_to_next_retrieval_without_restart(restore_settings) -> None:
     """Trường được đọc lúc dùng: đổi qua PUT thì lần gọi kế tiếp thấy giá trị mới."""
     from app.retrieval.retriever import _vector_weight
