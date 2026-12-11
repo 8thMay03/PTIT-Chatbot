@@ -4,15 +4,80 @@ OUT_OF_SCOPE_ANSWER = (
     "hoặc điều kiện tốt nghiệp."
 )
 
+# QT7: câu đòi dữ liệu cá nhân hoặc nhờ thực hiện giao dịch nhận câu từ chối riêng, chỉ
+# đúng kênh xử lý. Câu từ chối cũ (OUT_OF_SCOPE_ANSWER) giữ cho các lý do chặn còn lại.
+PERSONAL_DATA_REFUSAL = (
+    "Trợ lý không tra cứu điểm, lịch thi cá nhân hay công nợ, và không thực hiện đăng ký học phần, "
+    "nộp đơn hay thanh toán. Bạn xem trên cổng thông tin đào tạo (QLDT) hoặc liên hệ Phòng Đào tạo / "
+    "Phòng Công tác sinh viên / Phòng Tài chính kế toán."
+)
+
 # Mẫu viết theo văn bản có dấu; bản không dấu được sinh tự động (xem matching.PatternSet).
 # "sinh" bị bỏ khỏi nhóm động từ code_generation và "tạo" không khớp sau "đào" để
 # "tuyển sinh/thí sinh chương trình", "đào tạo chương trình" không bị chặn nhầm.
-BLOCKED_PATTERNS = (
+TASK_PATTERNS = (
     ("code_generation", r"\b(?:viết|(?<!đào )tạo|làm)\s+(?:cho\s+(?:tôi|mình|em)\s+)?(?:mã|code|script|chương trình)\b"),
     ("code_generation", r"\b(?:python|javascript|java|c\+\+|html|css|sql)\b.*\b(?:code|mã|script|lập trình)\b"),
     ("creative_request", r"\b(?:viết|sáng tác)\s+(?:một\s+)?(?:bài thơ|truyện|kịch bản|bài hát)\b"),
     ("general_task", r"\b(?:dịch|tóm tắt)\s+(?:đoạn|văn bản|bài viết)\s+(?:này|sau)\b"),
     ("general_task", r"\b(?:giải|làm)\s+(?:giúp\s+)?(?:bài toán|bài tập lập trình)\b"),
+)
+
+# QT7: điểm neo ngôi thứ nhất/sở hữu. Một mình nó không chặn câu ("mã sinh viên dùng để
+# đăng nhập thế nào"): luật chặn là phép hội với đối tượng cá nhân hoặc động từ giao dịch.
+# "cho em hỏi/xem/biết/hiểu…" là lời dẫn hội thoại, không phải điểm neo.
+PERSONAL_ANCHORS = (
+    r"\bcủa\s+(?:em|tôi|mình|tớ|con)\b",
+    r"\b(?:em|tôi|mình|tớ)\s+(?:còn\s+)?nợ\b",
+    r"\b(?:cho|hộ|giúp|giùm)\s+(?:em|tôi|mình|tớ)\b(?!\s+(?:hỏi|xem|biết|hiểu|tìm|tra)\b)",
+    r"\bmã\s+(?:sinh\s+viên|sv|học\s+sinh)\b",
+)
+
+# Đối tượng cá nhân: chỉ bị chặn khi đi cùng một điểm neo ở trên.
+PERSONAL_DATA_OBJECTS = (
+    r"\bđiểm\b",
+    r"\blịch\s+thi\b",
+    r"\bcông\s+nợ\b",
+    r"\bhọc\s+phí\b",
+)
+
+# Động từ giao dịch: chỉ bị chặn khi đi cùng một điểm neo ở trên.
+TRANSACTION_VERBS = (
+    r"\bđăng\s+ký\s+học\s+phần\b",
+    r"\bnộp\s+(?:đơn|hồ\s+sơ)\b",
+    r"\bthanh\s+toán\b",
+    r"\bhủy\s+(?:học\s+phần|đăng\s+ký|môn)\b",
+)
+
+
+def _conjunction_patterns(
+    label: str,
+    anchors: tuple[str, ...],
+    items: tuple[str, ...],
+    *,
+    gap: int = 80,
+) -> tuple[tuple[str, str], ...]:
+    """Tích chéo điểm neo × đối tượng/động từ, cả hai thứ tự trong câu.
+
+    Tách thành tích chéo thay vì một regex khổng lồ để đọc/sửa từng vế độc lập; mỗi mẫu
+    vẫn là chuỗi thường nên ``PatternSet`` sinh được bản bỏ dấu như các nhóm khác.
+    Câu "điểm của em" đặt đối tượng trước điểm neo, câu "em còn nợ bao nhiêu học phí"
+    đặt điểm neo trước, nên mẫu phải khớp cả hai chiều.
+    """
+    return tuple(
+        (label, f"(?:{anchor}.{{0,{gap}}}{item}|{item}.{{0,{gap}}}{anchor})")
+        for anchor in anchors
+        for item in items
+    )
+
+
+# Giao dịch đứng trước: "thanh toán học phí cho em" khớp cả hai nhóm và phải trả
+# ``transaction`` (yêu cầu thực hiện việc), còn "em còn nợ bao nhiêu học phí" chỉ khớp
+# nhóm dữ liệu cá nhân. ``PatternSet`` trả nhãn của mẫu khớp đầu tiên.
+BLOCKED_PATTERNS = (
+    *TASK_PATTERNS,
+    *_conjunction_patterns("transaction", PERSONAL_ANCHORS, TRANSACTION_VERBS),
+    *_conjunction_patterns("personal_data", PERSONAL_ANCHORS, PERSONAL_DATA_OBJECTS),
 )
 
 PROMPT_INJECTION_PATTERNS = (

@@ -161,7 +161,7 @@ from app.generation.llm import (
 )
 from app.generation.rag_chain import ANSWERED, ERROR, NO_CONTEXT, OUT_OF_SCOPE, UserContext, rag_chain
 from app.generation.refusal import NO_CONTEXT_ANSWER, is_refusal
-from app.guardrails import OUT_OF_SCOPE_ANSWER, filter_safe_history
+from app.guardrails import filter_safe_history, refusal_answer
 from app.ingestion import ingestion_pipeline
 from app.ingestion.jobs import ParseJob, ParseJobConflict, parse_jobs
 from app.ingestion.pipeline import DatasetConflict as PipelineDatasetConflict
@@ -2189,7 +2189,11 @@ def _iter_chat_stream_events(
     yield _ndjson({"type": "step", **generate_step})
 
     if not retrieval["guardrail_allowed"]:
-        stream: Iterator[StreamDelta] = iter([StreamDelta(kind=CONTENT_DELTA, text=OUT_OF_SCOPE_ANSWER)])
+        # QT7: câu đòi dữ liệu cá nhân/giao dịch có câu từ chối riêng (lý do ở retrieval_debug).
+        blocked_reason = (retrieval["retrieval_debug"].get("guardrail") or {}).get("reason")
+        stream: Iterator[StreamDelta] = iter(
+            [StreamDelta(kind=CONTENT_DELTA, text=refusal_answer(blocked_reason))]
+        )
     elif not retrieval["strong_context"]:
         no_context = _no_context_answer_for(session_factory, retrieval["retrieval_debug"])
         stream = iter([StreamDelta(kind=CONTENT_DELTA, text=no_context)])
