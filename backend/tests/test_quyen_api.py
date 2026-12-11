@@ -581,6 +581,7 @@ def test_stream_stores_then_serves_cached_answer(api_db, monkeypatch) -> None:
     import json as _json
 
     from app.api import routes
+    from app.generation.answer_control import ADVISORY
     from app.generation.rag_chain import PreparedQuery
     from app.llm import CONTENT_DELTA, StreamDelta
 
@@ -612,7 +613,10 @@ def test_stream_stores_then_serves_cached_answer(api_db, monkeypatch) -> None:
     first, second = ask(), ask()
 
     assert first["from_cache"] is False and first["answer_status"] == "answered"
-    assert second["from_cache"] is True and second["answer"] == "Thu theo tín chỉ [1]."
+    # QT5: câu hỏi chạm chủ đề học phí → khuyến cáo có trong câu trả lời lẫn trong đệm.
+    assert second["from_cache"] is True
+    assert second["answer"] == "Thu theo tín chỉ [1]." + ADVISORY
+    assert first["answer"] == second["answer"]
     assert second["sources"][0]["document_title"] == "d-new"
     assert calls["retrieve"] == 1
     with api_db() as session:
