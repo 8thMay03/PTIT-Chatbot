@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from app.core.config import settings
 from app.generation.confidence import assess_context, thresholds_from_settings
 from app.guardrails import (
-    OUT_OF_SCOPE_ANSWER,
     check_scope,
     contains_prompt_injection,
     filter_safe_history,
+    refusal_answer,
 )
 from app.generation.llm import answer_with_llm
 from app.generation.citations import public_citations
@@ -64,6 +64,8 @@ DEBUG_CHUNK_FIELDS = (
     "query_hits",
     # QT4: mức khớp đối tượng (match/general/mismatch) khi lượt có đích so khớp.
     "audience_match",
+    # A1: văn bản chính thức — tra được vì sao thứ tự đổi khi bật ưu tiên văn bản.
+    "is_official",
 )
 
 
@@ -188,8 +190,10 @@ class RagChain:
             "rewritten_query": result["rewritten_query"],
         }
         if not result["guardrail_allowed"]:
+            # QT7: câu đòi dữ liệu cá nhân/giao dịch nhận câu từ chối riêng, chỉ đúng kênh.
+            reason = (result["retrieval_debug"].get("guardrail") or {}).get("reason")
             return {
-                "answer": OUT_OF_SCOPE_ANSWER,
+                "answer": refusal_answer(reason),
                 "sources": [],
                 "contexts": [],
                 "answer_status": result["answer_status"],

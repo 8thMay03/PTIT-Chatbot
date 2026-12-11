@@ -474,7 +474,8 @@ class RetrievalConfigPayload(BaseModel):
 
 class RerankerConfigPayload(BaseModel):
     enabled: bool = True
-    provider: str = "heuristic"
+    # A1 (CN12): cross-encoder là bộ xếp hạng lại mặc định; model đã có ngưỡng hiệu chỉnh.
+    provider: str = "cross-encoder"
     model: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
     candidate_multiplier: int = 3
     vector_weight: float = 0.45

@@ -1183,3 +1183,17 @@ def clear_answer_cache(session: Session) -> None:
     from app.cache import answer_cache
 
     answer_cache.clear_all(session)
+
+
+def get_document_official_flags(session: Session, document_ids: list[str]) -> dict[str, bool]:
+    """Cờ văn bản chính thức theo ``document_id``, một truy vấn cho cả lượt truy xuất (A1).
+
+    Gắn sau khi có tập kết quả thay vì join vào truy vấn vector: đường nhanh của vector store cố ý
+    không join bảng tài liệu để giữ query plan HNSW, nên thêm join sẽ đổi kế hoạch truy vấn của mọi
+    lượt hỏi chỉ để lấy một cờ boolean.
+    """
+    ids = sorted({str(document_id) for document_id in document_ids if document_id})
+    if not ids:
+        return {}
+    rows = session.execute(select(Document.id, Document.is_official).where(Document.id.in_(ids))).all()
+    return {document_id: bool(is_official) for document_id, is_official in rows}

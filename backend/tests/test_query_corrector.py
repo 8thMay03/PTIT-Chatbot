@@ -397,7 +397,9 @@ def test_rewriter_falls_back_to_original_when_correction_rejected(correction_on)
     llm = FakeLLM("ký túc xá ở đâu")
     rewriter = VietnameseQueryRewriter(query_corrector=QueryCorrector(llm))
 
-    assert rewriter.rewrite("ktx o dau") == "ktx o dau"
+    # Câu sửa bị loại nên phần không dấu "o dau" còn nguyên; "ktx" vẫn được mở rộng vì
+    # giờ là mục của từ điển viết tắt (ticket 10), không phải nhờ bước sửa câu.
+    assert rewriter.rewrite("ktx o dau") == "ký túc xá o dau"
 
 
 # ---------------------------------------------------------------------------

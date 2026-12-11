@@ -3,13 +3,14 @@ import re
 from collections.abc import Collection, Iterator
 
 from app.core.config import settings
-from app.generation.citations import numbered_contexts, public_citations
+from app.generation.citations import public_citations
 from app.generation.prompts import SYSTEM_PROMPT, build_context_prompt
 from app.generation.refusal import CITATION_RE, NO_CONTEXT_ANSWER, is_refusal
 from app.llm import (
     CONTENT_DELTA,
     BaseLLMProvider,
     LLMBudget,
+    LLMConfigurationError,
     LLMStreamError,
     OpenAICompatibleProvider,
     StreamDelta,
@@ -20,12 +21,17 @@ from app.llm.base import error_status_code
 
 logger = logging.getLogger(__name__)
 
-# Lý do trả câu trả lời dự phòng extractive (BE-12): chỉ giữ cho chế độ dev/eval chưa cấu hình LLM.
-# Khi LLM đã cấu hình nhưng lỗi, trả lỗi để route chuyển answer_status=error thay vì nối đoạn thô.
-FALLBACK_NOT_CONFIGURED = "not_configured"
-_FALLBACK_INTROS = {
-    FALLBACK_NOT_CONFIGURED: "Chưa cấu hình mô hình ngôn ngữ (LLM) nên mình trả về các đoạn liên quan nhất:",
-}
+# Chưa cấu hình LLM không còn câu trả lời dự phòng extractive (ticket 04, BE-12): bộ sinh
+# câu trả lời ném lỗi để route lưu ``answer_status=error`` giống hệt khi LLM lỗi, thay vì
+# trả các đoạn thô trông như câu trả lời.
+_NOT_CONFIGURED_MESSAGE = "LLM provider is not configured: {}."
+
+
+def _require_configured(llm: BaseLLMProvider) -> None:
+    """Ném lỗi khi provider chưa cấu hình; thông điệp chỉ có tên lớp, không có chi tiết."""
+    if not llm.is_configured():
+        raise LLMConfigurationError(_NOT_CONFIGURED_MESSAGE.format(type(llm).__name__))
+
 
 # Model không hỗ trợ mức suy luận (ví dụ gpt-4.1-mini với `reasoning_effort`, Gemini
 # 2.0 với `thinkingConfig`) trả 400/422: gửi lại một lần không kèm tham số đó.
@@ -103,8 +109,7 @@ def answer_with_llm(
         return NO_CONTEXT_ANSWER
 
     llm = provider or get_llm_provider()
-    if not llm.is_configured():
-        return _extractive_answer(contexts, FALLBACK_NOT_CONFIGURED)
+    _require_configured(llm)
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -149,8 +154,8 @@ def stream_answer_deltas_with_llm(
 
     llm = provider or get_llm_provider()
     if not llm.is_configured():
-        yield StreamDelta(kind=CONTENT_DELTA, text=_extractive_answer(contexts, FALLBACK_NOT_CONFIGURED))
-        return
+        # Cùng đường với lỗi LLM: route lưu ``answer_status=error`` và không ghi đệm.
+        raise LLMStreamError(f"LLM not configured: {type(llm).__name__}")
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -197,37 +202,6 @@ def stream_answer_with_llm(
     ):
         if delta.kind == CONTENT_DELTA:
             yield delta.text
-
-
-_MD_LINE_PREFIX_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)")
-
-
-def is_extractive_fallback(answer: str) -> bool:
-    """True nếu câu trả lời là đoạn trích dự phòng khi chưa cấu hình LLM."""
-    return bool(answer) and answer.startswith(_FALLBACK_INTROS[FALLBACK_NOT_CONFIGURED])
-
-
-def _clean_extractive_lines(raw: str) -> str:
-    cleaned: list[str] = []
-    for line in raw.splitlines():
-        current = line.strip()
-        while current:
-            stripped = _MD_LINE_PREFIX_RE.sub("", current, count=1).strip()
-            if stripped == current:
-                break
-            current = stripped
-        if current:
-            cleaned.append(current)
-    return " ".join(cleaned)
-
-
-def _extractive_answer(contexts: list[dict], reason: str = FALLBACK_NOT_CONFIGURED) -> str:
-    excerpts = []
-    for item, (citation_id, _) in zip(contexts[:3], numbered_contexts(contexts)[:3]):
-        text = _clean_extractive_lines(item["text"])
-        excerpts.append(f"- {text[:700]} [{citation_id}]")
-
-    return _FALLBACK_INTROS[reason] + "\n" + "\n".join(excerpts)
 
 
 def _normalize_answer_citations(answer: str, contexts: list[dict]) -> str:

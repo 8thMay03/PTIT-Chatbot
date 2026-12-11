@@ -247,7 +247,10 @@ class Settings(BaseSettings):
         alias="CONVERSATION_MEMORY_MAX_CHARS",
     )
     reranker_enabled: bool = Field(default=True, alias="RERANKER_ENABLED")
-    reranker_provider: str = Field(default="heuristic", alias="RERANKER_PROVIDER")
+    # A1 (CN12): cross-encoder là bộ xếp hạng lại mặc định, model dưới đây đã có ngưỡng
+    # hiệu chỉnh trong bảng RERANK_THRESHOLDS. ``heuristic`` và các provider API vẫn chọn
+    # được trên trang quản trị; cấu hình đã lưu ở runtime config thắng giá trị này.
+    reranker_provider: str = Field(default="cross-encoder", alias="RERANKER_PROVIDER")
     reranker_model: str = Field(
         default="cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
         alias="RERANKER_MODEL",

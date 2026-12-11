@@ -21,7 +21,10 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     mkdir app && touch app/__init__.py \
     && pip install --upgrade pip \
     # CPU-only torch wheels keep the image far smaller than the default CUDA build.
+    # underthesea (Vietnamese word segmentation for BM25, see pyproject.toml) pulls only
+    # underthesea_core + PyYAML + huggingface-hub, so it adds no torch weight.
     && pip install --extra-index-url https://download.pytorch.org/whl/cpu ".[docling,llamaparse]" \
+    && python -c "import underthesea" \
     && pip uninstall -y ptit-chatbot-backend \
     && rm -rf app build *.egg-info
 
