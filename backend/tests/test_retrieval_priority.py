@@ -259,3 +259,121 @@ def test_retriever_keeps_order_when_the_flag_is_off(monkeypatch) -> None:
     retriever = Retriever(vector_store=_StubStore(factory, results), keyword_search=None)
 
     assert [item["chunk_id"] for item in retriever.retrieve("học phí", top_k=2)] == ["u", "o"]
+
+
+# ==========================================
+# Ưu tiên chính thức phải sống sót qua bước xếp hạng lại (ticket 09)
+# ==========================================
+
+
+class _RankingReranker:
+    """Reranker giả: xếp theo ``rerank_score`` đã gắn sẵn trên từng đoạn.
+
+    Mô phỏng reranker thật (sắp giảm dần theo điểm, **không** biết gì tới văn bản chính thức),
+    đúng là chỗ làm mất thứ tự ưu tiên.
+    """
+
+    def __init__(self) -> None:
+        self.received: list[str] = []
+
+    def rerank(self, query: str, contexts: list[dict], top_k: int) -> list[dict]:
+        self.received = ids(contexts)
+        ranked = sorted(contexts, key=lambda item: -float(item.get("rerank_score", 0.0)))
+        return [dict(item) for item in ranked[:top_k]]
+
+
+def _priority_chain(contexts: list[dict]) -> tuple[object, _RankingReranker]:
+    from app.generation.query_rewriter import VietnameseQueryRewriter
+    from app.generation.rag_chain import RagChain
+
+    class _StaticRetriever:
+        def retrieve(self, question, top_k, dataset_ids=None):
+            return [dict(context) for context in contexts]
+
+    class _FixedRewriter(VietnameseQueryRewriter):
+        def rewrite(self, question, history=None, budget=None, correction=None, normalize=True):
+            return question
+
+    class _SingleQuery:
+        def generate(self, query, budget=None):
+            return [query]
+
+    reranker = _RankingReranker()
+    chain = RagChain(
+        retriever_=_StaticRetriever(),
+        query_rewriter=_FixedRewriter(),
+        multi_query_generator=_SingleQuery(),
+        reranker=reranker,
+    )
+    return chain, reranker
+
+
+def test_official_priority_holds_after_reranking_without_any_audience_labels(monkeypatch) -> None:
+    """Kho chưa khai báo ``audiences`` (trường hợp phổ biến): ưu tiên chính thức vẫn phải chạy.
+
+    Reranker xếp theo điểm nên đẩy đoạn không chính thức lên; bước ưu tiên sau đó phải kéo đoạn
+    chính thức về trước. Trước khi sửa, nhánh "không có đoạn sai đối tượng" trả thẳng kết quả
+    rerank nên ``OFFICIAL_PRIORITY_ENABLED`` không có tác dụng gì ở cấu hình mặc định.
+    """
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+    monkeypatch.setattr(settings, "reranker_enabled", True)
+    contexts = [
+        {**_chunk("official", is_official=True, vector_score=0.9, bm25_norm_score=0.9), "rerank_score": -2.0},
+        {**_chunk("unofficial", is_official=False, vector_score=0.9, bm25_norm_score=0.9), "rerank_score": 3.0},
+    ]
+    chain, _ = _priority_chain(contexts)
+
+    result = chain.retrieve_context("học phí một tín chỉ", top_k=2)
+
+    assert ids(result["contexts"]) == ["official", "unofficial"]
+
+
+def test_official_priority_off_keeps_the_reranker_order(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "official_priority_enabled", False)
+    monkeypatch.setattr(settings, "reranker_enabled", True)
+    contexts = [
+        {**_chunk("official", is_official=True, vector_score=0.9, bm25_norm_score=0.9), "rerank_score": -2.0},
+        {**_chunk("unofficial", is_official=False, vector_score=0.9, bm25_norm_score=0.9), "rerank_score": 3.0},
+    ]
+    chain, _ = _priority_chain(contexts)
+
+    result = chain.retrieve_context("học phí một tín chỉ", top_k=2)
+
+    assert ids(result["contexts"]) == ["unofficial", "official"]
+
+
+def test_official_priority_holds_when_the_reranker_is_disabled(monkeypatch) -> None:
+    """Nhánh không xếp hạng lại (Bảng 2.25 tắt reranker) cũng phải ưu tiên văn bản chính thức."""
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+    monkeypatch.setattr(settings, "reranker_enabled", False)
+    # Vào danh sách theo thứ tự điểm: đoạn không chính thức đứng trước, cùng mức liên quan.
+    contexts = [
+        _chunk("unofficial", is_official=False, vector_score=0.9, bm25_norm_score=0.9),
+        _chunk("official", is_official=True, vector_score=0.9, bm25_norm_score=0.9),
+    ]
+    chain, _ = _priority_chain(contexts)
+
+    result = chain.retrieve_context("học phí một tín chỉ", top_k=2)
+
+    assert ids(result["contexts"]) == ["official", "unofficial"]
+
+
+def test_audience_priority_still_outranks_official_priority_after_reranking(monkeypatch) -> None:
+    """Khóa chính vẫn là đối tượng: đoạn chính thức sai khóa đứng sau đoạn không chính thức đúng khóa."""
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+    monkeypatch.setattr(settings, "reranker_enabled", True)
+    contexts = [
+        {
+            **_chunk("official-mismatch", is_official=True, audience_match="mismatch", vector_score=0.9),
+            "rerank_score": 3.0,
+        },
+        {
+            **_chunk("unofficial-match", is_official=False, audience_match="match", vector_score=0.9),
+            "rerank_score": 1.0,
+        },
+    ]
+    chain, _ = _priority_chain(contexts)
+
+    result = chain.retrieve_context("học phí một tín chỉ", top_k=2)
+
+    assert ids(result["contexts"]) == ["unofficial-match", "official-mismatch"]

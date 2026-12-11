@@ -453,8 +453,13 @@ class RagChain:
             },
         )
         if not settings.reranker_enabled:
-            # D-06.4: không có đoạn sai đối tượng thì cắt top_k như cũ.
-            contexts = _prioritized_cut(contexts, top_k) if has_mismatch(contexts) else contexts[:top_k]
+            # D-06.4: không có đoạn sai đối tượng thì cắt top_k rồi mới ưu tiên (không kéo thêm
+            # đoạn ngoài top_k vào, chỉ đổi thứ tự để văn bản chính thức lên trước).
+            contexts = (
+                _prioritized_cut(contexts, top_k)
+                if has_mismatch(contexts)
+                else prioritize(contexts[:top_k])
+            )
         elif candidates.per_query_sets is None:
             contexts = self._rerank_single(rewritten_query, contexts, top_k)
         else:
@@ -584,13 +589,14 @@ class RagChain:
         return CandidateSet(contexts=contexts, unsafe_context_count=unsafe_context_count)
 
     def _rerank_single(self, query: str, contexts: list[dict], top_k: int) -> list[dict]:
-        """Rerank tập đã fuse. Có đoạn sai đối tượng thì lấy trọn tập rồi ưu tiên → cắt top_k.
+        """Rerank tập đã fuse rồi ưu tiên → cắt top_k.
 
-        Số đoạn gửi reranker không đổi; chỉ ``top_n`` mở rộng khi thật sự cần kéo đoạn đúng
-        khóa/ngành từ hạng ngoài top_k vào.
+        Có đoạn sai đối tượng thì lấy trọn tập để ưu tiên còn kéo được đoạn đúng khóa/ngành từ
+        hạng ngoài top_k vào; không có thì chỉ ưu tiên trên ``top_k`` đã chọn, để ưu tiên văn bản
+        chính thức vẫn đổi thứ tự mà không đổi tập đoạn (ticket 09: cả ba nhánh đều phải ưu tiên).
         """
         if not has_mismatch(contexts):
-            return self.reranker.rerank(query, contexts, top_k=top_k)
+            return prioritize(self.reranker.rerank(query, contexts, top_k=top_k))
         reranked = self.reranker.rerank(query, contexts, top_k=len(contexts))
         return prioritize(reranked)[:top_k]
 
@@ -718,19 +724,24 @@ def _prioritized_cut(contexts: list[dict], top_k: int) -> list[dict]:
 def _fuse_prioritized(result_sets: list[list[dict]], top_k: int) -> list[dict]:
     """RRF các biến thể; có đoạn sai đối tượng thì giữ trọn tập, ưu tiên rồi mới cắt ``top_k``.
 
-    Không có đoạn sai đối tượng (kho chưa có ``audiences``) thì gọi đúng tham số như cũ.
+    Không có đoạn sai đối tượng (kho chưa có ``audiences``) thì cắt ``top_k`` trước rồi mới ưu
+    tiên: cùng tập đoạn, chỉ đổi thứ tự để văn bản chính thức lên trước (ticket 09).
     """
     if not any(has_mismatch(results) for results in result_sets):
-        return fuse_multi_query_results(result_sets, top_k=top_k)
+        return prioritize(fuse_multi_query_results(result_sets, top_k=top_k))
     total = sum(len(results) for results in result_sets)
     fused = fuse_multi_query_results(result_sets, top_k=max(total, top_k))
     return prioritize(fused)[:top_k]
 
 
 def _merge_prioritized(result_sets: list[list[dict]], top_k: int) -> list[dict]:
-    """Trộn round-robin các tập đã ưu tiên; có đoạn sai đối tượng thì ưu tiên lại rồi cắt."""
+    """Trộn round-robin các tập đã ưu tiên; có đoạn sai đối tượng thì ưu tiên lại rồi cắt.
+
+    Không có đoạn sai đối tượng thì cắt ``top_k`` trước rồi mới ưu tiên, để ưu tiên văn bản chính
+    thức vẫn đổi thứ tự mà không đổi tập đoạn (ticket 09).
+    """
     if not any(has_mismatch(results) for results in result_sets):
-        return merge_decomposed_results(result_sets, top_k=top_k)
+        return prioritize(merge_decomposed_results(result_sets, top_k=top_k))
     total = sum(len(results) for results in result_sets)
     merged = merge_decomposed_results(result_sets, top_k=max(total, top_k))
     return prioritize(merged)[:top_k]
