@@ -19,6 +19,20 @@ const { ConfigPage } = await import("@/apps/admin/pages/ConfigPage");
 
 function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfig[K]> } = {}): TuningConfig {
   const base: TuningConfig = {
+    experiment: {
+      normalization_enabled: true,
+      follow_up_rewrite_enabled: true,
+      query_correction_enabled: true,
+      query_rewrite_use_llm: true,
+      multi_query_enabled: true,
+      multi_query_use_llm: true,
+      query_decomposition_enabled: true,
+      retrieval_mode: "hybrid",
+      reranker_enabled: true,
+      cache_enabled: true,
+      audience_priority_enabled: true,
+      chunk_strategy: "legal",
+    },
     llm: { temperature: 0, timeout: 30, max_retries: 2 },
     retrieval: {
       top_k: 4,
@@ -87,8 +101,14 @@ function inputByLabel(scope: ParentNode, label: string): HTMLInputElement {
   return input;
 }
 
-function fieldOf(input: HTMLElement): HTMLElement {
-  return input.closest(".space-y-1\\.5") as HTMLElement;
+function fieldOf(input: Element): HTMLElement {
+  return input.closest("[data-field]") as HTMLElement;
+}
+
+function sectionByTitle(title: string): HTMLElement {
+  const heading = [...document.querySelectorAll("section h2")].find((el) => el.textContent?.trim() === title);
+  if (!heading) throw new Error(`Không thấy nhóm ${title}`);
+  return heading.closest("section") as HTMLElement;
 }
 
 function buttonByText(scope: ParentNode, text: string): HTMLButtonElement | undefined {
@@ -142,17 +162,48 @@ describe("TuningTab", () => {
     expect(tabLink.getAttribute("href")).toBe("/admin/config/tuning");
     expect(tabLink.getAttribute("aria-current")).toBe("page");
     expect(inputByLabel(container, "Thời hạn LLM mỗi lượt chat (giây)").value).toBe("60");
-    expect(container.textContent).toContain("Confidence gate & guardrail");
-    // Nhóm chia đoạn chỉ đọc, đủ 6 trường.
-    expect(container.textContent).toContain("MIN_CHILD_CHUNK_CHARS");
-    expect(container.textContent).toContain("2048");
-    expect(container.textContent).toContain("Áp dụng ở lần chia đoạn sau");
+    expect(container.textContent).toContain("Ngưỡng căn cứ và phạm vi");
+    expect(container.textContent).not.toContain("Confidence gate");
+  });
+
+  it("xếp nhóm theo luồng một lượt chat, nhóm Nạp tài liệu ở cuối", async () => {
+    await renderTab();
+
+    const titles = [...container.querySelectorAll("section h2")].map((el) => el.textContent?.trim());
+    expect(titles).toEqual([
+      "Hội thoại",
+      "Truy vấn",
+      "Truy xuất",
+      "Xếp hạng lại",
+      "Ngưỡng căn cứ và phạm vi",
+      "Sinh câu trả lời",
+      "Nạp tài liệu",
+    ]);
+  });
+
+  it("nhóm Nạp tài liệu gồm công tắc bản scan và tham số chia đoạn chỉ đọc", async () => {
+    await renderTab();
+
+    const ingest = sectionByTitle("Nạp tài liệu");
+    expect(ingest.querySelector('[aria-label="Tự nhận diện bản scan"]')).not.toBeNull();
+    expect(ingest.textContent).toContain("Áp dụng ở lần nạp sau");
+    expect(ingest.textContent).toContain("Chỉ đọc · chỉnh trong .env");
+    expect(ingest.textContent).toContain("MIN_CHILD_CHUNK_CHARS");
+    expect(ingest.textContent).toContain("2048");
+    expect(sectionByTitle("Truy xuất").textContent).not.toContain("SCAN_DETECTION_ENABLED");
+  });
+
+  it("thay banner vàng bằng một dòng ghi chú", async () => {
+    await renderTab();
+
+    expect(container.querySelector('[role="note"]')).toBeNull();
+    expect(container.textContent).toContain("Giá trị lưu ở đây được ưu tiên hơn tệp .env và còn sau khi khởi động lại.");
   });
 
   it("hiện ba tham số mới của A1: ngưỡng chọn nhóm, ngữ cảnh đối tượng, nhận diện bản scan", async () => {
     await renderTab();
 
-    expect(inputByLabel(container, "Ngưỡng chọn nhóm khi không đủ căn cứ").value).toBe("0.36");
+    expect(inputByLabel(container, "Ngưỡng chọn nhóm").value).toBe("0.36");
     expect(container.querySelector('[aria-label="Nêu đối tượng áp dụng trong ngữ cảnh"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Tự nhận diện bản scan"]')).not.toBeNull();
     expect(container.textContent).toContain("RETRIEVAL_MIN_GROUP_VECTOR_SCORE");
@@ -195,18 +246,118 @@ describe("TuningTab", () => {
     expect(mockTuning.save).toHaveBeenCalledWith({ retrieval: { hybrid_folded_vector_weight: null } });
   });
 
-  it("nút Mặc định điền giá trị trong tuning_defaults", async () => {
+  it("chip Mặc định của ô số điền giá trị trong tuning_defaults", async () => {
     mockTuning.get.mockResolvedValue(makeConfig({ guardrails: { min_bm25_folded_norm_score: null } }));
     mockTuning.save.mockResolvedValue(makeConfig());
     await renderTab();
 
-    const input = inputByLabel(container, "Ngưỡng BM25 cho câu thiếu dấu");
+    const input = inputByLabel(container, "Ngưỡng căn cứ: BM25 cho câu thiếu dấu");
     expect(input.value).toBe("");
-    await act(async () => buttonByText(fieldOf(input), "Mặc định (0.4)")!.click());
+    await act(async () => buttonByText(fieldOf(input), "Mặc định: 0.4")!.click());
     expect(input.value).toBe("0.4");
+    // Đã về mặc định thì chip biến mất.
+    expect(buttonByText(fieldOf(input), "Mặc định: 0.4")).toBeUndefined();
     await save();
 
     expect(mockTuning.save).toHaveBeenCalledWith({ guardrails: { min_bm25_folded_norm_score: 0.4 } });
+  });
+
+  it("ô đang bằng mặc định thì không có chip", async () => {
+    await renderTab();
+
+    expect(buttonByText(fieldOf(inputByLabel(container, "Hằng số k của RRF")), "Mặc định: 60")).toBeUndefined();
+    await typeInto(inputByLabel(container, "Hằng số k của RRF"), "30");
+    expect(buttonByText(fieldOf(inputByLabel(container, "Hằng số k của RRF")), "Mặc định: 60")).toBeDefined();
+  });
+
+  it("chip Mặc định của công tắc đặt lại công tắc", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ tuning_defaults: { "answer.advisory_enabled": false } }));
+    mockTuning.save.mockResolvedValue(makeConfig());
+    await renderTab();
+
+    const toggle = container.querySelector('[aria-label="Khuyến cáo đối chiếu văn bản gốc"]') as HTMLButtonElement;
+    await act(async () => buttonByText(fieldOf(toggle), "Mặc định: Tắt")!.click());
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await save();
+
+    expect(mockTuning.save).toHaveBeenCalledWith({ answer: { advisory_enabled: false } });
+  });
+
+  it("chip Mặc định của ô để trống được ghi 'tắt' và xóa trắng ô", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ tuning_defaults: { "retrieval.hybrid_folded_vector_weight": null } }));
+    mockTuning.save.mockResolvedValue(makeConfig());
+    await renderTab();
+
+    const input = inputByLabel(container, "Trọng số vector cho câu thiếu dấu");
+    await act(async () => buttonByText(fieldOf(input), "Mặc định: tắt")!.click());
+    expect(input.value).toBe("");
+    await save();
+
+    expect(mockTuning.save).toHaveBeenCalledWith({ retrieval: { hybrid_folded_vector_weight: null } });
+  });
+
+  it("tắt lịch sử hội thoại thì ô phụ thuộc mờ đi nhưng vẫn sửa và gửi được", async () => {
+    mockTuning.save.mockResolvedValue(makeConfig());
+    await renderTab();
+
+    const maxMessages = inputByLabel(container, "Số tin nhắn tối đa");
+    expect(fieldOf(maxMessages).hasAttribute("data-inactive")).toBe(false);
+    await act(async () => (container.querySelector('[aria-label="Dùng lịch sử hội thoại"]') as HTMLButtonElement).click());
+
+    expect(fieldOf(maxMessages).hasAttribute("data-inactive")).toBe(true);
+    expect(fieldOf(inputByLabel(container, "Số ký tự tối đa")).hasAttribute("data-inactive")).toBe(true);
+    expect(fieldOf(maxMessages).textContent).toContain("Dùng lịch sử hội thoại");
+    expect(maxMessages.disabled).toBe(false);
+    await typeInto(maxMessages, "10");
+    await save();
+
+    expect(mockTuning.save).toHaveBeenCalledWith({ conversation: { memory_enabled: false, max_messages: 10 } });
+  });
+
+  it("cờ tab Chatbot đang tắt thì ô truy vấn mờ đi, kèm liên kết sang tab Chatbot", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ experiment: { multi_query_enabled: false } }));
+    mockTuning.save.mockResolvedValue(makeConfig());
+    await renderTab();
+
+    const count = fieldOf(inputByLabel(container, "Số biến thể truy vấn"));
+    expect(count.hasAttribute("data-inactive")).toBe(true);
+    expect(count.textContent).toContain("Đang tắt ở tab Chatbot");
+    expect(count.querySelector("a")?.getAttribute("href")).toBe("/admin/config");
+    expect(fieldOf(inputByLabel(container, "Số truy vấn con tối đa")).hasAttribute("data-inactive")).toBe(false);
+
+    await typeInto(inputByLabel(container, "Số biến thể truy vấn"), "5");
+    await save();
+    expect(mockTuning.save).toHaveBeenCalledWith({ retrieval: { multi_query_count: 5 } });
+  });
+
+  it("tắt tách câu hỏi nhiều ý thì ô số truy vấn con mờ đi", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ experiment: { query_decomposition_enabled: false } }));
+    await renderTab();
+
+    const field = fieldOf(inputByLabel(container, "Số truy vấn con tối đa"));
+    expect(field.hasAttribute("data-inactive")).toBe(true);
+    expect(field.textContent).toContain("Đang tắt ở tab Chatbot");
+  });
+
+  it("tắt xếp hạng lại thì cả nhóm và ngưỡng điểm xếp hạng lại mờ đi", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ reranker: { enabled: false } }));
+    await renderTab();
+
+    const section = sectionByTitle("Xếp hạng lại");
+    expect(section.hasAttribute("data-inactive")).toBe(true);
+    expect(section.textContent).toContain("đang tắt ở tab Chatbot");
+    expect(fieldOf(inputByLabel(container, "Ngưỡng căn cứ: điểm xếp hạng lại")).hasAttribute("data-inactive")).toBe(true);
+    expect(fieldOf(inputByLabel(container, "Ngưỡng căn cứ: cosine vector")).hasAttribute("data-inactive")).toBe(false);
+    expect(sectionByTitle("Truy xuất").hasAttribute("data-inactive")).toBe(false);
+  });
+
+  it("tên biến .env chung dòng với khoảng hợp lệ, max của số đoạn theo API", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ retrieval: { max_top_k: 8 } }));
+    await renderTab();
+
+    expect(fieldOf(inputByLabel(container, "Số đoạn đưa vào ngữ cảnh")).textContent).toContain("RETRIEVAL_DEFAULT_TOP_K · 1–8");
+    expect(fieldOf(container.querySelector('[aria-label="Hiện quá trình suy luận"]')!).textContent).toContain("LLM_REASONING_STREAM_ENABLED");
+    expect(fieldOf(container.querySelector('[aria-label="Hiện quá trình suy luận"]')!).textContent).not.toContain("·");
   });
 
   it("giá trị ngoài miền báo lỗi tại ô và chặn lưu", async () => {
@@ -265,7 +416,8 @@ describe("TuningTab", () => {
   it("trọng số heuristic chỉ hiện khi reranker là heuristic", async () => {
     await renderTab();
     expect(container.textContent).not.toContain("RERANKER_VECTOR_WEIGHT");
-    expect(container.textContent).toContain("mô hình đang dùng là jina");
+    expect(sectionByTitle("Xếp hạng lại").querySelector("[data-slot=card-header]")!.textContent).toContain("Mô hình: jina");
+    expect(container.textContent).not.toContain("Trọng số điểm chỉ dùng");
 
     act(() => root.unmount());
     root = createRoot(container);
@@ -274,6 +426,7 @@ describe("TuningTab", () => {
 
     expect(inputByLabel(container, "Trọng số điểm vector").value).toBe("0.45");
     expect(container.textContent).toContain("RERANKER_LEXICAL_WEIGHT");
+    expect(container.textContent).not.toContain("Mô hình: heuristic");
   });
 
   it("ô heuristic sửa dở bị ẩn khi đổi reranker thì không đếm, không chặn và không gửi", async () => {
@@ -301,23 +454,27 @@ describe("TuningTab", () => {
     );
     await renderTab();
 
-    const input = inputByLabel(container, "Ngưỡng điểm xếp hạng lại");
+    const input = inputByLabel(container, "Ngưỡng căn cứ: điểm xếp hạng lại");
     await typeInto(input, "");
 
     expect(fieldOf(input).textContent).toContain("chưa có bảng hiệu chỉnh nên tín hiệu này bị tắt");
     expect(fieldOf(input).textContent).not.toContain("dùng bảng hiệu chỉnh theo mô hình");
   });
 
-  it("Dùng giá trị hiệu chỉnh bỏ ghi đè ngưỡng (gửi null)", async () => {
+  it("chip Mặc định của ngưỡng có bảng hiệu chỉnh bỏ ghi đè (gửi null)", async () => {
     mockTuning.get.mockResolvedValue(
-      makeConfig({ guardrails: { min_vector_score: 0.5, vector_threshold_source: "override", calibrated_min_vector_score: 0.37 } })
+      makeConfig({
+        guardrails: { min_vector_score: 0.5, vector_threshold_source: "override", calibrated_min_vector_score: 0.37 },
+        tuning_defaults: { "guardrails.min_vector_score": null },
+      })
     );
     mockTuning.save.mockResolvedValue(makeConfig());
     await renderTab();
 
-    const input = inputByLabel(container, "Ngưỡng cosine vector");
+    const input = inputByLabel(container, "Ngưỡng căn cứ: cosine vector");
     expect(fieldOf(input).textContent).toContain("Nguồn: Ghi đè");
-    await act(async () => buttonByText(fieldOf(input), "Dùng giá trị hiệu chỉnh")!.click());
+    expect(buttonByText(fieldOf(input), "Dùng giá trị hiệu chỉnh")).toBeUndefined();
+    await act(async () => buttonByText(fieldOf(input), "Mặc định: hiệu chỉnh (0.37)")!.click());
     expect(input.value).toBe("");
     expect(fieldOf(input).textContent).toContain("dùng bảng hiệu chỉnh theo mô hình");
     await save();
@@ -325,10 +482,49 @@ describe("TuningTab", () => {
     expect(mockTuning.save).toHaveBeenCalledWith({ guardrails: { min_vector_score: null } });
   });
 
-  it("reranker API chưa hiệu chỉnh thì hướng dẫn đo ngưỡng", async () => {
+  it("ngưỡng chưa có giá trị hiệu chỉnh thì chip ghi (chưa có)", async () => {
+    mockTuning.get.mockResolvedValue(
+      makeConfig({
+        guardrails: { min_rerank_score: 0.4, rerank_threshold_source: "override", calibrated_min_rerank_score: null },
+        tuning_defaults: { "guardrails.min_rerank_score": null },
+      })
+    );
     await renderTab();
 
-    expect(fieldOf(inputByLabel(container, "Ngưỡng điểm xếp hạng lại")).textContent).toContain("evaluation.confidence --sweep");
+    const input = inputByLabel(container, "Ngưỡng căn cứ: điểm xếp hạng lại");
+    await act(async () => buttonByText(fieldOf(input), "Mặc định: hiệu chỉnh (chưa có)")!.click());
+    expect(input.value).toBe("");
+  });
+
+  it("ngưỡng đang theo bảng hiệu chỉnh thì không có chip Mặc định", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ tuning_defaults: { "guardrails.min_vector_score": null } }));
+    await renderTab();
+
+    const field = fieldOf(inputByLabel(container, "Ngưỡng căn cứ: cosine vector"));
+    expect([...field.querySelectorAll("button")].some((btn) => btn.textContent?.startsWith("Mặc định"))).toBe(false);
+  });
+
+  it("reranker API chưa hiệu chỉnh thì nút ⓘ hướng dẫn đo ngưỡng", async () => {
+    await renderTab();
+
+    const field = fieldOf(inputByLabel(container, "Ngưỡng căn cứ: điểm xếp hạng lại"));
+    expect(field.textContent).toContain("Điểm của jina chưa có bảng hiệu chỉnh");
+    expect(field.textContent).not.toContain("evaluation.confidence --sweep");
+    await act(async () => (field.querySelector('[aria-label^="Giải thích"]') as HTMLButtonElement).click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("python -m evaluation.confidence --sweep"));
+  });
+
+  it("ghi chú dài nằm trong popover ⓘ, dưới ô chỉ còn một câu", async () => {
+    await renderTab();
+
+    const field = fieldOf(inputByLabel(container, "Ngưỡng chọn nhóm"));
+    expect(field.textContent).not.toContain("nhóm mặc định");
+    await act(async () => (field.querySelector('[aria-label="Giải thích: Ngưỡng chọn nhóm"]') as HTMLButtonElement).click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("không thì chỉ nhóm mặc định"));
+    for (const label of ["Nêu đối tượng áp dụng trong ngữ cảnh", "Tự nhận diện bản scan"]) {
+      const toggle = container.querySelector(`[aria-label="${label}"]`)!;
+      expect(fieldOf(toggle).querySelector(`[aria-label="Giải thích: ${label}"]`)).not.toBeNull();
+    }
   });
 
   it("hiện lại tab thì tải lại cấu hình, giữ ô đang sửa", async () => {
@@ -346,7 +542,7 @@ describe("TuningTab", () => {
     expect(mockTuning.get).toHaveBeenCalledTimes(2);
     expect(inputByLabel(container, "Hằng số k của RRF").value).toBe("30");
     expect(container.textContent).toContain("RERANKER_VECTOR_WEIGHT");
-    expect(fieldOf(inputByLabel(container, "Ngưỡng cosine vector")).textContent).toContain("Nguồn: Chưa hiệu chỉnh");
+    expect(fieldOf(inputByLabel(container, "Ngưỡng căn cứ: cosine vector")).textContent).toContain("Nguồn: Chưa hiệu chỉnh");
     expect(container.textContent).toContain("1 thay đổi chưa lưu");
   });
 });
