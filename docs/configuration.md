@@ -156,6 +156,8 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` | Tham số | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. Xem `documents/rag-eval/unaccented-query/`. |
 | `HYBRID_CANDIDATE_MULTIPLIER` | `4` | Tham số | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
 | `HYBRID_RRF_K` | `60` | Tham số | Hằng số `k` của Reciprocal Rank Fusion. |
+| `BM25_SEGMENTATION_ENABLED` | `true` | Tham số | Tách từ tiếng Việt (underthesea) cho chỉ mục từ khoá: từ ghép được cộng điểm như một token và cả âm tiết của nó, nên "học phần" không bị coi là hai từ rời. Tắt = tách theo khoảng trắng như RAG cơ bản. Đổi cờ cần dựng lại chỉ mục BM25 (lần tìm kế tiếp tự dựng). |
+| `OFFICIAL_PRIORITY_ENABLED` | `true` | Tham số | Sau xếp hạng lại và ưu tiên đối tượng áp dụng, sắp xếp ổn định để đoạn từ văn bản chính thức đứng trước đoạn không chính thức. Không phải bộ lọc: đoạn không chính thức vẫn còn trong danh sách. Tắt = bỏ bước ưu tiên. |
 | `QUERY_REWRITE_USE_LLM` | `false` | Chatbot | Viết lại câu hỏi bằng LLM (ngoài luật). |
 | `QUERY_CORRECTION_ENABLED` | `false` | Chatbot | Sửa chính tả/dấu bằng một lời gọi LLM trước bước viết lại; chỉ dùng kết quả khi gần câu gốc. |
 | `MULTI_QUERY_ENABLED` | `true` | Chatbot | Sinh nhiều biến thể truy vấn rồi trộn kết quả. |
@@ -207,6 +209,7 @@ Cờ thực nghiệm (Bảng 2.25 của luận văn) bật/tắt từng cải ti
 | `AUDIENCE_PRIORITY_ENABLED` | `true` | Chatbot | QT4: sau khi hợp nhất kết quả, ưu tiên đoạn đúng khoá, ngành của sinh viên (đoạn khớp hoặc áp dụng chung đứng trước đoạn của khoá/ngành khác, không bỏ đoạn nào). Tắt = bỏ bước ưu tiên này. Kho chưa có dữ liệu `audiences` thì cờ không đổi kết quả. |
 | `CACHE_TTL_DAYS` | `7` | Tham số | Thời hạn cache (1..90 ngày). |
 | `RELATED_QUESTIONS_COUNT` | `3` | Tham số | Số câu hỏi liên quan sinh sau mỗi câu trả lời có căn cứ (CN04); 0 = tắt. |
+| `ADVISORY_ENABLED` | `true` | Tham số | QT5: nối câu khuyến cáo đối chiếu văn bản gốc khi câu hỏi hoặc các đoạn đã dùng chạm chủ đề quan trọng (học phí, lệ phí, hạn nộp, thời hạn, điều kiện tốt nghiệp). Khuyến cáo do code nối sau khi câu trả lời được phân loại là đã trả lời; câu không đủ căn cứ và câu bị từ chối không kèm. Tắt = không nối. |
 
 ## Đánh giá (Ragas)
 
