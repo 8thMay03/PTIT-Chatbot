@@ -186,6 +186,8 @@ def test_chat_stream_emits_error_event_without_raw_chunks_and_no_cache(chat_app,
 
 
 def test_second_call_answers_normally_after_the_llm_is_configured(chat_app, api_db) -> None:
+    from app.generation.answer_control import ADVISORY
+
     client, state = chat_app
 
     assert client.post("/api/chat", json={"message": "Học phí một tín chỉ là bao nhiêu?"}).status_code == 503
@@ -194,7 +196,8 @@ def test_second_call_answers_normally_after_the_llm_is_configured(chat_app, api_
     response = client.post("/api/chat", json={"message": "Học phí một tín chỉ là bao nhiêu?"})
 
     assert response.status_code == 200
-    assert response.json()["answer"] == "Học phí thu theo tín chỉ [1]."
+    # QT5: câu hỏi chạm chủ đề học phí nên câu trả lời có thêm khuyến cáo đối chiếu.
+    assert response.json()["answer"] == "Học phí thu theo tín chỉ [1]." + ADVISORY
     assert _messages(api_db)[-1].answer_status == "answered"
 
 
