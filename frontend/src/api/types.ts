@@ -168,6 +168,11 @@ export interface DocumentMetadata {
   source: string | null;
   is_official: boolean;
   is_scanned: boolean;
+  /**
+   * Nguồn của cờ bản scan: "manual" = admin đặt tay (thắng bộ dò ở lần parse sau),
+   * "auto" = để bộ dò tự nhận diện.
+   */
+  is_scanned_source: "manual" | "auto";
   issued_date: string | null;
   expiry_date: string | null;
   version: number;
@@ -182,6 +187,11 @@ export interface DocumentMetadataUpdate {
   source?: string;
   is_official?: boolean;
   is_scanned?: boolean;
+  /**
+   * "auto" trả cờ bản scan về cho bộ dò tự nhận diện ở lần parse sau.
+   * Không gửi thì cờ đặt tay chỉ được ghi khi `is_scanned` thật sự đổi giá trị.
+   */
+  is_scanned_source?: "manual" | "auto";
   issued_date?: string;
   expiry_date?: string;
   clear_expiry?: boolean;

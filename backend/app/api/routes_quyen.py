@@ -15,9 +15,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.cache import answer_cache
-from app.core import auth, user_auth
+from app.core import auth, scan_flag, user_auth
 from app.core.auth import require_admin
-from app.core.student_identity import normalize_student_code, parse_student_code, verify_shell_identity
+from app.core.student_identity import (
+    normalize_student_code,
+    parse_student_code,
+    verify_shell_identity,
+)
 from app.db import get_session
 from app.db.models import (
     Audience,
@@ -505,6 +509,9 @@ class DocumentMetadataUpdate(BaseModel):
     source: str | None = Field(default=None, max_length=255)
     is_official: bool | None = None
     is_scanned: bool | None = None
+    # "manual": cờ bản scan do người đặt, thắng bộ dò ở lần parse sau.
+    # "auto": bỏ cờ đặt tay, trả tài liệu về cho bộ dò tự quyết định.
+    is_scanned_source: Literal["manual", "auto"] | None = None
     issued_date: date | None = None
     expiry_date: date | None = None
     clear_expiry: bool = False
@@ -519,6 +526,8 @@ class DocumentMetadataResponse(BaseModel):
     source: str | None
     is_official: bool
     is_scanned: bool
+    # Nguồn của cờ bản scan: "manual" (người đặt) hoặc "auto" (bộ dò, hoặc chưa xác định).
+    is_scanned_source: Literal["manual", "auto"]
     issued_date: date | None
     expiry_date: date | None
     version: int
@@ -542,6 +551,7 @@ def _metadata_payload(session: Session, document: Document) -> DocumentMetadataR
         source=document.source,
         is_official=document.is_official,
         is_scanned=document.is_scanned,
+        is_scanned_source="manual" if scan_flag.is_manual(document.document_metadata) else "auto",
         issued_date=document.issued_date,
         expiry_date=document.expiry_date,
         version=document.version,
@@ -574,13 +584,25 @@ def update_document_metadata(
     expiry = None if payload.clear_expiry else (payload.expiry_date or document.expiry_date)
     if issued and expiry and expiry < issued:
         raise HTTPException(status_code=422, detail="Ngày hết hạn phải sau hoặc bằng ngày ban hành.")
+    previous_scanned = bool(document.is_scanned)
     for field in ("title", "source", "is_official", "is_scanned", "issued_date"):
         value = getattr(payload, field)
         if value is not None:
             setattr(document, field, value.strip() if isinstance(value, str) else value)
-    if payload.is_scanned is not None:
-        # Cờ đặt tay thắng kết quả tự nhận diện ở lần parse sau (UC07 3a).
-        document.document_metadata = {**(document.document_metadata or {}), "is_scanned_source": "manual"}
+    # Cờ bản scan: chỉ thành "đặt tay" khi người dùng **đổi** giá trị. Form sửa thông tin luôn gửi
+    # ``is_scanned`` kèm mọi trường khác, nên đánh dấu đặt tay ở mọi lần lưu sẽ khóa cờ vĩnh viễn:
+    # sửa mỗi tên văn bản cũng làm bộ dò thôi chạy lại cho tài liệu đó. ``is_scanned_source="auto"`
+    # trả tài liệu về cho bộ dò (UC07 3a).
+    if payload.is_scanned_source == scan_flag.AUTO:
+        keep_manual = False
+    elif payload.is_scanned_source == scan_flag.MANUAL:
+        keep_manual = True
+    else:
+        # Không khai nguồn: đổi giá trị cờ = người đặt tay; giữ nguyên = không đụng tới nguồn.
+        keep_manual = scan_flag.is_manual(document.document_metadata)
+        if payload.is_scanned is not None and bool(payload.is_scanned) != previous_scanned:
+            keep_manual = True
+    document.document_metadata = scan_flag.with_source(document.document_metadata, manual=keep_manual)
     document.expiry_date = expiry
     if document.uploaded_by is None:
         document.uploaded_by = admin_user_id(session)

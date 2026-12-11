@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from uuid import uuid4
-
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core import scan_flag
 from app.db.models import (
     Audience,
     Chunk,
@@ -545,13 +545,13 @@ def save_parsed_document(session: Session, document: DocumentRecord) -> Document
     existing.parsed_text = document.parsed_text
     existing.parsed_at = now
     # Cờ do quản trị viên đặt tay được giữ qua các lần parse (metadata ``is_scanned_source``).
-    manual_scan_flag = (existing.document_metadata or {}).get("is_scanned_source") == "manual"
+    manual_scan = scan_flag.is_manual(existing.document_metadata)
     metadata = dict(document.metadata or {})
-    if manual_scan_flag:
-        metadata["is_scanned_source"] = "manual"
-    existing.document_metadata = metadata
+    existing.document_metadata = (
+        scan_flag.with_source(metadata, manual=True) if manual_scan else metadata
+    )
     # Cờ đặt tay thắng kết quả tự nhận diện; không kết luận được (None) thì giữ nguyên.
-    if document.is_scanned is not None and not manual_scan_flag:
+    if document.is_scanned is not None and not manual_scan:
         existing.is_scanned = document.is_scanned
     session.flush()
     return existing

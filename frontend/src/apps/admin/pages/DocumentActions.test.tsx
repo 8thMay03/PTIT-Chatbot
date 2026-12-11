@@ -68,6 +68,7 @@ function metadata(overrides: Record<string, unknown> = {}) {
     source: "Phòng Giáo vụ",
     is_official: true,
     is_scanned: false,
+    is_scanned_source: "auto",
     issued_date: "2026-09-01",
     expiry_date: null,
     version: 1,
@@ -254,6 +255,60 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
     expect(sheet.textContent).toContain("Sửa thông tin tài liệu");
     expect(sheet.querySelector('button[aria-label="Nguồn ban hành"]')?.textContent).toContain("Phòng Giáo vụ");
+  });
+
+  it("bản scan đặt tay có đường quay về tự nhận diện", async () => {
+    mockDocuments.metadata.mockResolvedValue(metadata({ is_scanned: true, is_scanned_source: "manual" }));
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    await openRowMenu(container);
+    await clickMenuItem("Sửa thông tin");
+
+    const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
+    expect(sheet.textContent).toContain("Đặt tay thì thắng kết quả tự nhận diện");
+
+    await act(async () => {
+      buttonByText(sheet, "Để hệ thống tự nhận diện")!.click();
+    });
+    // Nút biến mất và sheet nói rõ đang để hệ thống quyết định.
+    expect(buttonByText(sheet, "Để hệ thống tự nhận diện")).toBeUndefined();
+    expect(sheet.textContent).toContain("Đang để hệ thống tự nhận diện");
+
+    await act(async () => {
+      buttonByText(sheet, "Lưu thay đổi")!.click();
+    });
+
+    await vi.waitFor(() =>
+      expect(mockDocuments.updateMetadata).toHaveBeenCalledWith(
+        "d1",
+        expect.objectContaining({ is_scanned_source: "auto" })
+      )
+    );
+  });
+
+  it("lưu form không tự đánh dấu cờ bản scan là đặt tay", async () => {
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    await openRowMenu(container);
+    await clickMenuItem("Sửa thông tin");
+
+    const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
+    await act(async () => {
+      buttonByText(sheet, "Lưu thay đổi")!.click();
+    });
+
+    await vi.waitFor(() => expect(mockDocuments.updateMetadata).toHaveBeenCalled());
+    // Không gửi "manual": form luôn gửi is_scanned, nên gửi "manual" ở đây sẽ khoá cờ vĩnh viễn
+    // dù người dùng chỉ sửa tên văn bản.
+    expect(mockDocuments.updateMetadata.mock.calls[0][1]).not.toEqual(
+      expect.objectContaining({ is_scanned_source: "manual" })
+    );
   });
 
   it("chuyển tài liệu sang nhóm khác gọi POST /documents/move", async () => {
