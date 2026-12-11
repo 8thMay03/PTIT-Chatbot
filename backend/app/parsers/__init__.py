@@ -54,14 +54,23 @@ def read_document_text(
     convert: bool = True,
     parser_name: str | None = None,
     on_progress: ProgressCallback | None = None,
+    ocr: bool | None = None,
 ) -> str | None:
+    """Đọc tài liệu ra Markdown.
+
+    ``ocr``: bật/tắt OCR cho riêng lượt này; None = theo ``DOCLING_OCR_ENABLED``. Parser không
+    hỗ trợ tùy chọn này (text, LlamaParse tự OCR trên đám mây) nhận đúng tham số cũ.
+    """
     parser = registry.get_parser(path, parser_name=parser_name)
+    options: dict = {"convert": convert}
+    if ocr is not None and _parser_accepts_ocr(parser):
+        options["ocr"] = ocr
     if on_progress is not None:
         on_progress(8, "Đang đọc tài liệu")
     if on_progress is not None and _parser_accepts_progress(parser):
-        text = parser.parse(path, convert=convert, on_progress=on_progress)
+        text = parser.parse(path, on_progress=on_progress, **options)
     else:
-        text = parser.parse(path, convert=convert)
+        text = parser.parse(path, **options)
     if on_progress is not None:
         on_progress(92, "Đang chuẩn hóa Markdown")
     # One heading hierarchy for every parser, so chunk section paths do not depend on
@@ -73,6 +82,14 @@ def _parser_accepts_progress(parser: DocumentParser) -> bool:
     """Third-party parsers may still implement the old two-argument parse()."""
     try:
         return "on_progress" in inspect.signature(parser.parse).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _parser_accepts_ocr(parser: DocumentParser) -> bool:
+    """Parser không dùng Docling (text, LlamaParse) không nhận tùy chọn OCR theo lượt."""
+    try:
+        return "ocr" in inspect.signature(parser.parse).parameters
     except (TypeError, ValueError):
         return False
 

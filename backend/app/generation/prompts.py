@@ -1,7 +1,8 @@
+from app.core.config import settings
 from app.generation.citations import numbered_contexts
 from app.generation.refusal import NO_CONTEXT_ANSWER
 from app.guardrails import OUT_OF_SCOPE_ANSWER
-
+from app.retrieval.audience import UserContext
 
 SYSTEM_PROMPT = """Bạn là chatbot tư vấn dựa trên tài liệu nội bộ PTIT.
 
@@ -43,27 +44,73 @@ AN TOÀN VÀ PHẠM VI
 - Nếu câu hỏi ngoài phạm vi PTIT, chỉ trả lời chính xác câu từ chối được quy định, không thêm nội dung hay citation.
 - Không nhắc tới đường dẫn file, chunk ID, document ID, điểm retrieval hoặc dữ liệu hệ thống nội bộ."""
 
+# Dòng "Đối tượng áp dụng" khi đoạn không có dòng audiences nào có hiệu lực (QT4, 2.5.2).
+ALL_AUDIENCES = "Mọi khóa, ngành"
+# Nhãn khóa khi dòng audiences chỉ nêu ngành (áp dụng mọi khóa).
+ALL_COHORTS = "Mọi khóa"
+# Chưa đọc được ngày ban hành (tài liệu chưa nhập) — nói rõ chưa có, không bỏ dòng.
+UNKNOWN_ISSUED_DATE = "Không rõ"
+
 
 def build_context_prompt(
     question: str,
     contexts: list[dict],
     history: list[dict[str, str]] | None = None,
+    user_context: UserContext | None = None,
 ) -> str:
+    """Dựng prompt gửi LLM (QT4).
+
+    Mỗi khối ngữ cảnh nêu tên văn bản, ngày ban hành và đối tượng áp dụng của chính đoạn đó;
+    khóa/ngành của sinh viên nằm ở dòng ``HỒ SƠ SINH VIÊN`` của phần yêu cầu trả lời, **không**
+    nằm trong khối ngữ cảnh, để LLM không trích dẫn hồ sơ như một nguồn.
+
+    Hồ sơ đến từ **tham số tường minh**, không từ thuộc tính gắn lên danh sách đoạn: trước đây
+    ``rag_chain`` gắn ``student_profile`` lên một lớp con của ``list``, nên chỉ cần cắt danh sách
+    (``contexts[:top_k]``) hoặc sao chép nó là hồ sơ biến mất mà không báo lỗi.
+
+    ``AUDIENCE_CONTEXT_ENABLED`` (ticket 15) tắt phần ngữ cảnh đối tượng: bỏ ba dòng đó trong mỗi
+    khối, bỏ dòng hồ sơ sinh viên và yêu cầu nêu đối tượng áp dụng, để so được "RAG cơ bản" với
+    "có nêu đối tượng áp dụng". Phần còn lại (citation, an toàn, hai câu từ chối) giữ nguyên.
+    """
+    show_audience = settings.audience_context_enabled
     blocks = []
     for context, (citation_id, citation) in zip(contexts, numbered_contexts(contexts)):
         section = citation.get("section_path") or citation.get("heading") or "Không có tiêu đề"
-        blocks.append(
-            f"[{citation_id}] Nguồn: {citation['source_name']}\n"
-            f"Mục: {section}\n"
-            f"Vị trí trích dẫn: {citation.get('locator') or section}\n"
-            f"Nội dung: {context['text']}"
+        lines = [f"[{citation_id}] Nguồn: {citation['source_name']}"]
+        if show_audience:
+            lines.extend(
+                [
+                    f"Văn bản: {context.get('document_title') or citation['source_name']}",
+                    f"Ngày ban hành: {context.get('issued_date') or UNKNOWN_ISSUED_DATE}",
+                ]
+            )
+            # Thiếu hẳn khóa `audiences` = chưa đọc được dữ liệu đối tượng: bỏ dòng thay vì nói
+            # sai "Mọi khóa, ngành"; có khóa nhưng rỗng = đoạn không khai báo đối tượng.
+            audience_line = _audience_line(context)
+            if audience_line is not None:
+                lines.append(f"Đối tượng áp dụng: {audience_line}")
+        lines.extend(
+            [
+                f"Mục: {section}",
+                f"Vị trí trích dẫn: {citation.get('locator') or section}",
+                f"Nội dung: {context['text']}",
+            ]
         )
+        blocks.append("\n".join(lines))
 
     context_text = "\n\n".join(blocks)
     history_text = "\n".join(
         f"{'Người dùng' if message.get('role') == 'user' else 'Trợ lý'}: {message.get('content', '')}"
         for message in (history or [])
     ) or "(Không có)"
+    profile_line = _profile_line(user_context) if show_audience else ""
+    audience_requirement = (
+        "- Nêu rõ đối tượng áp dụng (khóa, ngành) của quy định vừa trả lời; nếu các đoạn khác nhau "
+        "theo khóa/ngành mà câu hỏi và hồ sơ sinh viên chưa xác định được đối tượng thì trình bày "
+        "theo từng trường hợp.\n"
+        if show_audience
+        else ""
+    )
     return (
         f"LỊCH SỬ HỘI THOẠI (chỉ để hiểu tham chiếu):\n{history_text}\n\n"
         f"NGỮ CẢNH TÀI LIỆU ĐƯỢC PHÉP SỬ DỤNG:\n{context_text}\n\n"
@@ -72,7 +119,50 @@ def build_context_prompt(
         "- Trả lời trực tiếp, rõ ràng và súc tích.\n"
         "- Gắn citation [n] ngay sau từng thông tin được lấy từ tài liệu.\n"
         "- Khi phù hợp, nêu rõ Điều/Khoản/Điểm theo vị trí trích dẫn đã cung cấp.\n"
+        f"{audience_requirement}"
         "- Không thêm mục tài liệu tham khảo riêng và không hiển thị đường dẫn file.\n"
         f"- Câu từ chối khi ngữ cảnh không có thông tin để trả lời: {NO_CONTEXT_ANSWER}\n"
         f"- Câu từ chối ngoài phạm vi: {OUT_OF_SCOPE_ANSWER}"
+        f"{profile_line}"
+    )
+
+
+def _audience_line(context: dict) -> str | None:
+    """Đối tượng áp dụng của đoạn ở dạng người đọc được, hoặc ``None`` khi chưa có dữ liệu."""
+    if "audiences" not in context:
+        return None
+    labels: list[str] = []
+    for row in context.get("audiences") or []:
+        cohort = str(row.get("cohort") or "").strip().upper()
+        major = str(row.get("major") or "").strip().upper()
+        if not cohort and not major:
+            # Một dòng áp dụng cho mọi đối tượng là đủ để nói "mọi khóa, ngành".
+            return ALL_AUDIENCES
+        label = " · ".join(part for part in (cohort or ALL_COHORTS, major) if part)
+        if label not in labels:
+            labels.append(label)
+    return "; ".join(labels) if labels else ALL_AUDIENCES
+
+
+def _profile_line(user_context: UserContext | None) -> str:
+    """Dòng hồ sơ sinh viên của phần yêu cầu trả lời; rỗng khi không có hồ sơ."""
+    if user_context is None:
+        return ""
+    return _profile_text(user_context.cohort, user_context.major)
+
+
+def _profile_text(cohort: object, major: object) -> str:
+    """Câu hồ sơ từ khóa/ngành; rỗng khi cả hai đều trống."""
+    cohort = str(cohort or "").strip()
+    major = str(major or "").strip()
+    parts = []
+    if cohort:
+        parts.append(f"khóa {cohort}")
+    if major:
+        parts.append(f"ngành {major}")
+    if not parts:
+        return ""
+    return (
+        f"\n- HỒ SƠ SINH VIÊN: {', '.join(parts)}. "
+        "Chỉ dùng để chọn trường hợp phù hợp; không trích dẫn hồ sơ như nguồn."
     )

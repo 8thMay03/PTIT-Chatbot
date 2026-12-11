@@ -252,6 +252,36 @@ def test_get_config_reports_effective_gate_thresholds(calibrated_gate) -> None:
     assert guardrails["min_bm25_score"] == 2.0
 
 
+def test_get_config_reports_the_group_selection_threshold(calibrated_gate) -> None:
+    """QT2 (ticket 11): ngưỡng chọn nhóm hiện được và mặc định thấp hơn ngưỡng căn cứ."""
+    guardrails = client.get("/api/config").json()["guardrails"]
+
+    assert guardrails["min_group_vector_score"] == settings.retrieval_min_group_vector_score
+    assert guardrails["min_group_vector_score"] < guardrails["min_vector_score"]
+    assert client.get("/api/config").json()["tuning_defaults"]["guardrails.min_group_vector_score"] == 0.36
+
+
+def test_group_selection_threshold_round_trips_and_is_persisted(restore_settings, monkeypatch) -> None:
+    from app.core.config_store import PERSISTED_FIELDS
+
+    assert "retrieval_min_group_vector_score" in PERSISTED_FIELDS
+    response = client.put("/api/config", json={"guardrails": {"min_group_vector_score": 0.44}})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["guardrails"]["min_group_vector_score"] == 0.44
+    assert settings.retrieval_min_group_vector_score == 0.44
+
+
+@pytest.mark.parametrize("value", [1.5, -0.2, True])
+def test_group_selection_threshold_out_of_range_is_422(restore_settings, value) -> None:
+    before = settings.retrieval_min_group_vector_score
+
+    response = client.put("/api/config", json={"guardrails": {"min_group_vector_score": value}})
+
+    assert response.status_code == 422
+    assert settings.retrieval_min_group_vector_score == before
+
+
 def test_saving_displayed_thresholds_does_not_freeze_vector_override(calibrated_gate) -> None:
     # UI hiện tại gửi lại mọi ngưỡng đang hiển thị mỗi lần lưu.
     shown = client.get("/api/config").json()["guardrails"]
@@ -553,6 +583,7 @@ def test_get_config_exposes_tuning_blocks() -> None:
         "reasoning_stream_enabled": settings.llm_reasoning_stream_enabled,
         "related_questions_count": settings.related_questions_count,
         "cache_ttl_days": settings.cache_ttl_days,
+        "advisory_enabled": settings.advisory_enabled,
     }
     assert data["chunking"] == {
         "chunk_size": settings.chunk_size,
@@ -561,6 +592,7 @@ def test_get_config_exposes_tuning_blocks() -> None:
         "child_chunk_size": settings.child_chunk_size,
         "child_chunk_overlap": settings.child_chunk_overlap,
         "min_child_chunk_chars": settings.min_child_chunk_chars,
+        "scan_detection_enabled": settings.scan_detection_enabled,
         "applies": "next_chunk",
     }
 
@@ -759,6 +791,89 @@ def test_every_tunable_field_is_persisted_and_in_schema() -> None:
         assert spec.field in PERSISTED_FIELDS, spec.field
         block_model = UpdateConfigRequest.model_fields[block].annotation.__args__[0]
         assert key in block_model.model_fields, f"{block}.{key}"
+
+
+def test_every_tunable_field_is_returned_by_get_config(restore_settings) -> None:
+    """Trường chỉnh được phải trả **đúng giá trị đang chạy**, không chỉ có mặt.
+
+    Bug bắt được: `audience_context_enabled` có trong TUNABLE_RANGES và schema nhưng thiếu
+    trong `get_runtime_config_dict()`. Vì payload có mặc định, GET vẫn trả đủ khóa nhưng luôn
+    trả `True`, nên tắt cờ rồi GET lại vẫn thấy bật. Vì vậy phải so giá trị, không chỉ so khóa.
+    """
+    from app.core.config import TUNABLE_RANGES
+
+    # Hai ngưỡng gate trả **giá trị hiệu lực** (bảng hiệu chỉnh theo model hoặc ghi đè), không
+    # phải giá trị thô trong Settings; đã có test riêng cho chúng.
+    effective_only = {"guardrails.min_vector_score", "guardrails.min_rerank_score"}
+    for (block, key), spec in TUNABLE_RANGES.items():
+        if f"{block}.{key}" in effective_only:
+            continue
+        current = getattr(settings, spec.field)
+        data = client.get("/api/config").json()
+        assert key in (data.get(block) or {}), f"GET /config thiếu {block}.{key}"
+        assert data[block][key] == current, f"{block}.{key}: GET trả {data[block][key]}, settings là {current}"
+
+
+def test_every_tunable_flag_reaches_the_next_get(restore_settings) -> None:
+    """Mỗi cờ A1: tắt qua PUT rồi GET phải thấy tắt (không bị mặc định schema che)."""
+    from app.core.config import TUNABLE_RANGES
+
+    flags = [(block, key, spec) for (block, key), spec in TUNABLE_RANGES.items() if spec.kind is bool]
+    assert flags, "không có cờ nào để kiểm"
+    for block, key, spec in flags:
+        original = getattr(settings, spec.field)
+        client.put("/api/config", json={block: {key: not original}})
+        seen = client.get("/api/config").json()[block][key]
+        client.put("/api/config", json={block: {key: original}})
+        assert seen is (not original), f"{block}.{key}: GET trả {seen}, mong đợi {not original}"
+
+
+def test_every_config_payload_key_is_returned_by_get_config() -> None:
+    """Mọi khóa khai trong hợp đồng GET /config phải có giá trị thật, không chỉ có trong schema."""
+    from app.api import schemas
+
+    data = client.get("/api/config").json()
+    blocks = {
+        "llm": schemas.LLMConfigPayload,
+        "retrieval": schemas.RetrievalConfigPayload,
+        "reranker": schemas.RerankerConfigPayload,
+        "guardrails": schemas.GuardrailsConfigPayload,
+        "conversation": schemas.ConversationConfigPayload,
+        "answer": schemas.AnswerConfigPayload,
+        "chunking": schemas.ChunkingConfigPayload,
+        "embedding": schemas.EmbeddingConfigPayload,
+        "experiment": schemas.ExperimentConfigPayload,
+    }
+    missing = {
+        block: sorted(set(model.model_fields) - set(data.get(block) or {}))
+        for block, model in blocks.items()
+        if set(model.model_fields) - set(data.get(block) or {})
+    }
+    assert not missing, f"GET /config thiếu khóa: {missing}"
+
+
+@pytest.mark.parametrize(
+    ("block", "key"),
+    [
+        ("retrieval", "bm25_segmentation_enabled"),
+        ("retrieval", "official_priority_enabled"),
+        ("retrieval", "audience_context_enabled"),
+        ("answer", "advisory_enabled"),
+        ("chunking", "scan_detection_enabled"),
+        ("guardrails", "scope_enabled"),
+    ],
+)
+def test_flag_round_trips_through_get_config(restore_settings, block, key) -> None:
+    """Bật/tắt từng cờ A1: giá trị PUT vào phải hiện lại ngay ở GET (không cần restart)."""
+    original = client.get("/api/config").json()[block][key]
+
+    turned_off = client.put("/api/config", json={block: {key: False}})
+    assert turned_off.status_code == 200, turned_off.text
+    assert turned_off.json()[block][key] is False
+    assert client.get("/api/config").json()[block][key] is False
+
+    back = client.put("/api/config", json={block: {key: original}})
+    assert back.json()[block][key] is original
 
 
 def test_tuning_change_applies_to_next_retrieval_without_restart(restore_settings) -> None:

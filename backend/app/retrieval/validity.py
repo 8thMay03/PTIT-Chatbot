@@ -9,8 +9,9 @@ from app.core.vn_time import VN_TZ, today_vn
 __all__ = ("INACTIVE_DOCUMENT_STATUSES", "VN_TZ", "is_document_valid", "today_vn")
 
 # Tài liệu ở các trạng thái này không còn được trích dẫn (mục 2.6, documents.status).
-# Xóa tài liệu là xóa hẳn khỏi kho nên chỉ còn bản bị thay thế.
-INACTIVE_DOCUMENT_STATUSES = ("superseded",)
+# ``deleted`` là xóa mềm (ADR 0001): đoạn còn trong kho để hội thoại cũ mở lại được đoạn
+# gốc, nhưng không bao giờ được dùng trả lời câu mới (QT3).
+INACTIVE_DOCUMENT_STATUSES = ("superseded", "deleted")
 
 
 def is_document_valid(status: str | None, expiry_date: date | None, today: date | None = None) -> bool:

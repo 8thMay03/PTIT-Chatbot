@@ -24,12 +24,18 @@ from evaluation.run_info import build_run_metadata
 
 @dataclass(frozen=True)
 class CaseResult:
-    """Store retrieval and answer-quality metrics for one evaluation case."""
+    """Store retrieval and answer-quality metrics for one evaluation case.
+
+    ``retrieval_hit``/``reciprocal_rank`` là ``None`` khi lượt đánh giá **không đo được truy
+    xuất** (ví dụ LLM chưa cấu hình nên chuỗi ném lỗi trước khi trả tập đoạn). Ghi 0 cho những
+    lượt đó làm bảng số liệu trông như truy xuất bị tụt, trong khi thực ra nó chưa được đo;
+    ``None`` bị loại khỏi trung bình và được đếm riêng trong ``summary``.
+    """
 
     id: str
     question: str
-    retrieval_hit: bool
-    reciprocal_rank: float
+    retrieval_hit: bool | None
+    reciprocal_rank: float | None
     answer_keyword_recall: float
     citation_validity: float
     answer_quality: float
@@ -79,8 +85,9 @@ def evaluate_case(case: EvalCase, chain: RagChain, top_k: int) -> CaseResult:
         return CaseResult(
             id=case.id,
             question=question,
-            retrieval_hit=False,
-            reciprocal_rank=0.0,
+            # Không có tập đoạn nào trả về thì **chưa đo** truy xuất: để ``None`` thay vì 0.
+            retrieval_hit=None,
+            reciprocal_rank=None,
             answer_keyword_recall=0.0,
             citation_validity=0.0,
             answer_quality=0.0,
@@ -111,11 +118,21 @@ def evaluate(dataset: list[EvalCase], chain: RagChain, top_k: int) -> dict:
 
     results = [evaluate_case(case, chain, top_k) for case in dataset]
     count = len(results)
+    # Lượt lỗi chưa đo được truy xuất (``None``) bị loại khỏi mẫu số: gộp chúng vào sẽ báo
+    # hit rate/MRR thấp giả, trông như một bước hồi quy truy xuất không có thật.
+    retrieval_results = [item for item in results if item.retrieval_hit is not None]
     summary = {
         "cases": count,
         "top_k": top_k,
-        "retrieval_hit_rate": mean(item.retrieval_hit for item in results) if count else 0.0,
-        "retrieval_mrr": mean(item.reciprocal_rank for item in results) if count else 0.0,
+        "retrieval_cases": len(retrieval_results),
+        "retrieval_hit_rate": (
+            mean(bool(item.retrieval_hit) for item in retrieval_results) if retrieval_results else 0.0
+        ),
+        "retrieval_mrr": (
+            mean(float(item.reciprocal_rank or 0.0) for item in retrieval_results)
+            if retrieval_results
+            else 0.0
+        ),
         "answer_keyword_recall": mean(item.answer_keyword_recall for item in results) if count else 0.0,
         "citation_validity": mean(item.citation_validity for item in results) if count else 0.0,
         "answer_quality": mean(item.answer_quality for item in results) if count else 0.0,
@@ -128,10 +145,14 @@ def _print_report(report: dict) -> None:
     """Print a compact human-readable evaluation report to standard output."""
 
     for item in report["results"]:
-        status = "HIT" if item["retrieval_hit"] else "MISS"
+        if item["retrieval_hit"] is None:
+            status = "N/A"  # lượt lỗi: truy xuất chưa được đo
+        else:
+            status = "HIT" if item["retrieval_hit"] else "MISS"
+        rank = item["reciprocal_rank"]
         print(
             f"[{status}] {item['id']}: "
-            f"RR={item['reciprocal_rank']:.2f} "
+            f"RR={'n/a' if rank is None else f'{rank:.2f}'} "
             f"Answer={item['answer_quality']:.2f}"
         )
         if item["error"]:
@@ -139,7 +160,10 @@ def _print_report(report: dict) -> None:
 
     summary = report["summary"]
     print("\nSummary")
-    print(f"  Retrieval Hit@{summary['top_k']}: {summary['retrieval_hit_rate']:.2%}")
+    print(
+        f"  Retrieval Hit@{summary['top_k']}: {summary['retrieval_hit_rate']:.2%}"
+        f"  (đo trên {summary['retrieval_cases']}/{summary['cases']} ca)"
+    )
     print(f"  Retrieval MRR:           {summary['retrieval_mrr']:.3f}")
     print(f"  Answer keyword recall:   {summary['answer_keyword_recall']:.2%}")
     print(f"  Citation validity:       {summary['citation_validity']:.2%}")

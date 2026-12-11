@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import type { Rating, Source } from "@/api/types";
 import type { Turn } from "@/apps/chat/hooks/useChat";
 import { SourceList } from "@/apps/chat/components/Sources";
+import { hasAdvisory } from "@/apps/chat/lib/answerHelpers";
 
 export function AnswerPostDone({
   turn,
@@ -33,6 +34,7 @@ export function AnswerPostDone({
 }) {
   const presets = useMotionPresets();
   const [copied, setCopied] = useState(false);
+  const advisoryAlreadyShown = hasAdvisory(turn.answer);
   const copy = async () => {
     if (await copyText(turn.answer)) {
       setCopied(true);
@@ -77,9 +79,12 @@ export function AnswerPostDone({
       ) : null}
 
       <motion.div {...fastPostDone(2)} className="flex items-center justify-between gap-3">
-        <span className="text-xs leading-4 text-[var(--subtle-foreground)]">
-          Hãy đối chiếu văn bản gốc trước khi làm thủ tục.
-        </span>
+        {/* QT5: câu trả lời đã có khuyến cáo thì không in thêm dòng tĩnh (tránh lặp hai lần). */}
+        {advisoryAlreadyShown ? null : (
+          <span className="text-xs leading-4 text-[var(--subtle-foreground)]">
+            Hãy đối chiếu văn bản gốc trước khi làm thủ tục.
+          </span>
+        )}
         {turn.messageId || turn.answer.trim() ? (
           <div className="flex shrink-0 items-center gap-0.5">
             {turn.answer.trim() ? (

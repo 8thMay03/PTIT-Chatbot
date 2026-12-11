@@ -82,7 +82,7 @@ def calls(monkeypatch) -> dict[str, int]:
         yield {"step": "retrieve", "detail": {}, "elapsed_ms": 1}
         yield {"result": dict(RETRIEVAL_RESULT)}
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         counter["llm"] += 1
         yield StreamDelta(kind=CONTENT_DELTA, text="Học phí PTIT [1]")
 
@@ -297,7 +297,7 @@ def _start_blocked_stream(monkeypatch, factory, code: str, make_client=None):
     release = threading.Event()
     result: dict = {}
 
-    def blocking_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def blocking_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         llm_started.set()
         assert release.wait(10)
         yield StreamDelta(kind=CONTENT_DELTA, text="Học phí PTIT [1]")
@@ -363,7 +363,7 @@ def test_slot_released_after_sync_chat_error(api_db, monkeypatch) -> None:
 
 
 def test_slot_released_after_llm_stream_error(api_db, calls, monkeypatch) -> None:
-    def failing_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def failing_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Học ")
         raise LLMStreamError("provider dropped")
 
@@ -391,7 +391,7 @@ def test_slot_released_after_retrieval_error(api_db, monkeypatch) -> None:
 
 
 def test_slot_released_after_unexpected_stream_failure(api_db, calls, monkeypatch) -> None:
-    def broken_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def broken_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         raise ValueError("unexpected")
         yield  # pragma: no cover
 
@@ -473,7 +473,7 @@ async def _asgi_stream(token: str, disconnect_when, send_error: BaseException | 
 async def test_slot_released_after_client_disconnect(api_db, calls, monkeypatch) -> None:
     llm_closed = threading.Event()
 
-    def slow_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def slow_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         try:
             for part in ["Học ", "phí ", "PTIT ", "là ", "bao ", "nhiêu"]:
                 yield StreamDelta(kind=CONTENT_DELTA, text=part)

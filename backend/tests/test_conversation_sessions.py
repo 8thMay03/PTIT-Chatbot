@@ -51,7 +51,7 @@ def rag_mocks(monkeypatch):
 
     monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", fake_iter_retrieve)
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         return iter([StreamDelta(kind=CONTENT_DELTA, text=f"Trả lời stream cho: {question}")])
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", fake_stream)

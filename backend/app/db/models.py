@@ -166,16 +166,18 @@ class Document(Base):
         # ix_documents_group_status phủ luôn tra cứu theo group_id (2.6-csdl-chi-muc.sql).
         Index("ix_documents_group_status", "group_id", "status"),
         CheckConstraint(
-            "status IN ('processing', 'needs_review', 'active', 'superseded')", name="ck_documents_status"
+            "status IN ('processing', 'needs_review', 'active', 'superseded', 'deleted')",
+            name="ck_documents_status",
         ),
         CheckConstraint("expiry_date IS NULL OR expiry_date >= issued_date", name="ck_documents_dates"),
         Index("ix_documents_expiry", "expiry_date", **_partial("expiry_date IS NOT NULL")),
-        # Một bản cũ chỉ có một bản thay (CN08). Xóa là xóa hẳn nên không cần loại trừ trạng thái.
+        # Một bản cũ chỉ có một bản thay đang hiệu lực (CN08). Bản thay đã xóa mềm không
+        # chặn việc tạo bản thay mới, nên trạng thái ``deleted`` nằm ngoài chỉ mục.
         Index(
             "uq_documents_supersedes",
             "supersedes_id",
             unique=True,
-            **_partial("supersedes_id IS NOT NULL"),
+            **_partial("supersedes_id IS NOT NULL AND status <> 'deleted'"),
         ),
         Index("ix_documents_uploaded_by", "uploaded_by"),
     )
@@ -249,10 +251,13 @@ class Chunk(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True)
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Cột CSDL theo mục 2.6 (content, tokenized_text); thuộc tính giữ tên cũ cho lõi RAG.
+    # Cột CSDL theo mục 2.6: ``content`` là thân đoạn, ``search_text`` là bản có tiêu đề ngữ
+    # cảnh dùng cho embedding và BM25, ``tokenized_text`` là kết quả tách từ tiếng Việt cho BM25.
     text: Mapped[str] = mapped_column("content", Text, nullable=False)
     # Contextual-header copy used by embedding and BM25; falls back to `text`.
-    search_text: Mapped[str] = mapped_column("tokenized_text", Text, nullable=False, server_default="")
+    search_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    # Kết quả tách từ của ``search_text`` (rỗng với đoạn nạp trước A1: BM25 tách tại chỗ).
+    tokenized_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     chunk_strategy: Mapped[str] = mapped_column(String(10), nullable=False, default="legal", server_default="legal")
     start_offset: Mapped[int | None] = mapped_column(Integer, nullable=True)
     end_offset: Mapped[int | None] = mapped_column(Integer, nullable=True)

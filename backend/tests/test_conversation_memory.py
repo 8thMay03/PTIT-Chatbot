@@ -6,6 +6,7 @@ import pytest
 from app.api.schemas import ChatRequest
 from app.api import routes
 from app.db.repositories import limit_history
+from app.generation.answer_control import ADVISORY
 from app.llm import CONTENT_DELTA, StreamDelta
 
 
@@ -52,7 +53,7 @@ def test_chat_persists_retrieval_debug_on_user_message(monkeypatch) -> None:
     monkeypatch.setattr(
         routes.rag_chain,
         "answer",
-        lambda message, top_k, history, budget=None, reasoning_effort=None: {
+        lambda message, top_k, history, budget=None, reasoning_effort=None, user_context=None: {
             "answer": "Câu trả lời [1]",
             "sources": [],
             "contexts": [],
@@ -118,7 +119,7 @@ async def test_chat_stream_delivers_ndjson_events(monkeypatch) -> None:
     monkeypatch.setattr(
         routes,
         "stream_answer_deltas_with_llm",
-        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None: iter(
+        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None: iter(
             [
                 StreamDelta(kind=CONTENT_DELTA, text="Học "),
                 StreamDelta(kind=CONTENT_DELTA, text="phí "),
@@ -138,10 +139,13 @@ async def test_chat_stream_delivers_ndjson_events(monkeypatch) -> None:
 
     types = [event["type"] for event in events]
     # Bước retrieval bị mock bỏ qua nên chỉ còn event step "generate".
-    assert types == ["start", "step", "delta", "delta", "delta", "done"]
-    assert "".join(event["content"] for event in events if event["type"] == "delta") == "Học phí PTIT [1]"
+    # QT5: câu hỏi chạm chủ đề học phí nên khuyến cáo là delta nội dung cuối, trước `done`.
+    assert types == ["start", "step", "delta", "delta", "delta", "delta", "done"]
+    assert "".join(event["content"] for event in events if event["type"] == "delta") == (
+        "Học phí PTIT [1]" + ADVISORY
+    )
     done_event = next(event for event in events if event["type"] == "done")
-    assert done_event["answer"] == "Học phí PTIT [1]"
+    assert done_event["answer"] == "Học phí PTIT [1]" + ADVISORY
     assert len(done_event["sources"]) == 1
 
 

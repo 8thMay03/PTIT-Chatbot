@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from uuid import uuid4
-
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core import scan_flag
 from app.db.models import (
     Audience,
     Chunk,
@@ -347,6 +347,8 @@ class DocumentRecord:
     metadata: dict | None = None
     parsed_text: str | None = None
     dataset_id: str | None = None
+    # Cờ bản scan do bước parse tự nhận diện. None = không kết luận được, giữ nguyên cờ tài liệu.
+    is_scanned: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -357,6 +359,8 @@ class ChunkRecord:
     text: str
     vector_id: str
     search_text: str = ""
+    # Kết quả tách từ tiếng Việt của ``search_text`` (rỗng = BM25 tách tại chỗ lúc dựng chỉ mục).
+    tokenized_text: str = ""
     token_count: int | None = None
     metadata: dict | None = None
     embedding: list[float] | None = None
@@ -540,7 +544,15 @@ def save_parsed_document(session: Session, document: DocumentRecord) -> Document
     existing.content_hash = document.content_hash
     existing.parsed_text = document.parsed_text
     existing.parsed_at = now
-    existing.document_metadata = document.metadata
+    # Cờ do quản trị viên đặt tay được giữ qua các lần parse (metadata ``is_scanned_source``).
+    manual_scan = scan_flag.is_manual(existing.document_metadata)
+    metadata = dict(document.metadata or {})
+    existing.document_metadata = (
+        scan_flag.with_source(metadata, manual=True) if manual_scan else metadata
+    )
+    # Cờ đặt tay thắng kết quả tự nhận diện; không kết luận được (None) thì giữ nguyên.
+    if document.is_scanned is not None and not manual_scan:
+        existing.is_scanned = document.is_scanned
     session.flush()
     return existing
 
@@ -575,6 +587,7 @@ def _chunk_model(chunk: ChunkRecord) -> Chunk:
         chunk_index=chunk.chunk_index,
         text=chunk.text,
         search_text=chunk.search_text or chunk.text,
+        tokenized_text=chunk.tokenized_text or "",
         token_count=chunk.token_count,
         vector_id=chunk.vector_id,
         embedding=chunk.embedding,
@@ -1003,6 +1016,40 @@ def get_document_citation_info(session: Session, document_ids: list[str]) -> dic
     }
 
 
+def load_context_info(session: Session, contexts: list[dict]) -> dict[str, dict]:
+    """Tên văn bản, ngày ban hành và **mọi** dòng ``audiences`` của các đoạn trong ngữ cảnh (QT4).
+
+    Một truy vấn tài liệu và một truy vấn ``audiences`` cho cả lượt hỏi. Khác
+    :func:`get_document_citation_info` (chỉ dòng cấp tài liệu, dùng cho nguồn trích dẫn), ở đây
+    trả cả dòng cấp đoạn để bên gọi tự chọn dòng có hiệu lực bằng ``effective_rows``.
+    Đoạn không có ``document_id`` bị bỏ qua; không đoạn nào có thì không truy vấn.
+    """
+    ids = sorted({str(context["document_id"]) for context in contexts if context.get("document_id")})
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(Document.id, Document.title, Document.file_name, Document.issued_date).where(Document.id.in_(ids))
+    ).all()
+    audiences_by_doc: dict[str, list[dict]] = {}
+    audience_rows = session.execute(
+        select(Audience.document_id, Audience.chunk_id, Audience.cohort, Audience.major).where(
+            Audience.document_id.in_(ids)
+        )
+    ).all()
+    for document_id, chunk_id, cohort, major in audience_rows:
+        audiences_by_doc.setdefault(str(document_id), []).append(
+            {"chunk_id": chunk_id, "cohort": cohort, "major": major}
+        )
+    return {
+        doc_id: {
+            "document_title": title or file_name,
+            "issued_date": issued.isoformat() if issued else None,
+            "audiences": audiences_by_doc.get(doc_id, []),
+        }
+        for doc_id, title, file_name, issued in rows
+    }
+
+
 def get_group_contact(session: Session, document_id: str | None) -> tuple[str | None, str | None]:
     """Phòng ban và liên hệ của nhóm chứa tài liệu; không có thì của nhóm mặc định (QT2)."""
     group = None
@@ -1136,3 +1183,17 @@ def clear_answer_cache(session: Session) -> None:
     from app.cache import answer_cache
 
     answer_cache.clear_all(session)
+
+
+def get_document_official_flags(session: Session, document_ids: list[str]) -> dict[str, bool]:
+    """Cờ văn bản chính thức theo ``document_id``, một truy vấn cho cả lượt truy xuất (A1).
+
+    Gắn sau khi có tập kết quả thay vì join vào truy vấn vector: đường nhanh của vector store cố ý
+    không join bảng tài liệu để giữ query plan HNSW, nên thêm join sẽ đổi kế hoạch truy vấn của mọi
+    lượt hỏi chỉ để lấy một cờ boolean.
+    """
+    ids = sorted({str(document_id) for document_id in document_ids if document_id})
+    if not ids:
+        return {}
+    rows = session.execute(select(Document.id, Document.is_official).where(Document.id.in_(ids))).all()
+    return {document_id: bool(is_official) for document_id, is_official in rows}

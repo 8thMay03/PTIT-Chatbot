@@ -194,6 +194,26 @@ describe("C3 AnswerCard step panel & streaming", () => {
     expect(container.textContent).not.toContain("Áp dụng cho");
   });
 
+  it("không lặp khuyến cáo: câu trả lời đã có câu khuyến cáo QT5 thì bỏ dòng tĩnh dưới câu", () => {
+    const advisory = "Lưu ý: thông tin trên chỉ mang tính tham khảo và có thể thay đổi. Bạn hãy đối chiếu văn bản gốc trước khi thực hiện các thủ tục quan trọng.";
+    const withAdvisory = makeTurn({
+      phase: "done",
+      answerStatus: "answered",
+      answer: `Học phí năm học 2026–2027 là 650.000 đồng [1].\n\n${advisory}`,
+      messageId: "m1",
+    });
+
+    act(() => {
+      root.render(
+        <AnswerCard turn={withAdvisory} latest={true} desktop={true} onCite={vi.fn()} onRate={vi.fn()} onRetry={vi.fn()} />
+      );
+    });
+
+    const occurrences = (container.textContent?.match(/đối chiếu văn bản gốc/gi) ?? []).length;
+    expect(occurrences).toBe(1);
+    expect(container.textContent).not.toContain("Hãy đối chiếu văn bản gốc trước khi làm thủ tục.");
+  });
+
   it("B6: lỗi trước chữ đầu hiện thẻ lỗi M8, không skeleton/Áp dụng cho/đánh giá/Hỏi tiếp; lỗi giữa chừng giữ chữ + thẻ gián đoạn", () => {
     const onRetry = vi.fn();
     const errorBeforeDelta = makeTurn({

@@ -65,6 +65,8 @@ export const documents = {
     form.append("issued_date", metadata.issued_date ?? "");
     if (metadata.source) form.append("source", metadata.source);
     form.append("is_official", metadata.is_official === false ? "false" : "true");
+    // Chỉ gửi khi quản trị viên đặt tay; bỏ trống thì bước trích xuất tự nhận diện bản scan.
+    if (metadata.is_scanned !== undefined) form.append("is_scanned", metadata.is_scanned ? "true" : "false");
     if (metadata.expiry_date) form.append("expiry_date", metadata.expiry_date);
     form.append("audiences", JSON.stringify(metadata.audiences ?? []));
     return api<DocumentItem>("documents/store", { method: "POST", body: form, timeout: 120_000 });

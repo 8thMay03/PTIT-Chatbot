@@ -1,19 +1,14 @@
+import logging
 import math
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from app.core.config import settings
-from app.generation.confidence import assess_context, thresholds_from_settings
-from app.guardrails import (
-    OUT_OF_SCOPE_ANSWER,
-    check_scope,
-    contains_prompt_injection,
-    filter_safe_history,
-)
-from app.generation.llm import answer_with_llm
 from app.generation.citations import public_citations
+from app.generation.confidence import assess_context, thresholds_from_settings
+from app.generation.llm import answer_with_llm
 from app.generation.multi_query import VietnameseMultiQueryGenerator
 from app.generation.query_corrector import QueryCorrectionResult
 from app.generation.query_decomposer import (
@@ -22,16 +17,27 @@ from app.generation.query_decomposer import (
 )
 from app.generation.query_rewriter import VietnameseQueryRewriter
 from app.generation.refusal import NO_CONTEXT_ANSWER, is_refusal
+from app.guardrails import (
+    check_scope,
+    contains_prompt_injection,
+    filter_safe_history,
+    refusal_answer,
+)
 from app.retrieval import Retriever, retriever
 from app.retrieval.audience import (
     AudienceTarget,
     UserContext,
+    audience_first,
     build_target,
+    effective_rows,
     has_mismatch,
     prioritize,
+    prioritized_cut,
 )
 from app.retrieval.multi_query import fuse_multi_query_results, merge_decomposed_results
 from app.retrieval.reranker import API_RERANK_PROVIDERS, Reranker
+
+logger = logging.getLogger(__name__)
 
 DEBUG_CHUNK_FIELDS = (
     "chunk_id",
@@ -59,6 +65,8 @@ DEBUG_CHUNK_FIELDS = (
     "query_hits",
     # QT4: mức khớp đối tượng (match/general/mismatch) khi lượt có đích so khớp.
     "audience_match",
+    # A1: văn bản chính thức — tra được vì sao thứ tự đổi khi bật ưu tiên văn bản.
+    "is_official",
 )
 
 
@@ -129,6 +137,8 @@ class PreparedQuery:
             "guardrail_allowed": self.allowed,
             "rewritten_query": self.rewritten_query,
             "answer_status": status,
+            # Hồ sơ của lượt, để caller sinh câu trả lời truyền tường minh vào prompt (QT4).
+            "user_context": self.user_context,
         }
 
 
@@ -141,6 +151,7 @@ class RagChain:
         reranker: Reranker | None = None,
         llm_provider: BaseLLMProvider | None = None,
         query_decomposer: VietnameseQueryDecomposer | None = None,
+        context_info_loader: Callable[[list[dict]], dict[str, dict]] | None = None,
     ) -> None:
         self.retriever = retriever_ or retriever
         self.query_rewriter = query_rewriter or VietnameseQueryRewriter()
@@ -148,6 +159,10 @@ class RagChain:
         self.reranker = reranker or Reranker()
         self.llm_provider = llm_provider
         self.query_decomposer = query_decomposer or VietnameseQueryDecomposer()
+        # QT4: tên văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn, nạp một lần cho cả
+        # lượt. Mặc định mượn session của kho vector (như ``make_audience_loader``); bộ truy xuất
+        # giả trong test không có session nên không truy vấn DB.
+        self.context_info_loader = context_info_loader or _default_context_info_loader(self.retriever)
 
     def answer(
         self,
@@ -178,8 +193,10 @@ class RagChain:
             "rewritten_query": result["rewritten_query"],
         }
         if not result["guardrail_allowed"]:
+            # QT7: câu đòi dữ liệu cá nhân/giao dịch nhận câu từ chối riêng, chỉ đúng kênh.
+            reason = (result["retrieval_debug"].get("guardrail") or {}).get("reason")
             return {
-                "answer": OUT_OF_SCOPE_ANSWER,
+                "answer": refusal_answer(reason),
                 "sources": [],
                 "contexts": [],
                 "answer_status": result["answer_status"],
@@ -196,6 +213,7 @@ class RagChain:
             provider=provider,
             budget=budget,
             reasoning_effort=reasoning_effort,
+            user_context=user_context,
         )
         # Câu từ chối không kèm nguồn: khối "nguồn" dưới câu từ chối là trích dẫn giả.
         refused = is_refusal(answer)
@@ -334,6 +352,15 @@ class RagChain:
             correction=correction,
             **rewrite_options,
         )
+        # Bộ viết lại mở rộng từ viết tắt ("đrl của em" → "điểm rèn luyện của em"), nên câu đi
+        # truy xuất có thể chứa đối tượng cá nhân mà câu gốc chưa bộc lộ. Kiểm lại để không có
+        # đường vòng: mở rộng viết tắt không được biến câu phải từ chối thành câu trả lời được.
+        if settings.guardrail_scope_enabled and rewritten_query and rewritten_query != question:
+            rewritten_scope = check_scope(rewritten_query)
+            if not rewritten_scope.allowed:
+                yield timer.event("query_rewrite", {"rewritten_query": "", **correction_fields})
+                yield blocked(rewritten_scope.reason, correction_fields, stage="rewritten")
+                return
         yield timer.event("query_rewrite", {"rewritten_query": rewritten_query, **correction_fields})
         yield {
             "prepared": PreparedQuery(
@@ -430,8 +457,9 @@ class RagChain:
             },
         )
         if not settings.reranker_enabled:
-            # D-06.4: không có đoạn sai đối tượng thì cắt top_k như cũ.
-            contexts = _prioritized_cut(contexts, top_k) if has_mismatch(contexts) else contexts[:top_k]
+            # D-06.4: chỉ đối tượng áp dụng được kéo đoạn ngoài top_k vào; văn bản chính thức chỉ
+            # đổi thứ tự trong top_k đã chọn.
+            contexts = prioritized_cut(contexts, top_k)
         elif candidates.per_query_sets is None:
             contexts = self._rerank_single(rewritten_query, contexts, top_k)
         else:
@@ -444,6 +472,9 @@ class RagChain:
             for rank, context in enumerate(contexts, start=1)
         ]
         yield timer.event("rerank", {"selected_count": len(contexts), "enabled": settings.reranker_enabled})
+        # QT4: gắn tên văn bản, ngày ban hành và dòng đối tượng áp dụng có hiệu lực lên từng đoạn
+        # đem đi sinh câu trả lời (một truy vấn cho cả lượt, không phụ thuộc đích so khớp).
+        _annotate_context_info(contexts, self.context_info_loader)
         thresholds = thresholds_from_settings()
         decision = assess_context(contexts, thresholds)
         strong_context = decision.strong
@@ -481,7 +512,9 @@ class RagChain:
             ]
         yield {
             "result": prepared.result(
-                contexts=contexts, retrieval_debug=retrieval_debug, strong_context=strong_context
+                contexts=contexts,
+                retrieval_debug=retrieval_debug,
+                strong_context=strong_context,
             )
         }
 
@@ -519,11 +552,12 @@ class RagChain:
                     unsafe_chunk_keys.add(_chunk_key(context))
                 else:
                     safe.append(context)
-            # D-06.5: tắt reranker thì ưu tiên trong từng ý ngay tại đây; bật reranker thì ưu tiên
-            # sau khi xếp hạng lại (``_rerank_sub_queries``) để đoạn phù hợp của một ý không bị
-            # đoạn sai đối tượng của chính ý đó chiếm suất round-robin. Khi reranker bật, giữ
-            # nguyên tập đưa vào reranker như cũ (AC-05).
-            per_query_sets.append(safe if settings.reranker_enabled else prioritize(safe))
+            # D-06.5: tắt reranker thì ưu tiên đối tượng trong từng ý ngay tại đây; bật reranker
+            # thì ưu tiên sau khi xếp hạng lại (``_rerank_sub_queries``) để đoạn phù hợp của một ý
+            # không bị đoạn sai đối tượng của chính ý đó chiếm suất round-robin. Khi reranker bật,
+            # giữ nguyên tập đưa vào reranker như cũ (AC-05). Văn bản chính thức chỉ áp sau khi
+            # trộn và cắt, nếu không nó quyết định đoạn nào còn suất round-robin.
+            per_query_sets.append(safe if settings.reranker_enabled else audience_first(safe))
         return CandidateSet(
             contexts=_merge_prioritized(per_query_sets, candidate_count),
             unsafe_context_count=len(unsafe_chunk_keys),
@@ -556,15 +590,17 @@ class RagChain:
         return CandidateSet(contexts=contexts, unsafe_context_count=unsafe_context_count)
 
     def _rerank_single(self, query: str, contexts: list[dict], top_k: int) -> list[dict]:
-        """Rerank tập đã fuse. Có đoạn sai đối tượng thì lấy trọn tập rồi ưu tiên → cắt top_k.
+        """Rerank tập đã fuse rồi ưu tiên → cắt top_k.
 
-        Số đoạn gửi reranker không đổi; chỉ ``top_n`` mở rộng khi thật sự cần kéo đoạn đúng
-        khóa/ngành từ hạng ngoài top_k vào.
+        Có đoạn sai đối tượng thì lấy trọn tập để ưu tiên đối tượng còn kéo được đoạn đúng
+        khóa/ngành từ hạng ngoài top_k vào; không có thì chỉ ưu tiên trên ``top_k`` đã chọn. Cả
+        hai trường hợp, văn bản chính thức chỉ đổi thứ tự mà không đổi tập đoạn (ticket 09: cả ba
+        nhánh đều phải ưu tiên).
         """
         if not has_mismatch(contexts):
-            return self.reranker.rerank(query, contexts, top_k=top_k)
+            return prioritize(self.reranker.rerank(query, contexts, top_k=top_k))
         reranked = self.reranker.rerank(query, contexts, top_k=len(contexts))
-        return prioritize(reranked)[:top_k]
+        return prioritized_cut(reranked, top_k)
 
     def _rerank_sub_queries(
         self,
@@ -600,8 +636,9 @@ class RagChain:
                 index: self.reranker.rerank(query, contexts, len(contexts))
                 for index, query, contexts in indexed
             }
-        # D-06.5: ưu tiên trong từng ý sau khi xếp hạng lại, trước khi trộn round-robin.
-        return [prioritize(results.get(index, [])) for index in range(len(queries))]
+        # D-06.5: ưu tiên đối tượng trong từng ý sau khi xếp hạng lại, trước khi trộn round-robin;
+        # văn bản chính thức để tới sau khi trộn và cắt (``_merge_prioritized``).
+        return [audience_first(results.get(index, [])) for index in range(len(queries))]
 
 
 def _audience_target(user_context: UserContext | None, query: str) -> AudienceTarget | None:
@@ -616,30 +653,85 @@ def _audience_option(target: AudienceTarget | None) -> dict:
     return {"audience": target} if target is not None else {}
 
 
-def _prioritized_cut(contexts: list[dict], top_k: int) -> list[dict]:
-    """Ưu tiên rồi cắt ``top_k`` (đã chắc chắn tập có ít nhất một đoạn sai đối tượng)."""
-    return prioritize(contexts)[:top_k]
+def _default_context_info_loader(retriever_: object) -> Callable[[list[dict]], dict[str, dict]] | None:
+    """Bộ nạp thông tin văn bản dùng session của kho vector (giống ``audience_loader``).
+
+    Bộ truy xuất giả trong test không có session → ``None``, và prompt chỉ thiếu dòng đối tượng.
+    """
+    factory = getattr(getattr(retriever_, "vector_store", None), "session_factory", None)
+    if factory is None:
+        return None
+
+    def loader(contexts: list[dict]) -> dict[str, dict]:
+        if not any(context.get("document_id") for context in contexts):
+            return {}
+        from app.db.repositories import load_context_info
+
+        with factory() as session:  # type: ignore[operator]
+            return load_context_info(session, contexts)
+
+    return loader
+
+
+def _annotate_context_info(
+    contexts: list[dict], loader: Callable[[list[dict]], dict[str, dict]] | None
+) -> None:
+    """Gắn tên văn bản, ngày ban hành và dòng đối tượng áp dụng **có hiệu lực** lên từng đoạn (QT4).
+
+    Lỗi đọc bảng không làm hỏng lượt hỏi: prompt vẫn dựng được, chỉ thiếu dòng đối tượng áp
+    dụng. Đoạn đã được ``annotate`` ở bước truy xuất (lượt có đích so khớp) giữ nguyên nhãn để
+    không truy vấn lặp.
+    """
+    if not contexts or loader is None:
+        return
+    try:
+        info = loader(contexts) or {}
+    except Exception as exc:  # noqa: BLE001 - lượt hỏi vẫn phải chạy khi bảng audiences lỗi
+        logger.warning("Không đọc được thông tin văn bản cho ngữ cảnh: %s", type(exc).__name__)
+        return
+    for context in contexts:
+        details = info.get(str(context.get("document_id") or "")) or {}
+        if details.get("document_title"):
+            context["document_title"] = details["document_title"]
+        if details.get("issued_date"):
+            context["issued_date"] = details["issued_date"]
+        if "audiences" in context:
+            continue
+        rows = details.get("audiences") or []
+        context["audiences"] = [
+            {
+                "cohort": row.get("cohort"),
+                "major": row.get("major"),
+                "level": "chunk" if row.get("chunk_id") else "document",
+            }
+            for row in effective_rows(context, rows)
+        ]
 
 
 def _fuse_prioritized(result_sets: list[list[dict]], top_k: int) -> list[dict]:
-    """RRF các biến thể; có đoạn sai đối tượng thì giữ trọn tập, ưu tiên rồi mới cắt ``top_k``.
+    """RRF các biến thể; có đoạn sai đối tượng thì giữ trọn tập, ưu tiên đối tượng rồi mới cắt.
 
-    Không có đoạn sai đối tượng (kho chưa có ``audiences``) thì gọi đúng tham số như cũ.
+    Không có đoạn sai đối tượng (kho chưa có ``audiences``) thì cắt ``top_k`` trước rồi mới ưu
+    tiên: cùng tập đoạn, chỉ đổi thứ tự để văn bản chính thức lên trước (ticket 09).
     """
     if not any(has_mismatch(results) for results in result_sets):
-        return fuse_multi_query_results(result_sets, top_k=top_k)
+        return prioritize(fuse_multi_query_results(result_sets, top_k=top_k))
     total = sum(len(results) for results in result_sets)
     fused = fuse_multi_query_results(result_sets, top_k=max(total, top_k))
-    return prioritize(fused)[:top_k]
+    return prioritized_cut(fused, top_k)
 
 
 def _merge_prioritized(result_sets: list[list[dict]], top_k: int) -> list[dict]:
-    """Trộn round-robin các tập đã ưu tiên; có đoạn sai đối tượng thì ưu tiên lại rồi cắt."""
+    """Trộn round-robin các tập đã ưu tiên đối tượng; có đoạn sai đối tượng thì ưu tiên lại rồi cắt.
+
+    Không có đoạn sai đối tượng thì cắt ``top_k`` trước rồi mới ưu tiên, để ưu tiên văn bản chính
+    thức vẫn đổi thứ tự mà không đổi tập đoạn (ticket 09).
+    """
     if not any(has_mismatch(results) for results in result_sets):
-        return merge_decomposed_results(result_sets, top_k=top_k)
+        return prioritize(merge_decomposed_results(result_sets, top_k=top_k))
     total = sum(len(results) for results in result_sets)
     merged = merge_decomposed_results(result_sets, top_k=max(total, top_k))
-    return prioritize(merged)[:top_k]
+    return prioritized_cut(merged, top_k)
 
 
 def _chunk_key(context: dict) -> str:

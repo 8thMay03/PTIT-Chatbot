@@ -145,6 +145,19 @@ def test_audience_priority_flag_persists_and_survives_restart(admin_client, conf
     assert admin_client.get("/api/config").json()["experiment"]["audience_priority_enabled"] is enabled
 
 
+def test_group_selection_threshold_persists_and_survives_restart(admin_client, config_store_db) -> None:
+    """QT2: ngưỡng chọn nhóm đặt được qua PUT /config và còn sau khi khởi động lại."""
+    value = _different("retrieval_min_group_vector_score", 0.33, 0.44)
+
+    response = admin_client.put("/api/config", json={"guardrails": {"min_group_vector_score": value}})
+    assert response.status_code == 200, response.text
+    assert _rows(config_store_db)["retrieval_min_group_vector_score"].value == value
+    assert settings.retrieval_min_group_vector_score == value
+
+    assert _simulate_restart() == ["retrieval_min_group_vector_score"]
+    assert admin_client.get("/api/config").json()["guardrails"]["min_group_vector_score"] == value
+
+
 def test_query_decomposition_flags_persist_and_survive_restart(admin_client, config_store_db) -> None:
     enabled = not _INITIAL_SETTINGS["query_decomposition_enabled"]
     max_queries = _different("query_decomposition_max_queries", 2, 5)
@@ -587,3 +600,48 @@ def test_reset_clears_tuning_overrides(admin_client, config_store_db) -> None:
     assert response.status_code == 200
     assert _rows(config_store_db) == {}
     assert settings.llm_turn_deadline_seconds == Settings().llm_turn_deadline_seconds
+
+
+# ==========================================
+# A1: cờ cải tiến lõi RAG (tab Tham số)
+# ==========================================
+def test_a1_flags_persist_and_survive_restart(admin_client, config_store_db) -> None:
+    expected = {
+        "bm25_segmentation_enabled": not _INITIAL_SETTINGS["bm25_segmentation_enabled"],
+        "official_priority_enabled": not _INITIAL_SETTINGS["official_priority_enabled"],
+        "advisory_enabled": not _INITIAL_SETTINGS["advisory_enabled"],
+    }
+    response = admin_client.put(
+        "/api/config",
+        json={
+            "retrieval": {
+                "bm25_segmentation_enabled": expected["bm25_segmentation_enabled"],
+                "official_priority_enabled": expected["official_priority_enabled"],
+            },
+            "answer": {"advisory_enabled": expected["advisory_enabled"]},
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    rows = _rows(config_store_db)
+    assert {field: rows[field].value for field in expected} == expected
+
+    applied = _simulate_restart()
+    assert set(applied) == set(expected)
+    assert {field: getattr(settings, field) for field in expected} == expected
+    assert response.json()["retrieval"]["bm25_segmentation_enabled"] is expected["bm25_segmentation_enabled"]
+    assert response.json()["answer"]["advisory_enabled"] is expected["advisory_enabled"]
+
+
+def test_a1_flags_reset_to_defaults(admin_client, config_store_db) -> None:
+    admin_client.put(
+        "/api/config",
+        json={"retrieval": {"bm25_segmentation_enabled": not _INITIAL_SETTINGS["bm25_segmentation_enabled"]}},
+    )
+    assert "bm25_segmentation_enabled" in _rows(config_store_db)
+
+    response = admin_client.post("/api/config/reset")
+
+    assert response.status_code == 200
+    assert _rows(config_store_db) == {}
+    assert settings.bm25_segmentation_enabled is _INITIAL_SETTINGS["bm25_segmentation_enabled"]

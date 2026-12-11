@@ -104,7 +104,7 @@ Cách viết nhận xét (chỉ những gì số cho phép):
 - b) **Giao diện** (2.3.4 hứa "so sánh theo bảng tiêu chí khảo sát ở Chương 3"; Chương 1 chưa có bảng này). Tiêu chí lấy từ mục tiêu giao diện ở 1.1.3 và yêu cầu 2.3.4, không thêm tiêu chí khác: (1) ưu tiên màn hình điện thoại; (2) nhúng được vào ứng dụng của trường; (3) nguồn trích dẫn bấm xem được đoạn gốc; (4) câu hỏi gợi ý dạng nút bấm; (5) lịch sử hội thoại; (6) hiển thị dần câu trả lời; (7) trạng thái riêng khi đang tải, mất kết nối, lỗi máy chủ.
   Phía hệ thống (đã kiểm trên giao diện thật, ảnh mục 3): đạt cả 7 tiêu chí; tiêu chí (2) mới kiểm bằng trình duyệt mô phỏng WebView, chưa kiểm trên điện thoại thật.
   Phía S-Link: `[CHỜ: Khánh khảo sát giao diện S-Link theo 7 tiêu chí, kèm ảnh chụp]`. Viết dạng bảng tiêu chí × (S-Link, hệ thống).
-**3.5.7 Phân tích trường hợp sai.** Có một ca đã biết: câu hỏi điểm cá nhân không bị từ chối (QT7). `[CHỜ: các ca sai từ lượt đo chính]`.
+**3.5.7 Phân tích trường hợp sai.** Có một ca đã biết: câu hỏi điểm cá nhân không bị từ chối (QT7) — **nay đã từ chối đúng**, xem mục 6b. `[CHỜ: các ca sai từ lượt đo chính]`.
 
 ## 6. Hạn chế (cho 3.6 và Phần kết luận) — chỉ ghi các điểm sau
 - Chưa tạo bộ đoạn chia cố định nên chưa so được với RAG cơ bản đúng nghĩa.
@@ -116,6 +116,34 @@ Cách viết nhận xét (chỉ những gì số cho phép):
 - Một số trạng thái lưu trong bộ nhớ máy chủ nên chỉ đúng khi chạy một tiến trình.
 - Nạp tài liệu mới chưa hủy câu trả lời đệm cùng nhóm tri thức (chỉ hủy theo tài liệu); kích hoạt bản mới khi cập nhật phiên bản chưa gộp trong một giao dịch.
 Danh sách này thu hẹp dần khi các việc trong checklist chung hoàn thành; Claude Code cập nhật file này, Cowork chỉ lấy bản mới nhất.
+
+### 6b. A1 đã làm (2026-12-11) — các dòng hạn chế ở trên nay đã sai
+
+Nhánh `feat/a1-rag-core`. Mỗi cải tiến có cờ riêng trên tab Tham số nên 3.5.3 bật/tắt được từng cái một. **Chỉ sửa tài liệu trong repo; nội dung quyển do nhóm viết cập nhật.**
+
+| Dòng hạn chế cũ | Trạng thái | Ticket | Bằng chứng / nơi cài đặt |
+|---|---|---|---|
+| "Chưa tạo bộ đoạn chia cố định…" | Đã xử lý từ trước | ngoài A1 | `CHUNK_STRATEGY` (`app/ingestion/chunker.py`), truy xuất lọc theo chiến lược |
+| "Chưa ưu tiên theo khóa/ngành…" (vế đầu) | Đã xử lý từ trước | PR #117 | `AUDIENCE_PRIORITY_ENABLED`, `app/retrieval/audience.py` |
+| "…chưa yêu cầu LLM nêu đối tượng áp dụng…" | Đã xử lý | 05 | `AUDIENCE_CONTEXT_ENABLED`, `app/generation/prompts.py` (`build_context_prompt`) |
+| "…khuyến cáo đối chiếu văn bản gốc (QT4, QT5)" | Đã xử lý | 06 | `ADVISORY_ENABLED`, `app/generation/answer_control.py` (`ADVISORY`, `build_advisory`) |
+| "Chưa từ chối câu đòi dữ liệu cá nhân (QT7)" | Đã xử lý | 03 | `app/guardrails/patterns.py` (nhóm `personal_data`/`transaction`), `app/guardrails/refusal.py` |
+| "BM25 chưa tách từ tiếng Việt" | Đã xử lý | 07 | `BM25_SEGMENTATION_ENABLED`, `app/retrieval/tokenization.py`, cột `chunks.tokenized_text` |
+| "…xếp hạng lại mặc định chưa dùng cross-encoder" | Đã xử lý | 08 | `RERANKER_PROVIDER=cross-encoder`, `app/core/config.py` |
+| "Khi Dịch vụ LLM lỗi, hệ thống trả các đoạn liên quan thay vì chỉ báo lỗi" | Đã xử lý | 04 | nhánh extractive đã bỏ; `app/generation/llm.py` ném lỗi, route trả `answer_status=error` |
+| "Chưa phân biệt bản scan" | Đã xử lý | 12, 15 | `SCAN_DETECTION_ENABLED`, `app/parsers/scanned.py` (30 ký tự/trang), OCR theo từng lượt parse |
+| (chưa có dòng) Câu không đủ căn cứ đoán bừa phòng ban | Đã xử lý | 11 | `RETRIEVAL_MIN_GROUP_VECTOR_SCORE` = 0.36, `select_group_document_id` |
+| "…tài liệu dài dễ chạm hạn mức của dịch vụ nhúng" | **Vẫn còn** | — | ngoài phạm vi A1 |
+| "Một số trạng thái lưu trong bộ nhớ máy chủ…" | **Vẫn còn** | — | ngoài phạm vi A1 (ticket 15 không đổi) |
+| "Nạp tài liệu mới chưa hủy câu trả lời đệm cùng nhóm…" | Đã xử lý từ trước | Đợt 1 của Ngọc | `app/cache/answer_cache.py`, `invalidate_cache_for_document_groups` |
+
+Giá trị đã chốt để chép vào 3.2.5/3.6 (cùng bảng ở `.scratch/a1-loi-rag/spec.md`):
+
+- Câu từ chối QT7: "Trợ lý không tra cứu điểm, lịch thi cá nhân hay công nợ, và không thực hiện đăng ký học phần, nộp đơn hay thanh toán. Bạn xem trên cổng thông tin đào tạo (QLDT) hoặc liên hệ Phòng Đào tạo / Phòng Công tác sinh viên / Phòng Tài chính kế toán."
+- Câu khuyến cáo QT5: "Lưu ý: thông tin trên chỉ mang tính tham khảo và có thể thay đổi. Bạn hãy đối chiếu văn bản gốc trước khi thực hiện các thủ tục quan trọng."
+- Từ điển viết tắt: 32 mục (7 mục cũ + 25 mục miền PTIT), **không** có `hp`, `tc` vì đa nghĩa trong kho thật.
+- Số N của bản scan: **30 ký tự/trang**, trung bình trên 5 trang đầu.
+- Ngưỡng chọn nhóm (QT2): **0.36**, luôn thấp hơn ngưỡng căn cứ (0.37 với `text-embedding-3-small`); đo trên `ptit_no_answer_56` + `ptit_d26_v2` với `qwen3-embedding:0.6b`.
 
 ## 7. Lời nhắn dán cho Cowork
 > Tiếp tục quyển từ `documents/quyen/Quyen_do_an_lan1.docx` (Chương 1, 2 giữ nguyên). Đọc `documents/quyen/quyet-dinh-viet-quyen.md` và `documents/quyen/ke-hoach-chuong-3.md`, dùng skill `create-docs`. Viết Chương 3 theo đúng mục lục và Phần kết luận, **chỉ dùng dữ kiện trong `ke-hoach-chuong-3.md`**; chỗ thiếu ghi `[CHỜ: …]` in đậm. Chèn ảnh từ `documents/quyen/anh-chuong-3/`. Không đọc code. Lưu thành `documents/quyen/Quyen_do_an_lan2_nhap.docx`.

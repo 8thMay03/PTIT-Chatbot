@@ -1,4 +1,4 @@
-"""Kiểm soát câu trả lời sau khi sinh (CN14): QT1 trích dẫn, QT2 phòng ban, câu hỏi liên quan (CN04)."""
+"""Kiểm soát câu trả lời sau khi sinh (CN14): QT1 trích dẫn, QT2 phòng ban, QT5 khuyến cáo, câu hỏi liên quan (CN04)."""
 
 from __future__ import annotations
 
@@ -11,9 +11,33 @@ from app.core.config import settings
 from app.generation.citations import public_citations
 from app.generation.rag_chain import ANSWERED, NO_CONTEXT
 from app.generation.refusal import CITATION_RE, NO_CONTEXT_ANSWER, is_refusal
+from app.guardrails.normalization import strip_accents
 from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_llm_provider
 
 logger = logging.getLogger(__name__)
+
+# QT5: câu khuyến cáo cố định, nối **bằng code** ở cuối câu trả lời cho chủ đề quan trọng.
+# Hai dòng trống để markdown hiển thị thành đoạn riêng, không dính vào câu cuối của LLM.
+ADVISORY = (
+    "\n\nLưu ý: thông tin trên chỉ mang tính tham khảo và có thể thay đổi. "
+    "Bạn hãy đối chiếu văn bản gốc trước khi thực hiện các thủ tục quan trọng."
+)
+
+# Chủ đề quan trọng (học phí, lệ phí, hạn nộp, thời hạn, điều kiện tốt nghiệp) cùng các cách
+# viết thường gặp. So khớp trên bản **bỏ dấu**, nên "hoc phi" cũng kích hoạt như "học phí".
+# Biên ``\b`` chặn khớp một phần của từ khác (ví dụ "học phần" không phải "học phí").
+_ADVISORY_PATTERNS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"\bhoc phi\b",
+        r"\ble phi\b",
+        r"\bhan nop\b",
+        r"\bhan dong\b",
+        r"\bthoi han\b",
+        r"\bdieu kien (?:xet )?tot nghiep\b",
+        r"\bxet tot nghiep\b",
+    )
+)
 
 RELATED_PROMPT = (
     "Bạn gợi ý câu hỏi tiếp theo cho sinh viên PTIT. Dựa trên câu hỏi và câu trả lời dưới đây, "
@@ -32,8 +56,49 @@ def no_context_answer(department: str | None = None, contact: str | None = None)
     return f"{NO_CONTEXT_ANSWER} Bạn vui lòng liên hệ {where} để được hỗ trợ."
 
 
+def select_group_document_id(selected_chunks: list[dict] | None, threshold: float | None) -> str | None:
+    """Tài liệu quyết định nhóm cho câu không đủ căn cứ (QT2), hoặc ``None`` = nhóm mặc định.
+
+    Hàm thuần: đọc **đoạn đứng đầu** của danh sách đã xếp hạng lại (không phải danh sách ứng
+    viên thô, để đoạn bị xếp hạng lại hay ưu tiên loại bỏ xuống dưới không quyết định phòng ban).
+    Đoạn đó đạt ``threshold`` (ngưỡng chọn nhóm, luôn thấp hơn ngưỡng căn cứ) thì lấy nhóm của nó;
+    không có đoạn, đoạn thiếu điểm vector, hoặc dưới ngưỡng thì trả ``None`` để dùng nhóm mặc định.
+    """
+    if not selected_chunks:
+        return None
+    document_id = (selected_chunks[0] or {}).get("document_id")
+    vector_score = (selected_chunks[0] or {}).get("vector_score")
+    if not document_id or vector_score is None or threshold is None:
+        return None
+    return str(document_id) if float(vector_score) >= float(threshold) else None
+
+
 def valid_citation_ids(contexts: list[dict]) -> set[int]:
     return {citation["citation_id"] for citation in public_citations(contexts)}
+
+
+def build_advisory(question: str, contexts: list[dict], status: str | None) -> str | None:
+    """Câu khuyến cáo QT5 cần nối vào câu trả lời, hoặc ``None``.
+
+    Hàm thuần: chạm danh sách từ khóa quan trọng (học phí, lệ phí, hạn nộp, thời hạn, điều kiện
+    tốt nghiệp) ở **câu hỏi hoặc các đoạn đã dùng**. Chỉ nối khi đã trả lời được: câu không đủ
+    căn cứ, câu bị từ chối và lượt lỗi không có gì để đối chiếu. So khớp không phân biệt dấu.
+    """
+    if not settings.advisory_enabled or status != ANSWERED:
+        return None
+    if _touches_sensitive_topic(question):
+        return ADVISORY
+    return ADVISORY if any(_touches_sensitive_topic(_context_text(context)) for context in contexts) else None
+
+
+def _context_text(context: dict) -> str:
+    """Phần chữ của đoạn đã dùng để dò từ khóa (không dò id hay tên tệp)."""
+    return str(context.get("text") or context.get("evidence_text") or "")
+
+
+def _touches_sensitive_topic(text: str) -> bool:
+    normalized = " ".join(strip_accents(str(text or "")).casefold().split())
+    return any(pattern.search(normalized) for pattern in _ADVISORY_PATTERNS)
 
 
 def classify_answer(answer: str, contexts: list[dict]) -> tuple[str, bool]:

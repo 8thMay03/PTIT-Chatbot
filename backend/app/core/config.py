@@ -171,6 +171,10 @@ class Settings(BaseSettings):
         alias="CONVERTED_DOCUMENTS_PATH",
     )
     docling_ocr_enabled: bool = Field(default=False, alias="DOCLING_OCR_ENABLED")
+    # A1 (ticket 12): tự nhận diện bản scan bằng mật độ lớp chữ của PDF, rồi bật OCR cho riêng
+    # lượt parse đó. Tắt = không dò, tài liệu giữ cờ đang có và parse theo công tắc OCR chung
+    # (hành vi trước A1) — để đo được "có/không tự nhận diện" trên cùng một tệp.
+    scan_detection_enabled: bool = Field(default=True, alias="SCAN_DETECTION_ENABLED")
     docling_device: str = Field(default="auto", alias="DOCLING_DEVICE")
     # LlamaParse (LlamaCloud) is an optional, admin-selected alternative to Docling.
     llamaparse_enabled: bool = Field(default=False, alias="LLAMAPARSE_ENABLED")
@@ -212,6 +216,14 @@ class Settings(BaseSettings):
     # Confidence gate (RAG-18, app.generation.confidence). Ngưỡng vector/rerank để trống thì
     # dùng bảng hiệu chỉnh theo model; giá trị cũ 0.30 của vector được coi là chưa đặt.
     retrieval_min_vector_score: float | None = Field(default=None, alias="RETRIEVAL_MIN_VECTOR_SCORE")
+    # QT2: ngưỡng **chọn nhóm** cho câu không đủ căn cứ, áp lên điểm vector của đoạn đứng đầu
+    # (đã xếp hạng lại). Phải thấp hơn ngưỡng căn cứ, nếu không nhánh đoán nhóm không bao giờ
+    # chạy: 0.36 là giá trị cao nhất còn dưới ngưỡng hiệu chỉnh của `text-embedding-3-small`
+    # (0.37) mà vẫn đoán đúng nhóm cho mọi câu trong miền của bộ điều chỉnh. Đo lại bằng
+    # `python -m evaluation.confidence --sweep` khi đổi model nhúng (thang cosine khác nhau).
+    retrieval_min_group_vector_score: float = Field(
+        default=0.36, ge=-1.0, le=1.0, alias="RETRIEVAL_MIN_GROUP_VECTOR_SCORE"
+    )
     retrieval_min_bm25_norm_score: float = Field(
         default=0.25, ge=0, le=1, alias="RETRIEVAL_MIN_BM25_NORM_SCORE"
     )
@@ -247,7 +259,10 @@ class Settings(BaseSettings):
         alias="CONVERSATION_MEMORY_MAX_CHARS",
     )
     reranker_enabled: bool = Field(default=True, alias="RERANKER_ENABLED")
-    reranker_provider: str = Field(default="heuristic", alias="RERANKER_PROVIDER")
+    # A1 (CN12): cross-encoder là bộ xếp hạng lại mặc định, model dưới đây đã có ngưỡng
+    # hiệu chỉnh trong bảng RERANK_THRESHOLDS. ``heuristic`` và các provider API vẫn chọn
+    # được trên trang quản trị; cấu hình đã lưu ở runtime config thắng giá trị này.
+    reranker_provider: str = Field(default="cross-encoder", alias="RERANKER_PROVIDER")
     reranker_model: str = Field(
         default="cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
         alias="RERANKER_MODEL",
@@ -269,6 +284,18 @@ class Settings(BaseSettings):
     # QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (không lọc cứng). Tắt để so với RAG
     # cơ bản; kho không có dòng `audiences` thì cờ không đổi kết quả truy xuất.
     audience_priority_enabled: bool = Field(default=True, alias="AUDIENCE_PRIORITY_ENABLED")
+    # A1 (QT4): ba dòng `Văn bản` / `Ngày ban hành` / `Đối tượng áp dụng` mỗi đoạn, dòng hồ sơ
+    # sinh viên và hai yêu cầu trả lời mới trong prompt. Tắt = prompt cũ, để bảng 3.5.3 đo được
+    # riêng phần ngữ cảnh đối tượng (đổi prompt là đổi văn bản câu trả lời).
+    audience_context_enabled: bool = Field(default=True, alias="AUDIENCE_CONTEXT_ENABLED")
+    # A1: tách từ tiếng Việt cho chỉ mục từ khóa (BM25). Tắt thì tách theo khoảng trắng như
+    # RAG cơ bản, để bảng 3.5.3 đo được từng cải tiến một.
+    bm25_segmentation_enabled: bool = Field(default=True, alias="BM25_SEGMENTATION_ENABLED")
+    # A1: đưa đoạn từ văn bản chính thức lên trước đoạn không chính thức (sắp xếp ổn định,
+    # không lọc). Tắt để so với RAG cơ bản.
+    official_priority_enabled: bool = Field(default=True, alias="OFFICIAL_PRIORITY_ENABLED")
+    # A1 (QT5): nối câu khuyến cáo đối chiếu văn bản gốc cho chủ đề quan trọng.
+    advisory_enabled: bool = Field(default=True, alias="ADVISORY_ENABLED")
     retrieval_mode: Literal["vector", "bm25", "hybrid"] = Field(default="hybrid", alias="RETRIEVAL_MODE")
     chunk_strategy: Literal["fixed", "legal"] = Field(default="legal", alias="CHUNK_STRATEGY")
     cache_enabled: bool = Field(default=True, alias="CACHE_ENABLED")
@@ -685,6 +712,11 @@ def get_runtime_config_dict() -> dict:
             "hybrid_folded_vector_weight": settings.hybrid_folded_vector_weight,
             "hybrid_candidate_multiplier": settings.hybrid_candidate_multiplier,
             "hybrid_rrf_k": settings.hybrid_rrf_k,
+            # A1: tách từ tiếng Việt cho BM25 và ưu tiên văn bản chính thức (tab Tham số).
+            "bm25_segmentation_enabled": settings.bm25_segmentation_enabled,
+            "official_priority_enabled": settings.official_priority_enabled,
+            # A1 (QT4, ticket 15): nêu đối tượng áp dụng trong prompt (tab Tham số).
+            "audience_context_enabled": settings.audience_context_enabled,
         },
         "reranker": {
             "enabled": settings.reranker_enabled,
@@ -714,6 +746,8 @@ def get_runtime_config_dict() -> dict:
             "scope_enabled": settings.guardrail_scope_enabled,
             # Ngưỡng hiệu lực (bảng theo model hoặc ghi đè); None khi model chưa hiệu chỉnh.
             "min_vector_score": gate.min_vector_score,
+            # QT2: ngưỡng chọn nhóm cho câu không đủ căn cứ (luôn thấp hơn ngưỡng trên).
+            "min_group_vector_score": settings.retrieval_min_group_vector_score,
             "min_bm25_score": settings.retrieval_min_bm25_score,
             "min_bm25_norm_score": gate.min_bm25_norm_score,
             "min_bm25_folded_norm_score": gate.min_bm25_folded_norm_score,
@@ -737,8 +771,11 @@ def get_runtime_config_dict() -> dict:
             "reasoning_stream_enabled": settings.llm_reasoning_stream_enabled,
             "related_questions_count": settings.related_questions_count,
             "cache_ttl_days": settings.cache_ttl_days,
+            # A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc (tab Tham số).
+            "advisory_enabled": settings.advisory_enabled,
         },
-        # Chỉ đọc: đặt trong `.env`, có hiệu lực ở lần chia đoạn sau (POST /api/ingest/chunk).
+        # Phần lớn chỉ đọc: đặt trong `.env`, có hiệu lực ở lần chia đoạn sau (POST /api/ingest/chunk).
+        # Riêng `scan_detection_enabled` chỉnh được ở tab Tham số.
         "chunking": {
             "chunk_size": settings.chunk_size,
             "chunk_overlap": settings.chunk_overlap,
@@ -746,6 +783,8 @@ def get_runtime_config_dict() -> dict:
             "child_chunk_size": settings.child_chunk_size,
             "child_chunk_overlap": settings.child_chunk_overlap,
             "min_child_chunk_chars": settings.min_child_chunk_chars,
+            # A1: tự nhận diện bản scan (tab Tham số); các trường còn lại chỉ đọc.
+            "scan_detection_enabled": settings.scan_detection_enabled,
             "applies": "next_chunk",
         },
         "tuning_defaults": {key: code_default(field) for key, field in TUNING_FIELDS.items()},
@@ -790,6 +829,15 @@ class TunableRange(NamedTuple):
 # Trường thêm vào PUT /config cùng tab Tham số. Sai kiểu/miền thì từ chối cả request (422);
 # các trường cũ (top_k, multi_query_count, ...) vẫn kẹp về biên như trước.
 TUNABLE_RANGES: dict[tuple[str, str], TunableRange] = {
+    # A1: ba cờ cải tiến của lõi RAG, cùng kiểu với cờ ưu tiên đối tượng áp dụng nhưng đặt ở
+    # tab Tham số để nhóm đo bật/tắt từng bước của bảng 3.5.3.
+    ("retrieval", "bm25_segmentation_enabled"): TunableRange("bm25_segmentation_enabled", bool),
+    ("retrieval", "official_priority_enabled"): TunableRange("official_priority_enabled", bool),
+    ("retrieval", "audience_context_enabled"): TunableRange("audience_context_enabled", bool),
+    # A1: tự nhận diện bản scan thuộc bước nạp → khối `chunking`, nhưng vẫn chỉnh được ở tab
+    # Tham số để đo "có/không tự nhận diện" trên cùng một tệp. Các trường chunking khác chỉ đọc.
+    ("chunking", "scan_detection_enabled"): TunableRange("scan_detection_enabled", bool),
+    ("answer", "advisory_enabled"): TunableRange("advisory_enabled", bool),
     ("retrieval", "hybrid_folded_vector_weight"): TunableRange(
         "hybrid_folded_vector_weight", float, 0.0, 1.0, nullable=True
     ),
@@ -806,6 +854,11 @@ TUNABLE_RANGES: dict[tuple[str, str], TunableRange] = {
     ("answer", "reasoning_stream_enabled"): TunableRange("llm_reasoning_stream_enabled", bool),
     ("answer", "related_questions_count"): TunableRange("related_questions_count", int, 0, 5),
     ("answer", "cache_ttl_days"): TunableRange("cache_ttl_days", int, 1, 90),
+    # QT2: ngưỡng chọn nhóm cho câu không đủ căn cứ (điểm vector đoạn đứng đầu). Ngưỡng căn cứ
+    # dùng `guardrails.min_vector_score`; ngưỡng này phải thấp hơn để nhánh đoán nhóm còn chạy.
+    ("guardrails", "min_group_vector_score"): TunableRange(
+        "retrieval_min_group_vector_score", float, 0.0, 1.0
+    ),
 }
 
 # Mọi trường của tab Tham số ("<khối>.<khóa>" của GET /config → trường Settings), để trả

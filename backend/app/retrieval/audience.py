@@ -19,17 +19,17 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from app.core.config import settings
+from app.retrieval.priority import order_contexts
+
 MATCH = "match"
 GENERAL = "general"
 MISMATCH = "mismatch"
 
-# Thứ hạng khi sắp xếp: đoạn khớp và đoạn áp dụng chung giữ nguyên thứ tự liên quan gốc
-# (RRF/reranker/round-robin); chỉ hạ đoạn của khóa/ngành khác xuống cuối.
-_LEVEL_ORDER = {MATCH: 0, GENERAL: 0, MISMATCH: 1}
-
-# Bậc riêng cho ``classify``: khác ``_LEVEL_ORDER`` ở chỗ ``general`` phải THUA ``match``
-# (AC-02: match > general > mismatch). Dùng chung bảng có ``general == match`` thì dòng
-# ``(None, None)`` đứng trước dòng khớp sẽ giữ ``best = general`` và che mất ``match``.
+# Bậc riêng cho ``classify``: ``general`` phải THUA ``match`` (AC-02: match > general > mismatch).
+# Bảng bậc dùng khi sắp xếp nằm ở ``app.retrieval.priority`` (ở đó general == match để không đè thứ
+# tự liên quan gốc); dùng chung bảng đó thì dòng ``(None, None)`` đứng trước dòng khớp sẽ giữ
+# ``best = general`` và che mất ``match``.
 _CLASSIFY_RANK = {MATCH: 0, GENERAL: 1, MISMATCH: 2}
 
 # Khóa trong miền năm của dữ liệu (2015..2035): D20, K2021, "khóa 22". Biên ``(?!\w)`` chặn
@@ -290,13 +290,38 @@ def annotate(contexts: list[dict], rows_by_document: dict[str, list[dict]], targ
 
 
 def prioritize(contexts: list[dict]) -> list[dict]:
-    """Đưa đoạn ``mismatch`` xuống sau đoạn ``match``/``general``, sắp xếp ổn định.
+    """Ưu tiên đối tượng áp dụng (khóa chính) và văn bản chính thức (khóa phụ).
 
-    Không đẩy ``match`` lên trên ``general`` để không đè thứ tự liên quan của RRF/reranker.
-    Đoạn thiếu nhãn (không có đích so khớp) coi như ``general`` nên gọi trên tập không có
-    ``mismatch`` là no-op.
+    Chỉ là một lời gọi ``priority.order_contexts`` để mọi đường ưu tiên của lượt dùng chung một
+    quy tắc: đoạn khớp/áp dụng chung đứng trước đoạn của khóa, ngành khác, và trong mỗi nhóm thì
+    đoạn từ văn bản chính thức đứng trước. Không đẩy ``match`` lên trên ``general`` để không đè thứ
+    tự liên quan của RRF/reranker; tắt ``OFFICIAL_PRIORITY_ENABLED`` thì chỉ còn bước đối tượng.
     """
-    return sorted(contexts, key=lambda context: _LEVEL_ORDER.get(context.get("audience_match"), 0))
+    return order_contexts(
+        contexts,
+        official=settings.official_priority_enabled,
+        audience=True,
+    )
+
+
+def audience_first(contexts: list[dict]) -> list[dict]:
+    """Chỉ đẩy đoạn sai đối tượng xuống, không đụng tới văn bản chính thức.
+
+    Dùng cho mọi bước còn cắt hoặc trộn về sau (round-robin, RRF): ưu tiên văn bản chính thức ở
+    đó sẽ đổi tập đoạn được giữ lại, trong khi nó chỉ được phép đổi thứ tự trong ``top_k``.
+    """
+    return order_contexts(contexts, official=False, audience=True)
+
+
+def prioritized_cut(contexts: list[dict], top_k: int) -> list[dict]:
+    """Sắp theo đối tượng trên cả tập → cắt ``top_k`` → mới ưu tiên văn bản chính thức.
+
+    Đối tượng áp dụng được phép kéo đoạn đúng khóa/ngành từ ngoài ``top_k`` vào (Q-5, Q-8); văn
+    bản chính thức thì không (ticket 09): sắp cả hai khóa rồi mới cắt thì một đoạn không chính
+    thức nằm trong ``top_k`` bị đoạn chính thức hạng thấp hơn đẩy ra. Tập không có đoạn sai đối
+    tượng thì bước đầu là no-op, nên hàm này bằng ``prioritize(contexts[:top_k])``.
+    """
+    return prioritize(audience_first(contexts)[:top_k])
 
 
 def has_mismatch(contexts: Iterable[dict]) -> bool:

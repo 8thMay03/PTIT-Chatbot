@@ -81,7 +81,7 @@ async def test_stream_providers_error_before_first_token_emits_error_and_saves_e
 
     monkeypatch.setattr(routes, "add_message", capture_add_message)
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         if False:
             yield StreamDelta(kind=CONTENT_DELTA, text="")
         raise LLMStreamError("LLM streaming failed: HTTPStatusError (HTTP 503)", status_code=503)
@@ -109,7 +109,7 @@ async def test_stream_forwards_reasoning_effort_to_generation(monkeypatch) -> No
     _prepare(monkeypatch, stored_messages)
     received: list[str | None] = []
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         received.append(reasoning_effort)
         yield StreamDelta(kind=CONTENT_DELTA, text="Học phí [1]")
 
@@ -133,7 +133,7 @@ async def test_stream_providers_error_after_tokens_emits_error_event_without_fal
     stored_messages: list[dict] = []
     _prepare(monkeypatch, stored_messages)
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Học ")
         yield StreamDelta(kind=CONTENT_DELTA, text="phí ")
         raise LLMStreamError("LLM streaming failed: boom")
@@ -179,7 +179,7 @@ async def test_stream_emits_step_events_and_persists_timeline(monkeypatch) -> No
     monkeypatch.setattr(
         routes,
         "stream_answer_deltas_with_llm",
-        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None: iter(
+        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None: iter(
             [StreamDelta(kind=CONTENT_DELTA, text="Trả lời [1]")]
         ),
     )
@@ -211,7 +211,7 @@ async def test_stream_emits_reasoning_events_and_persists_reasoning(monkeypatch)
     _prepare(monkeypatch, stored_messages)
     monkeypatch.setattr(routes.settings, "llm_reasoning_stream_enabled", True)
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=REASONING_DELTA, text="Người dùng hỏi học phí, ")
         yield StreamDelta(kind=REASONING_DELTA, text="tìm trong kho điều học phí.")
         yield StreamDelta(kind=CONTENT_DELTA, text="Trả lời [1]")
@@ -242,7 +242,7 @@ async def test_stream_hides_reasoning_when_disabled(monkeypatch) -> None:
     _prepare(monkeypatch, stored_messages)
     monkeypatch.setattr(routes.settings, "llm_reasoning_stream_enabled", False)
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=REASONING_DELTA, text="Suy luận bí mật")
         yield StreamDelta(kind=CONTENT_DELTA, text="Trả lời [1]")
 
@@ -262,7 +262,7 @@ async def _stream_answer(monkeypatch, llm_answer: str) -> tuple[dict, dict]:
     stored_messages: list[dict] = []
     _prepare(monkeypatch, stored_messages)
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text=llm_answer)
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", fake_stream)
@@ -287,7 +287,7 @@ async def test_stream_emits_replace_event_before_done(monkeypatch) -> None:
     stored_messages: list[dict] = []
     _prepare(monkeypatch, stored_messages)
 
-    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None):
+    def fake_stream(question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Câu trả lời không dẫn nguồn.")
 
     monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", fake_stream)

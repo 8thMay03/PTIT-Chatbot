@@ -22,6 +22,7 @@ const META: DocumentMetadata = {
   source: "Phòng Đào tạo",
   is_official: true,
   is_scanned: false,
+  is_scanned_source: "auto",
   issued_date: "2025-09-01",
   expiry_date: null,
   version: 1,

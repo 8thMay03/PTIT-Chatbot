@@ -20,6 +20,36 @@ ABBREVIATIONS = {
     "cpa": "điểm trung bình tích lũy cpa",
     "sv": "sinh viên",
     "gv": "giảng viên",
+    # Danh sách miền PTIT đã chốt với chủ dự án (7 mục cũ + 25 mục mới).
+    # KHÔNG thêm viết tắt đa nghĩa: khảo sát kho thật (1344 đoạn) cho thấy "hp" xuất hiện 6
+    # lần, tất cả là "Học phần (HP)" ở Điều 4, và "tc" xuất hiện 245 lần, tất cả là "Số TC"
+    # trong bảng kế hoạch học tập. Mở rộng "hp" thành "học phí" sẽ đẩy đúng đoạn sai vào
+    # ngữ cảnh. Câu viết tắt trần trụi để nguyên để bước viết lại bằng LLM (nếu có) xử lý.
+    "đatn": "đồ án tốt nghiệp",
+    "tttn": "thực tập tốt nghiệp",
+    "ktx": "ký túc xá",
+    "cntt": "công nghệ thông tin",
+    "attt": "an toàn thông tin",
+    "dtvt": "điện tử viễn thông",
+    "qldt": "quản lý đào tạo",
+    "cvht": "cố vấn học tập",
+    "đrl": "điểm rèn luyện",
+    "ncs": "nghiên cứu sinh",
+    "kqht": "kết quả học tập",
+    "bctt": "báo cáo thực tập",
+    "gvhd": "giảng viên hướng dẫn",
+    "gvcn": "giáo viên chủ nhiệm",
+    "kltn": "khóa luận tốt nghiệp",
+    "thpt": "trung học phổ thông",
+    "kthp": "kết thúc học phần",
+    "hk": "học kỳ",
+    "cnpm": "công nghệ phần mềm",
+    "httt": "hệ thống thông tin",
+    "ktpm": "kỹ thuật phần mềm",
+    "clc": "chất lượng cao",
+    "nvqs": "nghĩa vụ quân sự",
+    "vp1c": "văn phòng một cửa",
+    "ctđt": "chương trình đào tạo",
 }
 
 CONVERSATIONAL_PREFIXES = (

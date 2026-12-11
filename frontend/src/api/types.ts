@@ -168,6 +168,11 @@ export interface DocumentMetadata {
   source: string | null;
   is_official: boolean;
   is_scanned: boolean;
+  /**
+   * Nguồn của cờ bản scan: "manual" = admin đặt tay (thắng bộ dò ở lần parse sau),
+   * "auto" = để bộ dò tự nhận diện.
+   */
+  is_scanned_source: "manual" | "auto";
   issued_date: string | null;
   expiry_date: string | null;
   version: number;
@@ -182,6 +187,11 @@ export interface DocumentMetadataUpdate {
   source?: string;
   is_official?: boolean;
   is_scanned?: boolean;
+  /**
+   * "auto" trả cờ bản scan về cho bộ dò tự nhận diện ở lần parse sau.
+   * Không gửi thì cờ đặt tay chỉ được ghi khi `is_scanned` thật sự đổi giá trị.
+   */
+  is_scanned_source?: "manual" | "auto";
   issued_date?: string;
   expiry_date?: string;
   clear_expiry?: boolean;
@@ -400,6 +410,12 @@ export interface TuningConfig {
     hybrid_rrf_k: number;
     multi_query_count: number;
     query_decomposition_max_queries: number;
+    /** A1: tách từ tiếng Việt cho chỉ mục từ khoá; tắt = tách theo khoảng trắng. */
+    bm25_segmentation_enabled: boolean;
+    /** A1: đưa đoạn từ văn bản chính thức lên trước (sắp xếp ổn định, không lọc). */
+    official_priority_enabled: boolean;
+    /** A1 (QT4): nêu đối tượng áp dụng, tên văn bản, ngày ban hành trong prompt. */
+    audience_context_enabled: boolean;
   };
   reranker: {
     enabled: boolean;
@@ -414,6 +430,8 @@ export interface TuningConfig {
     scope_enabled: boolean;
     /** Ngưỡng hiệu lực (bảng hiệu chỉnh hoặc ghi đè); null khi chưa hiệu chỉnh/không áp dụng. */
     min_vector_score: number | null;
+    /** QT2: ngưỡng chọn nhóm cho câu không đủ căn cứ (luôn thấp hơn ngưỡng căn cứ). */
+    min_group_vector_score: number;
     min_bm25_norm_score: number;
     min_bm25_folded_norm_score: number | null;
     min_rerank_score: number | null;
@@ -428,6 +446,8 @@ export interface TuningConfig {
     reasoning_stream_enabled: boolean;
     related_questions_count: number;
     cache_ttl_days: number;
+    /** A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc khi chạm chủ đề quan trọng. */
+    advisory_enabled: boolean;
   };
   chunking: {
     chunk_size: number;
@@ -436,13 +456,15 @@ export interface TuningConfig {
     child_chunk_size: number;
     child_chunk_overlap: number;
     min_child_chunk_chars: number;
+    /** A1: tự nhận diện bản scan (trường duy nhất của khối này chỉnh được ở tab Tham số). */
+    scan_detection_enabled: boolean;
     applies: "next_chunk";
   };
   /** Mặc định code, khoá "<khối>.<khóa>". */
   tuning_defaults: Record<string, number | boolean | null>;
 }
 
-export type TuningBlock = "llm" | "retrieval" | "reranker" | "guardrails" | "conversation" | "answer";
+export type TuningBlock = "llm" | "retrieval" | "reranker" | "guardrails" | "conversation" | "answer" | "chunking";
 export type TuningValue = number | boolean | null;
 /** Body PUT /config của tab Tham số: chỉ các trường đã đổi. */
 export type TuningPayload = Partial<Record<TuningBlock, Record<string, TuningValue>>>;

@@ -144,6 +144,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `CHILD_CHUNK_SIZE` | `1024` | chỉ đọc | Kích thước đoạn con. |
 | `CHILD_CHUNK_OVERLAP` | `128` | chỉ đọc | Chồng lấp giữa các đoạn con. |
 | `MIN_CHILD_CHUNK_CHARS` | `120` | chỉ đọc | Độ dài tối thiểu (ký tự) của mỗi mảnh khi cắt đoạn cha/con, tránh sinh mảnh vụn. |
+| `SCAN_DETECTION_ENABLED` | `true` | Tham số | A1: trước khi parse một PDF, đọc lớp chữ (pypdf); trung bình dưới 30 ký tự/trang ở 5 trang đầu thì đánh dấu tài liệu là bản scan và bật OCR cho riêng lượt parse đó, rồi dừng ở `needs_review` chờ quản trị viên kiểm tra. Cờ đặt tay ở form tải lên/trang chi tiết thắng kết quả tự nhận diện. Tắt = không dò, tài liệu giữ cờ đang có và parse theo `DOCLING_OCR_ENABLED` như trước A1. Áp dụng ở lần parse sau. |
 
 ## Truy xuất (retrieval)
 
@@ -156,6 +157,9 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` | Tham số | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. Xem `documents/rag-eval/unaccented-query/`. |
 | `HYBRID_CANDIDATE_MULTIPLIER` | `4` | Tham số | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
 | `HYBRID_RRF_K` | `60` | Tham số | Hằng số `k` của Reciprocal Rank Fusion. |
+| `BM25_SEGMENTATION_ENABLED` | `true` | Tham số | Tách từ tiếng Việt (underthesea) cho chỉ mục từ khoá: từ ghép được cộng điểm như một token và cả âm tiết của nó, nên "học phần" không bị coi là hai từ rời. Tắt = tách theo khoảng trắng như RAG cơ bản. Đổi cờ cần dựng lại chỉ mục BM25 (lần tìm kế tiếp tự dựng). |
+| `OFFICIAL_PRIORITY_ENABLED` | `true` | Tham số | Sau xếp hạng lại và ưu tiên đối tượng áp dụng, sắp xếp ổn định để đoạn từ văn bản chính thức đứng trước đoạn không chính thức. Không phải bộ lọc: đoạn không chính thức vẫn còn trong danh sách. Tắt = bỏ bước ưu tiên. |
+| `AUDIENCE_CONTEXT_ENABLED` | `true` | Tham số | A1 (QT4): prompt sinh câu trả lời nêu tên văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn, thêm dòng hồ sơ sinh viên và yêu cầu trình bày theo từng trường hợp khi khóa/ngành khác nhau. Tắt = prompt cũ (không có ba dòng đó, không có hồ sơ), phần citation/an toàn/câu từ chối giữ nguyên; dùng để đo "RAG cơ bản" so với "có nêu đối tượng áp dụng". |
 | `QUERY_REWRITE_USE_LLM` | `false` | Chatbot | Viết lại câu hỏi bằng LLM (ngoài luật). |
 | `QUERY_CORRECTION_ENABLED` | `false` | Chatbot | Sửa chính tả/dấu bằng một lời gọi LLM trước bước viết lại; chỉ dùng kết quả khi gần câu gốc. |
 | `MULTI_QUERY_ENABLED` | `true` | Chatbot | Sinh nhiều biến thể truy vấn rồi trộn kết quả. |
@@ -172,7 +176,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
 | `RERANKER_ENABLED` | `true` | Chatbot | Bật bước xếp hạng lại. |
-| `RERANKER_PROVIDER` | `heuristic` | Mô hình | `heuristic` \| `cross-encoder` \| `rerank_api` (chuẩn Cohere, `POST {RERANKER_BASE_URL}/rerank`) \| `cohere` \| `jina` \| `voyage` \| `pinecone` (URL cố định, cần `RERANKER_API_KEY`) \| `tei` (Hugging Face TEI) \| `qwen` (DashScope). Thường chọn qua kho mô hình. Cross-encoder là thứ giúp gate từ chối > 80% câu không có đáp án (RAG-18). |
+| `RERANKER_PROVIDER` | `cross-encoder` | Mô hình | `cross-encoder` (mặc định, đúng CN12) \| `heuristic` \| `rerank_api` (chuẩn Cohere, `POST {RERANKER_BASE_URL}/rerank`) \| `cohere` \| `jina` \| `voyage` \| `pinecone` (URL cố định, cần `RERANKER_API_KEY`) \| `tei` (Hugging Face TEI) \| `qwen` (DashScope). Thường chọn qua kho mô hình. Cross-encoder là thứ giúp gate từ chối > 80% câu không có đáp án (RAG-18). |
 | `RERANKER_MODEL` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | Mô hình | Model reranker. |
 | `RERANKER_BASE_URL` | (trống) | Mô hình | `rerank_api`/`tei`: URL tới trước `/rerank`; `qwen`: URL tới `/api/v1`. Origin phải nằm trong `LLM_BASE_URL_ALLOWLIST`. |
 | `RERANKER_API_KEY` | (trống) | Mô hình | Khoá reranker API (gửi dạng `Authorization: Bearer`); bắt buộc với `cohere`/`jina`/`voyage`/`pinecone`/`qwen`. Khoá `qwen` chỉ dùng được ở vùng tạo ra nó. |
@@ -193,6 +197,7 @@ LLM chỉ được gọi khi mọi tín hiệu đã hiệu chỉnh vượt ngư�
 | `RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE` | `0.4` | Tham số | Ngưỡng BM25 trên chỉ mục bỏ dấu, chỉ có với câu gõ thiếu dấu; vượt ngưỡng thì qua kiểm tra từ khoá và bỏ ngưỡng cosine. Trống = tắt tín hiệu này. |
 | `RETRIEVAL_MIN_VECTOR_SCORE` | (trống) | Tham số | Ngưỡng cosine; trống = bảng hiệu chỉnh theo model trong `app/generation/confidence.py` (`text-embedding-3-small`: 0.37). Model chưa hiệu chỉnh thì bỏ tín hiệu vector kèm cảnh báo. Giá trị cũ `0.30` được coi là chưa đặt. |
 | `RETRIEVAL_MIN_RERANK_SCORE` | (trống) | Tham số | Ngưỡng logit cross-encoder; trống = bảng hiệu chỉnh (`cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`: −1.65). Reranker API chỉ dùng giá trị đặt tường minh; điểm `heuristic` là tương đối nên không bao giờ dùng ngưỡng. |
+| `RETRIEVAL_MIN_GROUP_VECTOR_SCORE` | `0.36` | Tham số | QT2: ngưỡng **chọn nhóm** cho câu không đủ căn cứ, áp lên điểm cosine của đoạn đứng đầu trong danh sách **đã xếp hạng lại**. Đoạn đạt ngưỡng thì câu trả lời chỉ phòng ban của nhóm chứa đoạn đó; dưới ngưỡng, thiếu điểm vector hoặc không có đoạn nào thì chỉ phòng ban của nhóm mặc định (`is_default`). Giá trị mặc định luôn **thấp hơn** ngưỡng căn cứ ở trên (ngưỡng hiệu chỉnh `text-embedding-3-small`: 0.37), có test khoá lại; đặt cao hơn qua `PUT /config` thì nhánh đoán nhóm gần như không chạy. |
 | `RETRIEVAL_MIN_BM25_SCORE` | `2.0` | API (cũ) | Đã ngừng dùng: BM25 thô phụ thuộc kích thước kho, gate không còn đọc. |
 
 ## Cờ thực nghiệm và tính năng chat
@@ -207,6 +212,7 @@ Cờ thực nghiệm (Bảng 2.25 của luận văn) bật/tắt từng cải ti
 | `AUDIENCE_PRIORITY_ENABLED` | `true` | Chatbot | QT4: sau khi hợp nhất kết quả, ưu tiên đoạn đúng khoá, ngành của sinh viên (đoạn khớp hoặc áp dụng chung đứng trước đoạn của khoá/ngành khác, không bỏ đoạn nào). Tắt = bỏ bước ưu tiên này. Kho chưa có dữ liệu `audiences` thì cờ không đổi kết quả. |
 | `CACHE_TTL_DAYS` | `7` | Tham số | Thời hạn cache (1..90 ngày). |
 | `RELATED_QUESTIONS_COUNT` | `3` | Tham số | Số câu hỏi liên quan sinh sau mỗi câu trả lời có căn cứ (CN04); 0 = tắt. |
+| `ADVISORY_ENABLED` | `true` | Tham số | QT5: nối câu khuyến cáo đối chiếu văn bản gốc khi câu hỏi hoặc các đoạn đã dùng chạm chủ đề quan trọng (học phí, lệ phí, hạn nộp, thời hạn, điều kiện tốt nghiệp). Khuyến cáo do code nối sau khi câu trả lời được phân loại là đã trả lời; câu không đủ căn cứ và câu bị từ chối không kèm. Tắt = không nối. |
 
 ## Đánh giá (Ragas)
 

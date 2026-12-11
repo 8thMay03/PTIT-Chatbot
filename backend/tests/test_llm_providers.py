@@ -506,7 +506,7 @@ def test_stream_answer_with_llm_uses_custom_provider() -> None:
     assert "".join(chunks).strip() == "Học phí"
 
 
-def test_answer_with_llm_falls_back_to_extractive_when_unconfigured() -> None:
+def test_answer_with_llm_raises_when_provider_is_unconfigured() -> None:
     contexts = [
         {
             "source_name": "handbook.md",
@@ -515,9 +515,10 @@ def test_answer_with_llm_falls_back_to_extractive_when_unconfigured() -> None:
             "text": "Nội dung học phí trích xuất.",
         }
     ]
-    answer = answer_with_llm("Học phí?", contexts, provider=UnconfiguredProvider())
-    assert answer.startswith("Chưa cấu hình mô hình ngôn ngữ (LLM)")
-    assert "Nội dung học phí trích xuất" in answer
+
+    # Ticket 04: không còn câu trả lời dự phòng extractive; lỗi để route lưu answer_status=error.
+    with pytest.raises(LLMConfigurationError):
+        answer_with_llm("Học phí?", contexts, provider=UnconfiguredProvider())
 
 
 class RecordingTemperatureProvider(BaseLLMProvider):

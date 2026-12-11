@@ -21,14 +21,15 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import undefer
 
+from app.core import scan_flag
 from app.core.config import PROJECT_ROOT, settings
-from app.db.models import Audience, Chunk as ChunkRow, Document
+from app.db.models import Audience, Document
+from app.db.models import Chunk as ChunkRow
 from app.db.repositories import (
     ChunkRecord,
     DatasetConflict,
     DatasetNotFound,
     DocumentRecord,
-    adopt_unsigned_vectors as _adopt_unsigned_vectors,
     apply_document_move,
     delete_dataset_records,
     delete_document,
@@ -47,8 +48,16 @@ from app.db.repositories import (
     serialize_markdown,
     stale_chunk_condition,
 )
+from app.db.repositories import (
+    adopt_unsigned_vectors as _adopt_unsigned_vectors,
+)
 from app.db.session import SessionLocal, init_db
-from app.embeddings import EmbeddingModel, embed_signed, embedding_runtime, runtime_embedding_model
+from app.embeddings import (
+    EmbeddingModel,
+    embed_signed,
+    embedding_runtime,
+    runtime_embedding_model,
+)
 from app.ingestion.chunker import (
     Chunk,
     ParentChildChunk,
@@ -63,8 +72,8 @@ from app.ingestion.chunker import (
 )
 from app.ingestion.cleaner import clean_text, is_toc_heading
 from app.ingestion.legal_units import legal_metadata
-from app.ingestion.offsets import locate_chunks
 from app.ingestion.loaders import SourceDocument, load_documents
+from app.ingestion.offsets import locate_chunks
 from app.ingestion.uploads import (
     DocumentUploadError,
     delete_source_file,
@@ -79,10 +88,11 @@ from app.parsers import (
     read_document_text,
     resolve_parser_name,
 )
+from app.parsers.scanned import detect_scanned_pdf
 from app.retrieval.bm25 import invalidate_bm25_cache
+from app.retrieval.tokenization import tokenized_text as build_tokenized_text
 from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
 from app.vectordb import VectorStore, create_vector_store
-
 
 logger = logging.getLogger("app.ingestion")
 
@@ -93,6 +103,65 @@ EMBED_BATCH_SIZE = 64
 
 class DocumentStateError(RuntimeError):
     """The document's stored state does not allow the requested step."""
+
+
+@dataclass(frozen=True)
+class ScanDecision:
+    """Kết quả bước quyết định bản scan cho một lượt parse.
+
+    Hai thông tin tách nhau vì chúng trả lời hai câu khác nhau, và gộp chúng bằng một ``bool``
+    là nguồn của lỗi "cờ không phải bản scan không tắt OCR":
+
+    - ``scanned``: cờ bản scan ghi lên tài liệu; ``None`` = không kết luận, giữ cờ đang có.
+    - ``ocr``: chế độ OCR của **riêng lượt này**; ``None`` = theo công tắc chung. Cờ đặt tay
+      "không phải bản scan" phải thành ``ocr=False`` tường minh, nếu để ``None`` thì công tắc
+      chung đang bật vẫn OCR chính tệp người ta vừa khai là không cần OCR.
+    """
+
+    scanned: bool | None = None
+    ocr: bool | None = None
+
+
+def _manual_scan_preference(path: Path, document_id: str | None) -> bool | None:
+    """Cờ bản scan admin đã đặt tay cho tài liệu sắp parse; ``None`` = chưa đặt.
+
+    Ticket 12: "nếu quản trị viên đã đặt cờ trước khi parse thì lần parse đó dùng đúng lựa chọn
+    của người". Cờ này phải được đọc **trước** bước parse vì nó quyết định cả chế độ OCR của lượt
+    (bản scan do người khai cần OCR dù bộ dò thấy lớp chữ, và tệp người khai không phải scan thì
+    không nên tốn thời gian OCR).
+    """
+    with SessionLocal() as session:
+        document = session.get(Document, document_id) if document_id else None
+        if document is None:
+            resolved = get_document_id_by_source_path(session, _source_path(path))
+            document = session.get(Document, resolved) if resolved else None
+        if document is None:
+            return None
+        if not scan_flag.is_manual(document.document_metadata):
+            return None
+        return bool(document.is_scanned)
+
+
+def _scan_decision_for(path: Path, document_id: str | None) -> ScanDecision:
+    """Cờ bản scan và chế độ OCR của lượt parse: cờ đặt tay thắng, không có thì dùng bộ dò.
+
+    Tắt ``SCAN_DETECTION_ENABLED`` thì không dò lớp chữ **và** không dùng cờ đặt tay để chọn chế
+    độ OCR, để hành vi đúng như trước A1 (OCR theo công tắc chung) — đó là điều kiện để đo được
+    "có/không tự nhận diện" trên cùng một tệp. Cờ đặt tay vẫn được giữ trên tài liệu
+    (``save_parsed_document`` không ghi đè khi nhận ``None``).
+    """
+    if not settings.scan_detection_enabled:
+        return ScanDecision()
+
+    manual = _manual_scan_preference(path, document_id)
+    if manual is not None:
+        # Lựa chọn của người quyết định cả hai chiều: khai là bản scan thì OCR, khai không phải
+        # thì **không** OCR dù công tắc chung đang bật.
+        return ScanDecision(scanned=manual, ocr=manual)
+
+    detected = detect_scanned_pdf(path)
+    # Bộ dò chưa kết luận được (không phải PDF, hoặc đọc lỗi) thì để công tắc chung quyết định.
+    return ScanDecision(scanned=detected, ocr=True if detected else None)
 
 
 def dataset_dir(dataset_id: str) -> Path:
@@ -256,14 +325,22 @@ class IngestionPipeline:
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Parse a validated upload staged outside the document tree, then publish it."""
-        options = {"parser_name": parser_name} if parser_name is not None else {}
+        scan = _scan_decision_for(staged_path, None)
+        options: dict = {"parser_name": parser_name} if parser_name is not None else {}
+        if scan.ocr is not None:
+            options["ocr"] = scan.ocr
         text = read_document_text(staged_path, on_progress=on_progress, **options) or ""
         if not text.strip():
             raise DocumentParseError(f"{staged_path.name} không có nội dung văn bản.")
         if on_progress is not None:
             on_progress(96, "Đang lưu kết quả parse")
         path = dataset_dir(dataset_id) / staged_path.name
-        document = SourceDocument(path=path, text=text, parser_name=get_parser_name(staged_path, parser_name))
+        document = SourceDocument(
+            path=path,
+            text=text,
+            parser_name=get_parser_name(staged_path, parser_name),
+            is_scanned=scan.scanned,
+        )
         return self._save_parsed(document, staged_path=staged_path, dataset_id=dataset_id)
 
     def store_upload(
@@ -279,8 +356,12 @@ class IngestionPipeline:
         expiry_date: date | None = None,
         audiences: list[dict] | None = None,
         uploaded_by: str | None = None,
+        is_scanned: bool | None = None,
     ) -> dict:
-        """Lưu tệp và thông tin văn bản, chưa trích xuất. Admin bấm Parse sau."""
+        """Lưu tệp và thông tin văn bản, chưa trích xuất. Admin bấm Parse sau.
+
+        ``is_scanned``: cờ đặt tay từ form tải lên; None = để bước parse tự nhận diện.
+        """
         init_db()
         cleaned_title = title.strip()
         if not cleaned_title:
@@ -321,9 +402,11 @@ class IngestionPipeline:
                         "source": source_path,
                         "file_name": staged_path.name,
                         "size_bytes": size,
+                        **({"is_scanned_source": "manual"} if is_scanned is not None else {}),
                     },
                     source=cleaned_source,
                     is_official=is_official,
+                    is_scanned=bool(is_scanned),
                     issued_date=issued_date,
                     expiry_date=expiry_date,
                     uploaded_by=uploaded_by,
@@ -370,13 +453,23 @@ class IngestionPipeline:
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Parse a file on disk; a new document needs ``dataset_id``, an existing one keeps its dataset."""
-        options = {"parser_name": parser_name} if parser_name is not None else {}
+        scan = _scan_decision_for(path, document_id)
+        options: dict = {"parser_name": parser_name} if parser_name is not None else {}
+        if scan.ocr is not None:
+            # Bản scan: OCR cho riêng lượt này dù công tắc chung đang tắt. Cờ đặt tay "không phải
+            # bản scan": tắt OCR cho riêng lượt này dù công tắc chung đang bật.
+            options["ocr"] = scan.ocr
         text = read_document_text(path, on_progress=on_progress, **options) or ""
         if not text.strip():
             raise DocumentParseError(f"{path.name} không có nội dung văn bản.")
         if on_progress is not None:
             on_progress(96, "Đang lưu kết quả parse")
-        document = SourceDocument(path=path, text=text, parser_name=get_parser_name(path, parser_name))
+        document = SourceDocument(
+            path=path,
+            text=text,
+            parser_name=get_parser_name(path, parser_name),
+            is_scanned=scan.scanned,
+        )
         return self._save_parsed(document, document_id=document_id, dataset_id=dataset_id)
 
     def save_markdown(self, document_id: str, text: str, *, base_hash: str | None = None) -> dict | None:
@@ -1188,6 +1281,7 @@ def _document_record(
         content_hash=_content_hash(document.text),
         metadata=metadata,
         parsed_text=document.text,
+        is_scanned=document.is_scanned,
     )
 
 
@@ -1269,6 +1363,8 @@ def _chunk_records(
                 chunk_index=chunk.index,
                 text=chunk.text,
                 search_text=search_text,
+                # Kết quả tách từ cho chỉ mục BM25 có dấu; rỗng khi cờ tách từ tắt.
+                tokenized_text=build_tokenized_text(search_text),
                 token_count=_estimate_token_count(chunk.text),
                 vector_id=chunk_id,
                 metadata=metadata,
@@ -1321,6 +1417,7 @@ def _fixed_chunk_records(document_id: str, source_path: str, text: str) -> tuple
                 chunk_index=chunk.index,
                 text=chunk.text,
                 search_text=chunk.text,
+                tokenized_text=build_tokenized_text(chunk.text),
                 token_count=_estimate_token_count(chunk.text),
                 vector_id=chunk_id,
                 metadata=metadata,

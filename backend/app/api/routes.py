@@ -152,16 +152,21 @@ from app.embeddings.api_clients import (
 from app.api.routes_quyen import PUBLIC_ROUTES as QUYEN_PUBLIC_ROUTES
 from app.api.routes_quyen import admin_user_id
 from app.cache import answer_cache
-from app.generation.answer_control import classify_answer, generate_related_questions, no_context_answer
+from app.generation.answer_control import (
+    build_advisory,
+    classify_answer,
+    generate_related_questions,
+    no_context_answer,
+    select_group_document_id,
+)
 from app.generation.citations import public_citations
 from app.generation.llm import (
     _normalize_answer_citations,
-    is_extractive_fallback,
     stream_answer_deltas_with_llm,
 )
 from app.generation.rag_chain import ANSWERED, ERROR, NO_CONTEXT, OUT_OF_SCOPE, UserContext, rag_chain
 from app.generation.refusal import NO_CONTEXT_ANSWER, is_refusal
-from app.guardrails import OUT_OF_SCOPE_ANSWER, filter_safe_history
+from app.guardrails import filter_safe_history, refusal_answer
 from app.ingestion import ingestion_pipeline
 from app.ingestion.jobs import ParseJob, ParseJobConflict, parse_jobs
 from app.ingestion.pipeline import DatasetConflict as PipelineDatasetConflict
@@ -1048,6 +1053,7 @@ def store_document(
     issued_date: date = Form(),
     source: str | None = Form(default=None, max_length=255),
     is_official: bool = Form(default=True),
+    is_scanned: bool | None = Form(default=None),
     expiry_date: date | None = Form(default=None),
     audiences: str = Form(default="[]"),
     supersedes_id: str | None = Form(default=None),
@@ -1083,6 +1089,7 @@ def store_document(
             expiry_date=expiry_date,
             audiences=audience_items,
             uploaded_by=user_id,
+            is_scanned=is_scanned,
         )
     except DocumentUploadError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -2070,6 +2077,10 @@ def chat(
                 result = {**result, "answer": no_context, "sources": []}
         elif answer_status == NO_CONTEXT and result["answer"] == NO_CONTEXT_ANSWER:
             result = {**result, "answer": _no_context_answer_for(session_factory, result["retrieval_debug"])}
+        # QT5: khuyến cáo nối bằng code, cùng chuỗi với đường stream (lưu vào tin nhắn luôn).
+        advisory = build_advisory(request.message, result["contexts"], answer_status)
+        if advisory:
+            result = {**result, "answer": result["answer"] + advisory}
         result = {**result, "sources": _sources_with_document_info(session_factory, result["sources"])}
         _save_chat_answer(
             session_factory,
@@ -2189,7 +2200,11 @@ def _iter_chat_stream_events(
     yield _ndjson({"type": "step", **generate_step})
 
     if not retrieval["guardrail_allowed"]:
-        stream: Iterator[StreamDelta] = iter([StreamDelta(kind=CONTENT_DELTA, text=OUT_OF_SCOPE_ANSWER)])
+        # QT7: câu đòi dữ liệu cá nhân/giao dịch có câu từ chối riêng (lý do ở retrieval_debug).
+        blocked_reason = (retrieval["retrieval_debug"].get("guardrail") or {}).get("reason")
+        stream: Iterator[StreamDelta] = iter(
+            [StreamDelta(kind=CONTENT_DELTA, text=refusal_answer(blocked_reason))]
+        )
     elif not retrieval["strong_context"]:
         no_context = _no_context_answer_for(session_factory, retrieval["retrieval_debug"])
         stream = iter([StreamDelta(kind=CONTENT_DELTA, text=no_context)])
@@ -2200,6 +2215,7 @@ def _iter_chat_stream_events(
             history=turn.history,
             budget=budget,
             reasoning_effort=request.reasoning_effort,
+            user_context=turn.user_context,
         )
 
     try:
@@ -2262,6 +2278,12 @@ def _iter_chat_stream_events(
             related_questions = generate_related_questions(request.message, answer, budget=budget)
             if related_questions:
                 yield _ndjson({"type": "related", "questions": related_questions})
+            # QT5: khuyến cáo nối bằng code, thành delta nội dung cuối cùng trước `done`; cũng là
+            # phần được lưu vào tin nhắn và bộ nhớ đệm nên trúng đệm phát lại nguyên văn.
+            advisory = build_advisory(request.message, contexts, answer_status)
+            if advisory:
+                answer += advisory
+                yield _ndjson({"type": "delta", "content": advisory})
 
     reasoning_text = "".join(state.reasoning_parts)
     assistant_metadata: dict[str, Any] = {
@@ -2286,7 +2308,7 @@ def _iter_chat_stream_events(
         related_questions=related_questions,
         ttft_ms=ttft_ms,
     )
-    if cache_epochs is not None and answer_status == ANSWERED and sources and not is_extractive_fallback(answer):
+    if cache_epochs is not None and answer_status == ANSWERED and sources:
         _store_cached_answer(
             session_factory, turn, request.message, retrieval.get("rewritten_query") or "", answer, sources,
             related_questions, cache_epochs,
@@ -2428,9 +2450,15 @@ def _sources_with_document_info(session_factory: Callable[[], Session], sources:
 
 
 def _no_context_answer_for(session_factory: Callable[[], Session], retrieval_debug: dict | None) -> str:
-    """Câu không đủ căn cứ kèm phòng ban của nhóm có đoạn điểm cao nhất (QT2)."""
-    chunks = (retrieval_debug or {}).get("retrieved_chunks") or []
-    document_id = chunks[0].get("document_id") if chunks else None
+    """Câu không đủ căn cứ kèm phòng ban của nhóm liên quan thật (QT2, hai ngưỡng).
+
+    Đoán nhóm theo **đoạn đứng đầu danh sách đã xếp hạng lại** (``selected_chunks``), không phải
+    danh sách ứng viên thô: đoạn bị xếp hạng lại hay ưu tiên đẩy xuống không được quyết định
+    phòng ban. Đoạn đứng đầu dưới ngưỡng chọn nhóm, thiếu điểm vector hoặc không có đoạn nào thì
+    dùng nhóm mặc định — không đoán bừa phòng ban từ một đoạn gần như không liên quan.
+    """
+    selected = (retrieval_debug or {}).get("selected_chunks") or []
+    document_id = select_group_document_id(selected, settings.retrieval_min_group_vector_score)
     try:
         with session_factory() as session:
             department, contact = get_group_contact(session, document_id)

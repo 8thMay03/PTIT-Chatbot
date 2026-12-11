@@ -37,9 +37,10 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
     issued: "",
     expiry: "",
     official: true,
+    scanned: null,
   });
   const patchInfo = (patch: Partial<DocumentInfoValue>) => setInfo((prev) => ({ ...prev, ...patch }));
-  const { title, groupId, source, issued, expiry, official } = info;
+  const { title, groupId, source, issued, expiry, official, scanned } = info;
   const [audience, setAudience] = useState<AudienceValue>({ cohorts: [], majors: [] });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -106,6 +107,8 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
             title: multiple ? stripExtension(file.name) : title.trim(),
             source: source.trim() || undefined,
             is_official: official,
+            // Chỉ gửi khi quản trị viên đặt tay; bỏ trống thì bước trích xuất tự nhận diện.
+            ...(scanned === null ? {} : { is_scanned: scanned }),
             issued_date: issued,
             expiry_date: expiry || undefined,
             audiences: toAudienceItems(audience),

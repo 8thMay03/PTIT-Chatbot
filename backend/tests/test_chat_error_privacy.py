@@ -1,5 +1,5 @@
-"""Lỗi của lượt chat không lộ chi tiết nội bộ cho client (BE-12, AC-04) và hai loại câu
-trả lời dự phòng (AC-05).
+"""Lỗi của lượt chat không lộ chi tiết nội bộ cho client (BE-12, AC-04) và chưa cấu hình
+LLM (ticket 04, AC-05).
 
 Client chỉ nhận thông điệp chung kèm mã tham chiếu; cùng mã xuất hiện ở header
 ``X-Request-ID``, ``metadata.error`` và dòng log chứa chi tiết.
@@ -23,7 +23,9 @@ from app.main import app
 
 SECRET = "secret-xyz-internal-detail"
 LEAKED_KEY = "sk-test-leaked-0123456789abcdef"
-NOT_CONFIGURED_PREFIX = "Chưa cấu hình mô hình ngôn ngữ (LLM)"
+# Tiền tố câu trả lời dự phòng cũ (BE-12). Ticket 04 bỏ hẳn nhánh này; test chỉ khẳng định
+# nó không còn xuất hiện.
+OLD_FALLBACK_PREFIX = "Chưa cấu hình mô hình ngôn ngữ (LLM)"
 
 RETRIEVAL_RESULT = {
     "contexts": [{"source_name": "handbook.md", "heading": "Học phí", "section_path": "Học phí", "text": "Nội dung."}],
@@ -155,7 +157,7 @@ def test_stream_unexpected_internal_error_ends_with_generic_error_event(api_db, 
     monkeypatch.setattr(
         routes,
         "stream_answer_deltas_with_llm",
-        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None: iter(
+        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None: iter(
             [StreamDelta(kind=CONTENT_DELTA, text="Học phí [1]")]
         ),
     )
@@ -189,7 +191,7 @@ def test_each_stream_turn_gets_its_own_request_id(api_db, student_client, monkey
     monkeypatch.setattr(
         routes,
         "stream_answer_deltas_with_llm",
-        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None: iter(
+        lambda question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None: iter(
             [StreamDelta(kind=CONTENT_DELTA, text="Học phí [1]")]
         ),
     )
@@ -203,7 +205,7 @@ def test_each_stream_turn_gets_its_own_request_id(api_db, student_client, monkey
 # AC-04: /api/chat
 # ==========================================
 def test_chat_unexpected_error_returns_503_generic_detail(api_db, make_student_client, monkeypatch, caplog) -> None:
-    def failing_answer(message, top_k, history, budget=None, reasoning_effort=None):
+    def failing_answer(message, top_k, history, budget=None, reasoning_effort=None, user_context=None):
         raise RuntimeError(SECRET)
 
     monkeypatch.setattr(routes.rag_chain, "answer", failing_answer)
@@ -228,7 +230,7 @@ def test_chat_success_has_request_id_header(api_db, student_client, monkeypatch)
     monkeypatch.setattr(
         routes.rag_chain,
         "answer",
-        lambda message, top_k, history, budget=None, reasoning_effort=None: {"answer": "Trả lời", "sources": [], "contexts": [], "retrieval_debug": {}},
+        lambda message, top_k, history, budget=None, reasoning_effort=None, user_context=None: {"answer": "Trả lời", "sources": [], "contexts": [], "retrieval_debug": {}},
     )
 
     response = student_client.post("/api/chat", json={"message": "Học phí?"})
@@ -238,7 +240,7 @@ def test_chat_success_has_request_id_header(api_db, student_client, monkeypatch)
 
 
 # ==========================================
-# AC-05: hai loại câu trả lời dự phòng
+# AC-05: chưa cấu hình LLM được xử lý như lỗi LLM (ticket 04)
 # ==========================================
 @pytest.fixture
 def real_chain(api_db, monkeypatch):
@@ -259,22 +261,33 @@ def _failing_openai() -> OpenAIProvider:
 
 
 @pytest.mark.parametrize("path", ["/api/chat", "/api/chat/stream"])
-def test_fallback_says_not_configured_without_key(api_db, student_client, real_chain, monkeypatch, path) -> None:
+def test_unconfigured_provider_errors_instead_of_returning_raw_chunks(
+    api_db, student_client, real_chain, monkeypatch, path
+) -> None:
+    # Ticket 04: chưa cấu hình LLM xử lý y như LLM lỗi — không trả đoạn thô, không ghi đệm.
     monkeypatch.setattr(routes.settings, "cache_enabled", True)
     _use_provider(monkeypatch, OpenAIProvider(api_key=None))
 
     response = student_client.post(path, json={"message": "Học phí bao nhiêu?"})
 
-    answer = response.json()["answer"] if path == "/api/chat" else _events(response)[-1]["answer"]
-    assert answer.startswith(NOT_CONFIGURED_PREFIX)
-    assert "#" not in answer
+    assert OLD_FALLBACK_PREFIX not in response.text
+    if path == "/api/chat":
+        assert response.status_code == 503
+        assert "Học phí năm 2026" not in response.text
+    else:
+        events = _events(response)
+        assert events[-1]["type"] == "error"
+        assert not any(event["type"] == "delta" for event in events)
+        assert "Học phí năm 2026" not in response.text
     with api_db() as session:
         assert list(session.scalars(select(AnswerCache))) == []
 
 
-def test_unconfigured_fallback_strips_markdown_headings_and_skips_cache(api_db, student_client, monkeypatch) -> None:
+def test_unconfigured_provider_saves_error_without_markdown_chunks(api_db, student_client, monkeypatch) -> None:
     class MarkdownHeadingRetriever:
-        def retrieve(self, question: str, top_k: int, dataset_ids: list[str] | None = None) -> list[dict]:
+        def retrieve(
+            self, question: str, top_k: int, dataset_ids: list[str] | None = None, audience=None, **kwargs
+        ) -> list[dict]:
             return [
                 {
                     "source_name": "handbook.md",
@@ -298,11 +311,10 @@ def test_unconfigured_fallback_strips_markdown_headings_and_skips_cache(api_db, 
 
     response = student_client.post("/api/chat/stream", json={"message": "Điều 6 học phí?"})
 
-    done_event = _events(response)[-1]
-    assert done_event["type"] == "done"
-    assert done_event["answer"].startswith(NOT_CONFIGURED_PREFIX)
-    assert "#" not in done_event["answer"]
-    assert "Điều 6. Học phí Theo từng tín chỉ Đóng đầu kỳ [1]" in done_event["answer"]
+    events = _events(response)
+    assert events[-1]["type"] == "error"
+    assert not any(event["type"] == "done" for event in events)
+    assert "Điều 6" not in response.text
     with api_db() as session:
         assert list(session.scalars(select(AnswerCache))) == []
 

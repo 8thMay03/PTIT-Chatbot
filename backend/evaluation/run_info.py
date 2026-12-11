@@ -29,6 +29,8 @@ CONFIG_FIELDS = (
     # không phải giá trị thô trong cấu hình: 0.30 cũ được coi là chưa đặt. Kèm nguồn ở
     # ``retrieval_min_vector_score_source``.
     "retrieval_min_vector_score",
+    # QT2: ngưỡng chọn nhóm cho câu không đủ căn cứ (quyết định có đoán phòng ban hay không).
+    "retrieval_min_group_vector_score",
     "query_rewrite_use_llm",
     "query_correction_enabled",
     "multi_query_enabled",
@@ -51,6 +53,13 @@ CONFIG_FIELDS = (
     "retrieval_default_top_k",
     # QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (eval chạy không có hồ sơ nên chỉ ghi cờ).
     "audience_priority_enabled",
+    # A1: tách từ cho BM25, ưu tiên văn bản chính thức, khuyến cáo đối chiếu (Bảng 3.5.3).
+    "bm25_segmentation_enabled",
+    "official_priority_enabled",
+    "advisory_enabled",
+    # A1 (ticket 15): ngữ cảnh đối tượng trong prompt và tự nhận diện bản scan.
+    "audience_context_enabled",
+    "scan_detection_enabled",
 )
 # Khóa suy ra (không phải trường Settings) mà snapshot_config ghi thêm.
 DERIVED_CONFIG_FIELDS = ("retrieval_min_vector_score_source",)

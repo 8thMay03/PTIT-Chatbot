@@ -101,6 +101,19 @@ export function ReviewPage({ id }: { id: string }) {
         </div>
       ) : null}
 
+      {meta?.is_scanned ? (
+        <div
+          className="flex items-start gap-2.5 rounded-lg border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          role="status"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" />
+          <span>
+            Đây là bản scan nên nội dung dưới đây do OCR sinh ra và có thể sai chữ, mất dấu hoặc
+            nhầm bảng. Hãy đối chiếu với bản gốc bên trái và sửa trước khi xác nhận.
+          </span>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="flex flex-col py-4">
           <CardHeader className="pb-3">
