@@ -104,6 +104,10 @@ def normalize_cohort(value: object) -> str | None:
     return text
 
 
+# "Khoảng" giữa hai khóa: gạch nối ASCII, en-dash, em-dash (văn bản Word hay dùng – —).
+_RANGE_SEPARATORS = frozenset({"-", "\u2013", "\u2014", "\u2212"})
+
+
 def query_cohorts(query: str) -> frozenset[str]:
     """Khóa mà câu hỏi nêu rõ (D-03), đã chuẩn hóa ``D{yy}``; rỗng khi câu không nêu khóa."""
     if not query:
@@ -130,7 +134,8 @@ def query_cohorts(query: str) -> frozenset[str]:
         cohorts.add(cohort)
         if index + 1 < len(spans):
             following = spans[index + 1]
-            if query[end : following[0]].strip() == "-":
+            # "K2021–K2023" (en-dash) và "K2021—K2023" (em-dash) cũng là khoảng, không chỉ "-".
+            if query[end : following[0]].strip() in _RANGE_SEPARATORS:
                 cohorts.update(_expand_range(cohort, following[2]))
                 index += 1
         index += 1

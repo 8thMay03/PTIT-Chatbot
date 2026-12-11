@@ -1129,6 +1129,47 @@ def test_chat_and_stream_pass_student_audience_to_retriever(api_db, monkeypatch)
         assert target.cohort_source == "profile"
 
 
+def test_cacheable_stream_miss_still_passes_student_audience_to_retriever(api_db, monkeypatch) -> None:
+    """AC-01: lượt `turn.cacheable` tra đệm TRƯỢT vẫn đi qua `iter_answer_context` với đích khóa/ngành.
+
+    `test_chat_and_stream_pass_student_audience_to_retriever` tắt `cache_enabled` nên `/chat/stream`
+    chỉ chạy nhánh `else` (`iter_retrieve_context`). Ở đây bật đệm để đi đúng nhánh
+    `if turn.cacheable:` và buộc tra đệm trượt.
+    """
+    import json as _json
+
+    _seed_documents(api_db)
+    _seed_student(api_db)  # B21DCCN567 → khóa D21, ngành CN
+    retriever, _chain = _audience_chain(monkeypatch)
+    monkeypatch.setattr(settings, "cache_enabled", True)
+    monkeypatch.setattr(settings, "chunk_strategy", "legal")
+
+    lookups: list[str] = []
+
+    def fake_lookup(session_factory, prepared):
+        """Ghi nhận lần tra đệm rồi trả None: mô phỏng trượt đệm."""
+        lookups.append(prepared.rewritten_query)
+
+    monkeypatch.setattr(routes, "_lookup_cached_answer", fake_lookup)
+    client = _student_client()
+
+    response = client.post("/api/chat/stream", json={"message": "Học phí là bao nhiêu?"})
+
+    assert response.status_code == 200, response.text
+    # Tra đệm đã thực sự chạy → đúng nhánh cacheable, rồi mới tới truy xuất.
+    assert len(lookups) == 1
+    events = [_json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert events[-1]["type"] == "done"
+    assert events[-1]["from_cache"] is False
+    # Trượt đệm không làm mất đích: bộ truy xuất vẫn nhận khóa/ngành của sinh viên.
+    assert len(retriever.audiences) == 1
+    target = retriever.audiences[0]
+    assert target is not None
+    assert target.cohorts == frozenset({"D21"})
+    assert target.major == "CN"
+    assert target.cohort_source == "profile"
+
+
 def test_anonymous_admin_retrieval_test_never_passes_audience(api_db, admin_client, monkeypatch) -> None:
     """Màn thử truy xuất của admin không có hồ sơ sinh viên → không ưu tiên đối tượng."""
     from app.generation.rag_chain import RagChain

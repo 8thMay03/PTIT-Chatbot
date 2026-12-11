@@ -82,9 +82,11 @@ def _annotate_audience(
     target: AudienceTarget,
 ) -> None:
     """Gắn ``audience_match``/``audiences``; lỗi DB thì coi như kho chưa có dữ liệu đối tượng."""
+    if not contexts:
+        # Không có đoạn nào thì không có gì để gắn; đừng mượn kết nối DB cho một lượt rỗng.
+        return
     rows_by_document: dict[str, list[dict]] = {}
-    # Tập rỗng thì `annotate` không đọc gì; đừng mượn kết nối DB cho một lượt không có đoạn nào.
-    if loader is not None and contexts:
+    if loader is not None:
         try:
             rows_by_document = loader(contexts)
         except Exception:  # noqa: BLE001 - truy xuất vẫn phải chạy khi bảng audiences lỗi

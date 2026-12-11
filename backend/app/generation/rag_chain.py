@@ -473,8 +473,11 @@ class RagChain:
             retrieval_debug["user_context"] = prepared.user_context.as_dict()
         if any(item is not None for item in targets):
             # AC-07: khóa/ngành thực dùng của lượt (một phần tử, hoặc mỗi sub_query khi phân rã).
+            # Nhánh đa truy vấn dựng đích từ câu đã viết lại, không phải từ biến thể đầu tiên
+            # (`queries[0]` có thể đã bỏ khóa, và danh sách biến thể có thể rỗng).
+            target_queries = queries if decomposition.decomposed else [rewritten_query]
             retrieval_debug["audience_targets"] = [
-                item.as_dict(query) for item, query in zip(targets, queries) if item is not None
+                item.as_dict(query) for item, query in zip(targets, target_queries) if item is not None
             ]
         yield {
             "result": prepared.result(

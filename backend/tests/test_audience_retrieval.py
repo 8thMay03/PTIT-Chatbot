@@ -180,6 +180,10 @@ def test_prioritize_is_stable_and_keeps_match_below_equal_general() -> None:
         ("khoa 21", {"D21"}),
         ("học phí K20 và K21", {"D20", "D21"}),
         ("học phí d21-d22", {"D21", "D22"}),
+        # Văn bản Word hay dùng en-dash/em-dash thay gạch nối ASCII.
+        ("so sánh k2021\u2013k2023", {"D21", "D22", "D23"}),
+        ("so sánh k2021\u2014k2023", {"D21", "D22", "D23"}),
+        ("học phí d21\u2013d22", {"D21", "D22"}),
         # Hai đầu khoảng được mở thành mọi khóa ở giữa.
         ("so sánh k2021-k2023", {"D21", "D22", "D23"}),
         # Câu không nêu khóa.
@@ -349,45 +353,79 @@ def test_retriever_flag_off_ignores_target_and_loader(monkeypatch) -> None:
     assert calls == []
 
 
-def test_retriever_without_session_or_loader_does_not_touch_db(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "audience_priority_enabled", True)
-    calls: list[int] = []
+def _counting_factory(calls: list[int]):
+    """Factory ghi nhận mỗi lần mở session; không ném, để lỗi không bị `except Exception` nuốt."""
 
-    def counting_factory():
+    def factory():
         calls.append(1)
-        raise AssertionError("Không được mở session khi không có session factory")
 
-    # Không truyền session_factory, vector store cũng không có → không có bộ nạp nào.
+        class Session:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, statement):  # pragma: no cover - không được gọi trong các test này
+                raise AssertionError("Không được truy vấn khi không có document_id")
+
+        return Session()
+
+    return factory
+
+
+def test_retriever_without_session_factory_or_loader_does_not_touch_db(monkeypatch) -> None:
+    """(a) Không có session_factory lẫn audience_loader → không có bộ nạp nào để gọi."""
+    monkeypatch.setattr(settings, "audience_priority_enabled", True)
+
     retriever = _retriever([_chunk("c-1")])
+
+    assert retriever.audience_loader is None
     selected = retriever.retrieve("học phí", top_k=1, audience=STUDENT)
     assert [context["chunk_id"] for context in selected] == ["c-1"]
     assert selected[0]["audience_match"] == "general"
+    assert selected[0]["audiences"] == []
 
-    # Có session_factory nhưng không đoạn nào có document_id → vẫn không mở session.
-    # (Đếm lời gọi thay vì để ngoại lệ ném ra: `_annotate_audience` nuốt lỗi DB nên một
-    # AssertionError từ factory sẽ bị coi là "bảng audiences lỗi" và test thành dương tính giả.)
-    orphan_store = FakeVectorStore([_chunk("c-1", document_id="")], session_factory=counting_factory)
+
+def test_retriever_with_session_factory_but_no_document_id_does_not_open_session(monkeypatch) -> None:
+    """(b) Có session_factory nhưng mọi ứng viên thiếu document_id → không mở session."""
+    monkeypatch.setattr(settings, "audience_priority_enabled", True)
+    calls: list[int] = []
+
     retriever = Retriever(
         embedding_model=FakeEmbedding(),
-        vector_store=orphan_store,
+        vector_store=FakeVectorStore(
+            [_chunk("c-1", document_id="")], session_factory=_counting_factory(calls)
+        ),
         keyword_search=EmptyKeyword(),
     )
+
     selected = retriever.retrieve("học phí", top_k=1, audience=STUDENT)
     assert [context["chunk_id"] for context in selected] == ["c-1"]
     assert selected[0]["audience_match"] == "general"
     assert calls == [], "Không đoạn nào có document_id thì không được mượn kết nối DB"
 
 
+def test_retriever_with_session_factory_and_no_candidates_does_not_open_session(monkeypatch) -> None:
+    """(b') Có session_factory nhưng tập ứng viên rỗng → không mở session."""
+    monkeypatch.setattr(settings, "audience_priority_enabled", True)
+    calls: list[int] = []
+
+    retriever = Retriever(
+        embedding_model=FakeEmbedding(),
+        vector_store=FakeVectorStore([], session_factory=_counting_factory(calls)),
+        keyword_search=EmptyKeyword(),
+    )
+
+    assert retriever.retrieve("học phí", top_k=4, audience=STUDENT) == []
+    assert calls == []
+
+
 def test_make_audience_loader_skips_session_when_no_document_id() -> None:
     from app.retrieval.audience import make_audience_loader
 
     calls: list[int] = []
-
-    def counting_factory():
-        calls.append(1)
-        raise AssertionError("Không được mở session khi không có document_id")
-
-    loader = make_audience_loader(counting_factory)
+    loader = make_audience_loader(_counting_factory(calls))
 
     assert loader([]) == {}
     assert loader([{"chunk_id": "c-1"}, {"chunk_id": "c-2", "document_id": None}]) == {}
@@ -536,6 +574,103 @@ def test_multi_query_passes_one_target_to_every_variant(monkeypatch) -> None:
     assert result["retrieval_debug"]["audience_targets"] == [
         {"query": "Học phí K20?", "cohorts": ["D20"], "major": "CN", "cohort_source": "query"}
     ]
+
+
+class FixedMultiQueryGenerator:
+    """Sinh nhiều biến thể định sẵn: biến thể sau đã rơi mất "K20"."""
+
+    def __init__(self, queries: list[str]) -> None:
+        self.queries = queries
+
+    def generate(self, query, budget=None) -> list[str]:
+        return list(self.queries)
+
+
+def test_multi_query_many_variants_share_one_target_and_build_debug_from_rewritten(monkeypatch) -> None:
+    """≥ 2 biến thể cùng nhận MỘT đích dựng từ câu đã viết lại, không phải từ biến thể đầu."""
+    _quiet(monkeypatch)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", False)
+    monkeypatch.setattr("app.generation.rag_chain.settings.query_decomposition_enabled", False)
+    retriever = RecordingRetriever({})
+    chain = RagChain(
+        retriever_=retriever,
+        query_rewriter=EchoRewriter(),
+        multi_query_generator=FixedMultiQueryGenerator(["học phí K20", "học phí"]),
+        reranker=None,
+    )
+
+    result = chain.retrieve_context(
+        "Học phí K20?", user_context=UserContext(cohort="D22", major="CN")
+    )
+
+    expected = AudienceTarget(cohorts=frozenset({"D20"}), major="CN", cohort_source="query")
+    # Biến thể thứ hai đã rơi "K20" nhưng vẫn dùng chung đích của lượt (câu đã viết lại).
+    assert [call["query"] for call in retriever.calls] == ["học phí K20", "học phí"]
+    assert [call["audience"] for call in retriever.calls] == [expected, expected]
+    # AC-07: mục debug ghi câu đã viết lại (có khóa), không phải biến thể rỗng khóa.
+    assert result["retrieval_debug"]["audience_targets"] == [
+        {"query": "Học phí K20?", "cohorts": ["D20"], "major": "CN", "cohort_source": "query"}
+    ]
+
+
+def test_multi_query_empty_variant_list_keeps_audience_targets_entry(monkeypatch) -> None:
+    """Không có biến thể nào thì mục debug vẫn còn (ghép với câu đã viết lại, không mất)."""
+    _quiet(monkeypatch)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", False)
+    monkeypatch.setattr("app.generation.rag_chain.settings.query_decomposition_enabled", False)
+    retriever = RecordingRetriever({})
+    chain = RagChain(
+        retriever_=retriever,
+        query_rewriter=EchoRewriter(),
+        multi_query_generator=FixedMultiQueryGenerator([]),
+        reranker=None,
+    )
+
+    result = chain.retrieve_context(
+        "Học phí K20?", user_context=UserContext(cohort="D22", major="CN")
+    )
+
+    assert retriever.calls == []
+    assert result["retrieval_debug"]["audience_targets"] == [
+        {"query": "Học phí K20?", "cohorts": ["D20"], "major": "CN", "cohort_source": "query"}
+    ]
+
+
+def test_debug_chunks_carry_audience_match(monkeypatch) -> None:
+    """AC-07: ``retrieved_chunks`` và ``selected_chunks`` trong debug có ``audience_match``."""
+    _quiet(monkeypatch)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", False)
+    retriever = RecordingRetriever(
+        {
+            "truy vấn đã viết lại": [
+                _audience_chunk("g1", "general"),
+                _audience_chunk("m1", "mismatch"),
+                _audience_chunk("k1", "match"),
+            ]
+        }
+    )
+
+    result = _chain(retriever).retrieve_context(
+        "Học phí?", top_k=3, user_context=UserContext("D21", "CN")
+    )
+
+    debug = result["retrieval_debug"]
+    retrieved = {chunk["chunk_id"]: chunk for chunk in debug["retrieved_chunks"]}
+    assert {chunk_id: chunk["audience_match"] for chunk_id, chunk in retrieved.items()} == {
+        "g1": "general",
+        "m1": "mismatch",
+        "k1": "match",
+    }
+    selected = {chunk["chunk_id"]: chunk for chunk in debug["selected_chunks"]}
+    # mismatch xuống cuối sau bước ưu tiên, nhưng vẫn giữ nhãn của nó trong debug.
+    assert [chunk["chunk_id"] for chunk in debug["selected_chunks"]][-1] == "m1"
+    assert [chunk["rank"] for chunk in debug["selected_chunks"]] == [1, 2, 3]
+    assert {chunk_id: chunk["audience_match"] for chunk_id, chunk in selected.items()} == {
+        "g1": "general",
+        "m1": "mismatch",
+        "k1": "match",
+    }
+    assert all("audience_match" in chunk for chunk in debug["selected_chunks"])
 
 
 def test_multi_query_moves_mismatch_chunks_below_without_reranker(monkeypatch) -> None:
