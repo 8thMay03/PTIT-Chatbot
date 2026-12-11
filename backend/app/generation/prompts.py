@@ -1,3 +1,4 @@
+from app.core.config import settings
 from app.generation.citations import numbered_contexts
 from app.generation.refusal import NO_CONTEXT_ANSWER
 from app.guardrails import OUT_OF_SCOPE_ANSWER
@@ -78,20 +79,28 @@ def build_context_prompt(
     nằm trong khối ngữ cảnh, để LLM không trích dẫn hồ sơ như một nguồn. Không truyền
     ``user_context`` thì hồ sơ lấy từ ``contexts.student_profile`` (``rag_chain`` gắn lên tập
     đoạn của lượt, xem :class:`Contexts`).
+
+    ``AUDIENCE_CONTEXT_ENABLED`` (ticket 15) tắt phần ngữ cảnh đối tượng: bỏ ba dòng đó trong mỗi
+    khối, bỏ dòng hồ sơ sinh viên và yêu cầu nêu đối tượng áp dụng, để so được "RAG cơ bản" với
+    "có nêu đối tượng áp dụng". Phần còn lại (citation, an toàn, hai câu từ chối) giữ nguyên.
     """
+    show_audience = settings.audience_context_enabled
     blocks = []
     for context, (citation_id, citation) in zip(contexts, numbered_contexts(contexts)):
         section = citation.get("section_path") or citation.get("heading") or "Không có tiêu đề"
-        lines = [
-            f"[{citation_id}] Nguồn: {citation['source_name']}",
-            f"Văn bản: {context.get('document_title') or citation['source_name']}",
-            f"Ngày ban hành: {context.get('issued_date') or UNKNOWN_ISSUED_DATE}",
-        ]
-        # Thiếu hẳn khóa `audiences` = chưa đọc được dữ liệu đối tượng: bỏ dòng thay vì nói sai
-        # "Mọi khóa, ngành"; có khóa nhưng rỗng = đoạn không khai báo đối tượng, áp dụng chung.
-        audience_line = _audience_line(context)
-        if audience_line is not None:
-            lines.append(f"Đối tượng áp dụng: {audience_line}")
+        lines = [f"[{citation_id}] Nguồn: {citation['source_name']}"]
+        if show_audience:
+            lines.extend(
+                [
+                    f"Văn bản: {context.get('document_title') or citation['source_name']}",
+                    f"Ngày ban hành: {context.get('issued_date') or UNKNOWN_ISSUED_DATE}",
+                ]
+            )
+            # Thiếu hẳn khóa `audiences` = chưa đọc được dữ liệu đối tượng: bỏ dòng thay vì nói
+            # sai "Mọi khóa, ngành"; có khóa nhưng rỗng = đoạn không khai báo đối tượng.
+            audience_line = _audience_line(context)
+            if audience_line is not None:
+                lines.append(f"Đối tượng áp dụng: {audience_line}")
         lines.extend(
             [
                 f"Mục: {section}",
@@ -106,7 +115,14 @@ def build_context_prompt(
         f"{'Người dùng' if message.get('role') == 'user' else 'Trợ lý'}: {message.get('content', '')}"
         for message in (history or [])
     ) or "(Không có)"
-    profile_line = _profile_line(user_context) or _context_profile(contexts)
+    profile_line = (_profile_line(user_context) or _context_profile(contexts)) if show_audience else ""
+    audience_requirement = (
+        "- Nêu rõ đối tượng áp dụng (khóa, ngành) của quy định vừa trả lời; nếu các đoạn khác nhau "
+        "theo khóa/ngành mà câu hỏi và hồ sơ sinh viên chưa xác định được đối tượng thì trình bày "
+        "theo từng trường hợp.\n"
+        if show_audience
+        else ""
+    )
     return (
         f"LỊCH SỬ HỘI THOẠI (chỉ để hiểu tham chiếu):\n{history_text}\n\n"
         f"NGỮ CẢNH TÀI LIỆU ĐƯỢC PHÉP SỬ DỤNG:\n{context_text}\n\n"
@@ -115,9 +131,7 @@ def build_context_prompt(
         "- Trả lời trực tiếp, rõ ràng và súc tích.\n"
         "- Gắn citation [n] ngay sau từng thông tin được lấy từ tài liệu.\n"
         "- Khi phù hợp, nêu rõ Điều/Khoản/Điểm theo vị trí trích dẫn đã cung cấp.\n"
-        "- Nêu rõ đối tượng áp dụng (khóa, ngành) của quy định vừa trả lời; nếu các đoạn khác nhau "
-        "theo khóa/ngành mà câu hỏi và hồ sơ sinh viên chưa xác định được đối tượng thì trình bày "
-        "theo từng trường hợp.\n"
+        f"{audience_requirement}"
         "- Không thêm mục tài liệu tham khảo riêng và không hiển thị đường dẫn file.\n"
         f"- Câu từ chối khi ngữ cảnh không có thông tin để trả lời: {NO_CONTEXT_ANSWER}\n"
         f"- Câu từ chối ngoài phạm vi: {OUT_OF_SCOPE_ANSWER}"

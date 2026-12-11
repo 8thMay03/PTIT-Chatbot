@@ -97,6 +97,15 @@ class DocumentStateError(RuntimeError):
     """The document's stored state does not allow the requested step."""
 
 
+def _detect_scanned(path: Path) -> bool | None:
+    """Cờ bản scan tự nhận diện cho lượt parse này (``SCAN_DETECTION_ENABLED``).
+
+    Tắt cờ = ``None``: không dò lớp chữ, tài liệu giữ cờ đang có và parse theo công tắc OCR
+    chung như trước A1 (ticket 15).
+    """
+    return detect_scanned_pdf(path) if settings.scan_detection_enabled else None
+
+
 def dataset_dir(dataset_id: str) -> Path:
     """Thư mục chứa file nguồn của một dataset."""
     return settings.documents_path / "datasets" / dataset_id
@@ -258,7 +267,7 @@ class IngestionPipeline:
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Parse a validated upload staged outside the document tree, then publish it."""
-        scanned = detect_scanned_pdf(staged_path)
+        scanned = _detect_scanned(staged_path)
         options: dict = {"parser_name": parser_name} if parser_name is not None else {}
         if scanned:
             options["ocr"] = True
@@ -386,7 +395,7 @@ class IngestionPipeline:
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Parse a file on disk; a new document needs ``dataset_id``, an existing one keeps its dataset."""
-        scanned = detect_scanned_pdf(path)
+        scanned = _detect_scanned(path)
         options: dict = {"parser_name": parser_name} if parser_name is not None else {}
         if scanned:
             # Bản scan: OCR cho riêng lượt này dù công tắc chung đang tắt.
