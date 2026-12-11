@@ -1,5 +1,5 @@
-"""Lỗi của lượt chat không lộ chi tiết nội bộ cho client (BE-12, AC-04) và hai loại câu
-trả lời dự phòng (AC-05).
+"""Lỗi của lượt chat không lộ chi tiết nội bộ cho client (BE-12, AC-04) và chưa cấu hình
+LLM (ticket 04, AC-05).
 
 Client chỉ nhận thông điệp chung kèm mã tham chiếu; cùng mã xuất hiện ở header
 ``X-Request-ID``, ``metadata.error`` và dòng log chứa chi tiết.
@@ -23,7 +23,9 @@ from app.main import app
 
 SECRET = "secret-xyz-internal-detail"
 LEAKED_KEY = "sk-test-leaked-0123456789abcdef"
-NOT_CONFIGURED_PREFIX = "Chưa cấu hình mô hình ngôn ngữ (LLM)"
+# Tiền tố câu trả lời dự phòng cũ (BE-12). Ticket 04 bỏ hẳn nhánh này; test chỉ khẳng định
+# nó không còn xuất hiện.
+OLD_FALLBACK_PREFIX = "Chưa cấu hình mô hình ngôn ngữ (LLM)"
 
 RETRIEVAL_RESULT = {
     "contexts": [{"source_name": "handbook.md", "heading": "Học phí", "section_path": "Học phí", "text": "Nội dung."}],
@@ -268,7 +270,7 @@ def test_unconfigured_provider_errors_instead_of_returning_raw_chunks(
 
     response = student_client.post(path, json={"message": "Học phí bao nhiêu?"})
 
-    assert NOT_CONFIGURED_PREFIX not in response.text
+    assert OLD_FALLBACK_PREFIX not in response.text
     if path == "/api/chat":
         assert response.status_code == 503
         assert "Học phí năm 2026" not in response.text
