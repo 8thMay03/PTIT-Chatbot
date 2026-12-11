@@ -348,6 +348,15 @@ class RagChain:
             correction=correction,
             **rewrite_options,
         )
+        # Bộ viết lại mở rộng từ viết tắt ("đrl của em" → "điểm rèn luyện của em"), nên câu đi
+        # truy xuất có thể chứa đối tượng cá nhân mà câu gốc chưa bộc lộ. Kiểm lại để không có
+        # đường vòng: mở rộng viết tắt không được biến câu phải từ chối thành câu trả lời được.
+        if settings.guardrail_scope_enabled and rewritten_query and rewritten_query != question:
+            rewritten_scope = check_scope(rewritten_query)
+            if not rewritten_scope.allowed:
+                yield timer.event("query_rewrite", {"rewritten_query": "", **correction_fields})
+                yield blocked(rewritten_scope.reason, correction_fields, stage="rewritten")
+                return
         yield timer.event("query_rewrite", {"rewritten_query": rewritten_query, **correction_fields})
         yield {
             "prepared": PreparedQuery(
