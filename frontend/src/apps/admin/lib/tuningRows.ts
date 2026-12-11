@@ -99,6 +99,22 @@ export const TUNING_SECTIONS: TuningSection[] = [
         name: "OFFICIAL_PRIORITY_ENABLED",
         note: "Đoạn từ văn bản chính thức đứng trước đoạn không chính thức cùng mức liên quan; không bỏ đoạn nào.",
       },
+      {
+        kind: "flag",
+        block: "retrieval",
+        key: "audience_context_enabled",
+        label: "Nêu đối tượng áp dụng trong ngữ cảnh",
+        name: "AUDIENCE_CONTEXT_ENABLED",
+        note: "Prompt ghi tên văn bản, ngày ban hành, đối tượng áp dụng của từng đoạn và hồ sơ sinh viên. Tắt để so với RAG cơ bản (prompt cũ, không có ba dòng đó).",
+      },
+      {
+        kind: "flag",
+        block: "chunking",
+        key: "scan_detection_enabled",
+        label: "Tự nhận diện bản scan",
+        name: "SCAN_DETECTION_ENABLED",
+        note: "PDF ít chữ bị đánh dấu là bản scan và bật OCR cho riêng lượt parse. Tắt thì tài liệu giữ cờ đang có và parse theo công tắc OCR chung. Áp dụng ở lần parse sau.",
+      },
     ],
   },
   {
@@ -200,6 +216,17 @@ export const TUNING_SECTIONS: TuningSection[] = [
       {
         kind: "number",
         block: "guardrails",
+        key: "min_group_vector_score",
+        label: "Ngưỡng chọn nhóm khi không đủ căn cứ",
+        name: "RETRIEVAL_MIN_GROUP_VECTOR_SCORE",
+        min: 0,
+        max: 1,
+        step: 0.01,
+        note: "Câu không đủ căn cứ: đoạn đứng đầu (đã xếp hạng lại) đạt ngưỡng này thì chỉ phòng ban của nhóm chứa đoạn đó, không thì chỉ nhóm mặc định. Phải thấp hơn ngưỡng cosine vector, nếu không nhánh này không bao giờ chạy.",
+      },
+      {
+        kind: "number",
+        block: "guardrails",
         key: "min_rerank_score",
         label: "Ngưỡng điểm xếp hạng lại",
         name: "RETRIEVAL_MIN_RERANK_SCORE",
@@ -274,7 +301,8 @@ export const TUNING_SECTIONS: TuningSection[] = [
 
 export const TUNING_ROWS: TuningRow[] = TUNING_SECTIONS.flatMap((section) => section.rows);
 
-type ChunkKey = Exclude<keyof TuningConfig["chunking"], "applies">;
+/** Các trường chia đoạn chỉ đọc (không nằm trong khối chỉnh được ở tab Tham số). */
+type ChunkKey = Exclude<keyof TuningConfig["chunking"], "applies" | "scan_detection_enabled">;
 
 /** Tham số chia đoạn: chỉ đọc ở giai đoạn này, đặt trong `.env`. */
 export const CHUNK_ROWS: Array<{ key: ChunkKey; label: string; name: string }> = [

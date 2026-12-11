@@ -31,6 +31,7 @@ function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfi
       query_decomposition_max_queries: 3,
       bm25_segmentation_enabled: true,
       official_priority_enabled: true,
+      audience_context_enabled: true,
     },
     reranker: {
       enabled: true,
@@ -44,6 +45,7 @@ function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfi
     guardrails: {
       scope_enabled: true,
       min_vector_score: 0.37,
+      min_group_vector_score: 0.36,
       min_bm25_norm_score: 0.25,
       min_bm25_folded_norm_score: 0.4,
       min_rerank_score: null,
@@ -61,11 +63,13 @@ function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfi
       child_chunk_size: 1024,
       child_chunk_overlap: 128,
       min_child_chunk_chars: 120,
+      scan_detection_enabled: true,
       applies: "next_chunk",
     },
     tuning_defaults: {
       "retrieval.hybrid_folded_vector_weight": 0.3,
       "guardrails.min_bm25_folded_norm_score": 0.4,
+      "guardrails.min_group_vector_score": 0.36,
       "retrieval.hybrid_rrf_k": 60,
     },
   };
@@ -143,6 +147,17 @@ describe("TuningTab", () => {
     expect(container.textContent).toContain("MIN_CHILD_CHUNK_CHARS");
     expect(container.textContent).toContain("2048");
     expect(container.textContent).toContain("Áp dụng ở lần chia đoạn sau");
+  });
+
+  it("hiện ba tham số mới của A1: ngưỡng chọn nhóm, ngữ cảnh đối tượng, nhận diện bản scan", async () => {
+    await renderTab();
+
+    expect(inputByLabel(container, "Ngưỡng chọn nhóm khi không đủ căn cứ").value).toBe("0.36");
+    expect(container.querySelector('[aria-label="Nêu đối tượng áp dụng trong ngữ cảnh"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Tự nhận diện bản scan"]')).not.toBeNull();
+    expect(container.textContent).toContain("RETRIEVAL_MIN_GROUP_VECTOR_SCORE");
+    expect(container.textContent).toContain("AUDIENCE_CONTEXT_ENABLED");
+    expect(container.textContent).toContain("SCAN_DETECTION_ENABLED");
   });
 
   it("không tải tab Tham số khi chỉ mở tab Chatbot", async () => {
