@@ -252,6 +252,36 @@ def test_get_config_reports_effective_gate_thresholds(calibrated_gate) -> None:
     assert guardrails["min_bm25_score"] == 2.0
 
 
+def test_get_config_reports_the_group_selection_threshold(calibrated_gate) -> None:
+    """QT2 (ticket 11): ngưỡng chọn nhóm hiện được và mặc định thấp hơn ngưỡng căn cứ."""
+    guardrails = client.get("/api/config").json()["guardrails"]
+
+    assert guardrails["min_group_vector_score"] == settings.retrieval_min_group_vector_score
+    assert guardrails["min_group_vector_score"] < guardrails["min_vector_score"]
+    assert client.get("/api/config").json()["tuning_defaults"]["guardrails.min_group_vector_score"] == 0.36
+
+
+def test_group_selection_threshold_round_trips_and_is_persisted(restore_settings, monkeypatch) -> None:
+    from app.core.config_store import PERSISTED_FIELDS
+
+    assert "retrieval_min_group_vector_score" in PERSISTED_FIELDS
+    response = client.put("/api/config", json={"guardrails": {"min_group_vector_score": 0.44}})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["guardrails"]["min_group_vector_score"] == 0.44
+    assert settings.retrieval_min_group_vector_score == 0.44
+
+
+@pytest.mark.parametrize("value", [1.5, -0.2, True])
+def test_group_selection_threshold_out_of_range_is_422(restore_settings, value) -> None:
+    before = settings.retrieval_min_group_vector_score
+
+    response = client.put("/api/config", json={"guardrails": {"min_group_vector_score": value}})
+
+    assert response.status_code == 422
+    assert settings.retrieval_min_group_vector_score == before
+
+
 def test_saving_displayed_thresholds_does_not_freeze_vector_override(calibrated_gate) -> None:
     # UI hiện tại gửi lại mọi ngưỡng đang hiển thị mỗi lần lưu.
     shown = client.get("/api/config").json()["guardrails"]
@@ -562,6 +592,7 @@ def test_get_config_exposes_tuning_blocks() -> None:
         "child_chunk_size": settings.child_chunk_size,
         "child_chunk_overlap": settings.child_chunk_overlap,
         "min_child_chunk_chars": settings.min_child_chunk_chars,
+        "scan_detection_enabled": settings.scan_detection_enabled,
         "applies": "next_chunk",
     }
 

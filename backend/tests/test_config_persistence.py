@@ -145,6 +145,19 @@ def test_audience_priority_flag_persists_and_survives_restart(admin_client, conf
     assert admin_client.get("/api/config").json()["experiment"]["audience_priority_enabled"] is enabled
 
 
+def test_group_selection_threshold_persists_and_survives_restart(admin_client, config_store_db) -> None:
+    """QT2: ngưỡng chọn nhóm đặt được qua PUT /config và còn sau khi khởi động lại."""
+    value = _different("retrieval_min_group_vector_score", 0.33, 0.44)
+
+    response = admin_client.put("/api/config", json={"guardrails": {"min_group_vector_score": value}})
+    assert response.status_code == 200, response.text
+    assert _rows(config_store_db)["retrieval_min_group_vector_score"].value == value
+    assert settings.retrieval_min_group_vector_score == value
+
+    assert _simulate_restart() == ["retrieval_min_group_vector_score"]
+    assert admin_client.get("/api/config").json()["guardrails"]["min_group_vector_score"] == value
+
+
 def test_query_decomposition_flags_persist_and_survive_restart(admin_client, config_store_db) -> None:
     enabled = not _INITIAL_SETTINGS["query_decomposition_enabled"]
     max_queries = _different("query_decomposition_max_queries", 2, 5)
