@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/errors";
 import type { TuningConfig } from "@/api/types";
+import { installIntersectionObserver, installViewport } from "@/test/viewport";
 
 const mockTuning = { get: vi.fn(), save: vi.fn() };
 const mockExperiment = { get: vi.fn(), save: vi.fn() };
@@ -387,6 +388,17 @@ describe("TuningTab", () => {
     expect(fieldOf(group).textContent).not.toContain("không bao giờ chạy");
   });
 
+  it("tín hiệu vector không áp dụng thì không cảnh báo ngưỡng chọn nhóm", async () => {
+    mockTuning.get.mockResolvedValue(
+      makeConfig({ guardrails: { min_vector_score: 0.37, vector_threshold_source: "not_applicable", calibrated_min_vector_score: 0.37 } })
+    );
+    await renderTab();
+
+    const group = inputByLabel(container, "Ngưỡng chọn nhóm");
+    await typeInto(group, "0.9");
+    expect(fieldOf(group).textContent).not.toContain("không bao giờ chạy");
+  });
+
   it("thanh lưu nhắc việc xóa bộ nhớ đệm câu trả lời", async () => {
     await renderTab();
     await typeInto(inputByLabel(container, "Hằng số k của RRF"), "30");
@@ -445,6 +457,94 @@ describe("TuningTab", () => {
     expect(scroll.mock.contexts[0]).toBe(sectionByTitle("Truy xuất"));
     expect(retrieval.getAttribute("aria-current")).toBe("true");
     scroll.mockRestore();
+  });
+
+  describe("mục lục theo dõi nhóm đang xem", () => {
+    // Nhóm (theo tiêu đề) đang giao với vùng theo dõi; phần tử không phải nhóm là mốc cuối nội dung.
+    let inView: string[];
+    let endVisible: boolean;
+    let viewport: ReturnType<typeof installViewport>;
+    let observer: ReturnType<typeof installIntersectionObserver>;
+
+    const setScrollY = (value: number) => Object.defineProperty(window, "scrollY", { configurable: true, value });
+    const activeTocItem = () =>
+      container.querySelector('nav[aria-label="Mục lục tham số"] [aria-current="true"]')?.textContent;
+
+    beforeEach(() => {
+      inView = [];
+      endVisible = false;
+      setScrollY(0);
+      viewport = installViewport(1440);
+      observer = installIntersectionObserver((element) =>
+        element.tagName === "SECTION" ? inView.includes(element.querySelector("h2")?.textContent ?? "") : endVisible
+      );
+    });
+
+    afterEach(() => {
+      viewport.restore();
+      observer.restore();
+      setScrollY(0);
+    });
+
+    it("đánh dấu nhóm đang xem ngay khi mở tab, chưa cần cuộn", async () => {
+      setScrollY(800);
+      inView = ["Truy xuất"];
+      await renderTab();
+
+      await vi.waitFor(() => expect(activeTocItem()).toBe("Truy xuất"));
+    });
+
+    it("cuộn thì đánh dấu nhóm đầu tiên giao với vùng theo dõi", async () => {
+      await renderTab();
+      await vi.waitFor(() => expect(activeTocItem()).toBe("Hội thoại"));
+
+      setScrollY(1500);
+      inView = ["Ngưỡng căn cứ và phạm vi", "Sinh câu trả lời"];
+      await act(async () => observer.notifyAll());
+
+      expect(activeTocItem()).toBe("Ngưỡng căn cứ và phạm vi");
+    });
+
+    it("cuộn tới cuối thì đánh dấu Nạp tài liệu dù nhóm này không lên tới vùng theo dõi", async () => {
+      await renderTab();
+
+      setScrollY(2400);
+      inView = ["Sinh câu trả lời"];
+      endVisible = true;
+      await act(async () => observer.notifyAll());
+
+      expect(activeTocItem()).toBe("Nạp tài liệu");
+    });
+
+    it("hiện lại tab thì tính lại nhóm đang xem", async () => {
+      await renderTab();
+      await vi.waitFor(() => expect(activeTocItem()).toBe("Hội thoại"));
+
+      await act(async () => root.render(<TuningTab active={false} />));
+      expect(observer.activeCount).toBe(0);
+      // Trong lúc tab ẩn, vùng cuộn đã bị tab khác dời đi.
+      setScrollY(1200);
+      inView = ["Xếp hạng lại"];
+      await act(async () => root.render(<TuningTab active />));
+
+      await vi.waitFor(() => expect(activeTocItem()).toBe("Xếp hạng lại"));
+    });
+
+    it("dưới lg (mục lục ẩn) không theo dõi; rộng tới lg thì bắt đầu theo dõi", async () => {
+      viewport.setWidth(900);
+      setScrollY(800);
+      inView = ["Truy xuất"];
+      await renderTab();
+
+      expect(observer.activeCount).toBe(0);
+      expect(activeTocItem()).toBe("Hội thoại");
+
+      await act(async () => viewport.setWidth(1440));
+      await vi.waitFor(() => expect(activeTocItem()).toBe("Truy xuất"));
+
+      await act(async () => viewport.setWidth(900));
+      expect(observer.activeCount).toBe(0);
+    });
   });
 
   it("tên biến .env chung dòng với khoảng hợp lệ, max của số đoạn theo API", async () => {

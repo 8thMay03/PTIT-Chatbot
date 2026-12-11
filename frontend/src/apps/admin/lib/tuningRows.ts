@@ -33,6 +33,11 @@ export interface NumberRow extends RowBase {
   threshold?: "vector" | "rerank";
   /** Chỉ hiện khi reranker đang dùng provider `heuristic`. */
   heuristicOnly?: boolean;
+  /**
+   * Khoá (`rowId`) của ô ngưỡng mà ô này phải thấp hơn. Giá trị đang nhập không thấp hơn ngưỡng có
+   * hiệu lực của ô đó (ô trống thì giá trị hiệu chỉnh) thì cảnh báo, không chặn lưu.
+   */
+  belowRow?: string;
 }
 
 export interface FlagRow extends RowBase {
@@ -48,6 +53,10 @@ export interface TuningSection {
   rows: TuningRow[];
   /** Cả nhóm mờ đi khi cờ này tắt. */
   requires?: TuningDependency;
+  /** Chip "Mô hình: <provider>" cạnh tiêu đề khi reranker không dùng `heuristic`. */
+  providerChip?: boolean;
+  /** Cuối thẻ có danh sách tham số chia đoạn chỉ đọc (CHUNK_ROWS). */
+  readOnlyChunking?: boolean;
 }
 
 /** Khoá "<khối>.<khóa>" như trong `tuning_defaults`. */
@@ -196,6 +205,7 @@ export const TUNING_SECTIONS: TuningSection[] = [
     title: "Xếp hạng lại",
     description: "Mô hình xếp hạng lại chọn ở tab Mô hình",
     requires: "reranker",
+    providerChip: true,
     rows: [
       {
         kind: "number",
@@ -280,6 +290,7 @@ export const TUNING_SECTIONS: TuningSection[] = [
         min: 0,
         max: 1,
         step: 0.01,
+        belowRow: "guardrails.min_vector_score",
         note: "Chọn phòng ban nêu trong câu không đủ căn cứ; phải thấp hơn ngưỡng căn cứ cosine.",
         detail:
           "Câu không đủ căn cứ: đoạn đứng đầu (đã xếp hạng lại) đạt ngưỡng này thì chỉ phòng ban của nhóm tri thức chứa đoạn đó, không thì chỉ nhóm mặc định. Phải thấp hơn ngưỡng căn cứ cosine, nếu không nhánh này không bao giờ chạy.",
@@ -357,6 +368,7 @@ export const TUNING_SECTIONS: TuningSection[] = [
     id: "ingest",
     title: "Nạp tài liệu",
     description: "Áp dụng khi parse và chia đoạn tài liệu, không ảnh hưởng tài liệu đã nạp",
+    readOnlyChunking: true,
     rows: [
       {
         kind: "flag",
