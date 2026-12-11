@@ -21,18 +21,22 @@
 | [ ] | Cấu hình máy chạy thử (CPU, RAM, hệ điều hành) | Ngọc | 3.1.1 |
 
 ## B. Code lõi RAG (Khánh) — mỗi việc xong thì bớt một dòng "Hạn chế"
+
+> **2026-12-11:** toàn bộ A1 trên nhánh `feat/a1-rag-core` đã xong. Chi tiết dòng hạn chế 3.6 nào nay
+> đã sai, ticket và nơi cài đặt: xem `ke-hoach-chuong-3.md` mục **6b. A1 đã làm**.
+
 | | Việc | Quyển |
 |---|---|---|
-| [ ] | Tạo bộ đoạn chia cố định cho mọi tài liệu; truy xuất lọc theo `CHUNK_STRATEGY` | UC07 b4, Bảng 2.25 — **cần cho 3.5.3** |
-| [ ] | QT7: từ chối câu đòi dữ liệu cá nhân/giao dịch (ca "điểm môn CSDL của em" đang sai) | QT7, UC02 4a |
-| [ ] | QT4: ưu tiên đoạn đúng khóa/ngành (bảng `audiences`); prompt nêu đối tượng áp dụng | QT4 |
-| [ ] | QT5 + Bảng 3: khuyến cáo đối chiếu văn bản gốc; ngữ cảnh gửi LLM kèm tên văn bản, ngày ban hành, năm học | QT5, 2.5.2 |
-| [ ] | LLM lỗi chỉ báo lỗi, không trả đoạn thay thế (`generation/llm.py` FALLBACK) | UC02 8a |
-| [ ] | Gắn khóa/ngành, năm học, hết hạn, vị trí đầu/cuối cho từng đoạn | UC07 b4, 2.6 |
-| [ ] | BM25 tách từ tiếng Việt (chốt D5); cross-encoder mặc định + đo thời gian tăng thêm | CN12 |
-| [ ] | Ưu tiên nguồn chính thức (`is_official`); mở rộng từ điển viết tắt (hiện 7 mục) | CN12, CN11 |
-| [ ] | Nhận diện bản scan (gán `is_scanned`), OCR theo từng tệp | UC07 3a |
-| [ ] | QT2 hai ngưỡng (căn cứ / chọn nhóm) | QT2, 2.5.3 |
+| [x] | Tạo bộ đoạn chia cố định cho mọi tài liệu; truy xuất lọc theo `CHUNK_STRATEGY` | UC07 b4, Bảng 2.25 — **cần cho 3.5.3** |
+| [x] | QT7: từ chối câu đòi dữ liệu cá nhân/giao dịch (ca "điểm môn CSDL của em" đang sai) | QT7, UC02 4a |
+| [x] | QT4: ưu tiên đoạn đúng khóa/ngành (bảng `audiences`); prompt nêu đối tượng áp dụng | QT4 |
+| [x] | QT5 + Bảng 3: khuyến cáo đối chiếu văn bản gốc; ngữ cảnh gửi LLM kèm tên văn bản, ngày ban hành, năm học | QT5, 2.5.2 |
+| [x] | LLM lỗi chỉ báo lỗi, không trả đoạn thay thế (`generation/llm.py` FALLBACK) | UC02 8a |
+| [x] | Gắn khóa/ngành, năm học, hết hạn, vị trí đầu/cuối cho từng đoạn | UC07 b4, 2.6 |
+| [x] | BM25 tách từ tiếng Việt (chốt D5); cross-encoder mặc định + đo thời gian tăng thêm | CN12 |
+| [x] | Ưu tiên nguồn chính thức (`is_official`); mở rộng từ điển viết tắt (hiện 7 mục) | CN12, CN11 |
+| [x] | Nhận diện bản scan (gán `is_scanned`), OCR theo từng tệp | UC07 3a |
+| [x] | QT2 hai ngưỡng (căn cứ / chọn nhóm) | QT2, 2.5.3 |
 
 ## C. Code nghiệp vụ (Ngọc)
 | | Việc | Quyển |
