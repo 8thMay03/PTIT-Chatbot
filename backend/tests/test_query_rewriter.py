@@ -61,16 +61,17 @@ def test_expanded_abbreviation_does_not_trip_the_scope_guardrail(question: str) 
 
 
 def test_rewrite_keeps_the_documented_dictionary_size() -> None:
-    # Danh sách đã chốt với chủ dự án: 7 mục cũ + 27 mục mới, không có từ đa nghĩa.
+    # Danh sách đã chốt với chủ dự án (phương án "approve", 2026-12-11): 7 mục cũ + 25 mục mới,
+    # không có từ đa nghĩa (hp, tc) và không có mục ngoài danh sách đã duyệt (cdtn, csvc, tchc).
     approved = {
         "đkhp", "ctsv", "bhyt", "gpa", "cpa", "sv", "gv",
         "đatn", "tttn", "ktx", "cntt", "attt", "dtvt", "qldt", "cvht", "đrl", "ncs", "kqht",
-        "bctt", "cdtn", "gvhd", "gvcn", "kltn", "thpt", "kthp", "cnpm", "httt", "ktpm", "clc",
-        "nvqs", "vp1c", "ctđt", "csvc", "tchc",
+        "bctt", "gvhd", "gvcn", "kltn", "thpt", "kthp", "hk", "cnpm", "httt", "ktpm", "clc",
+        "nvqs", "vp1c", "ctđt",
     }
     assert set(ABBREVIATIONS) == approved
-    assert len(ABBREVIATIONS) == 34
-    assert not {"hp", "tc"} & set(ABBREVIATIONS)
+    assert len(ABBREVIATIONS) == 32
+    assert not {"hp", "tc", "cdtn", "csvc", "tchc"} & set(ABBREVIATIONS)
 
 
 def test_rule_based_rewrite_preserves_codes_and_numbers() -> None:

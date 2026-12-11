@@ -19,6 +19,8 @@ REFUSAL_CORES = (
     "chưa tìm thấy thông tin này",
     "không tìm thấy thông tin này",
     "chỉ hỗ trợ các câu hỏi liên quan đến ptit",
+    # QT7: câu từ chối riêng cho dữ liệu cá nhân/giao dịch (guardrails.patterns).
+    "không tra cứu điểm, lịch thi cá nhân hay công nợ",
 )
 
 CITATION_RE = re.compile(r"\[(\d+)\]")

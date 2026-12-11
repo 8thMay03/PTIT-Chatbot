@@ -34,12 +34,12 @@ ABBREVIATIONS = {
     "ncs": "nghiên cứu sinh",
     "kqht": "kết quả học tập",
     "bctt": "báo cáo thực tập",
-    "cdtn": "chuyên đề tốt nghiệp",
     "gvhd": "giảng viên hướng dẫn",
     "gvcn": "giáo viên chủ nhiệm",
     "kltn": "khóa luận tốt nghiệp",
     "thpt": "trung học phổ thông",
     "kthp": "kết thúc học phần",
+    "hk": "học kỳ",
     "cnpm": "công nghệ phần mềm",
     "httt": "hệ thống thông tin",
     "ktpm": "kỹ thuật phần mềm",
@@ -47,8 +47,6 @@ ABBREVIATIONS = {
     "nvqs": "nghĩa vụ quân sự",
     "vp1c": "văn phòng một cửa",
     "ctđt": "chương trình đào tạo",
-    "csvc": "cơ sở vật chất",
-    "tchc": "tổ chức cán bộ",
 }
 
 CONVERSATIONAL_PREFIXES = (
