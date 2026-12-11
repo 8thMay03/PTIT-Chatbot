@@ -516,9 +516,11 @@ class RagChain:
                     unsafe_chunk_keys.add(_chunk_key(context))
                 else:
                     safe.append(context)
-            # D-06.5: ưu tiên trong từng ý trước khi trộn, để đoạn phù hợp của một ý không bị
-            # đoạn sai đối tượng của chính ý đó chiếm suất round-robin.
-            per_query_sets.append(prioritize(safe))
+            # D-06.5: tắt reranker thì ưu tiên trong từng ý ngay tại đây; bật reranker thì ưu tiên
+            # sau khi xếp hạng lại (``_rerank_sub_queries``) để đoạn phù hợp của một ý không bị
+            # đoạn sai đối tượng của chính ý đó chiếm suất round-robin. Khi reranker bật, giữ
+            # nguyên tập đưa vào reranker như cũ (AC-05).
+            per_query_sets.append(safe if settings.reranker_enabled else prioritize(safe))
         return CandidateSet(
             contexts=_merge_prioritized(per_query_sets, candidate_count),
             unsafe_context_count=len(unsafe_chunk_keys),
@@ -595,7 +597,8 @@ class RagChain:
                 index: self.reranker.rerank(query, contexts, len(contexts))
                 for index, query, contexts in indexed
             }
-        return [results.get(index, []) for index in range(len(queries))]
+        # D-06.5: ưu tiên trong từng ý sau khi xếp hạng lại, trước khi trộn round-robin.
+        return [prioritize(results.get(index, [])) for index in range(len(queries))]
 
 
 def _audience_target(user_context: UserContext | None, query: str) -> AudienceTarget | None:

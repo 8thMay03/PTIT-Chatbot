@@ -539,17 +539,24 @@ def test_decomposed_with_reranker_prioritizes_each_intent(monkeypatch) -> None:
     monkeypatch.setattr("app.generation.rag_chain.settings.query_decomposition_enabled", True)
     monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", True)
     monkeypatch.setattr("app.generation.rag_chain.settings.reranker_provider", "heuristic")
+
+    class ReversingReranker:
+        """Đảo thứ tự để chứng minh bước ưu tiên chạy lại SAU xếp hạng."""
+
+        def rerank(self, query: str, contexts: list[dict], top_k: int) -> list[dict]:
+            return list(reversed(contexts))[:top_k]
+
     retriever = RecordingRetriever(
         {
-            "ý một": [_audience_chunk("m1", "mismatch"), _audience_chunk("g1", "general")],
+            "ý một": [_audience_chunk("g1", "general"), _audience_chunk("m1", "mismatch")],
             "ý hai": [_audience_chunk("g2", "general")],
         }
     )
-    reranker = RecordingReranker()
-    chain = _chain(retriever, reranker=reranker, decomposer=FixedDecomposer(["ý một", "ý hai"]))
+    chain = _chain(retriever, reranker=ReversingReranker(), decomposer=FixedDecomposer(["ý một", "ý hai"]))
 
     result = chain.retrieve_context("câu ghép", top_k=2, user_context=UserContext("D21", "CN"))
 
+    # Reranker đảo thành [m1, g1] nhưng bước ưu tiên sau rerank đưa m1 xuống cuối.
     assert [context["chunk_id"] for context in result["contexts"]] == ["g1", "g2"]
 
 
