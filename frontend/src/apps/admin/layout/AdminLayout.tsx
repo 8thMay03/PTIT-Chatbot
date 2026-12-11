@@ -16,6 +16,9 @@ const NAV = [
 
 const NAV_LABEL = "Điều hướng quản trị";
 
+/** Breakpoint `md` của Tailwind: từ đây sidebar cố định thay cho Sheet. */
+const MD_QUERY = "(min-width: 768px)";
+
 function activeSection(route: Route): string {
   if (route.page === "feedback" || route.page === "config") return route.page;
   return "documents";
@@ -156,6 +159,18 @@ export function AdminLayout({
       }),
     []
   );
+
+  // Sheet chỉ dùng dưới `md`: màn hình rộng ra tới `md` thì đóng, không để lớp phủ đè sidebar cố định.
+  useEffect(() => {
+    if (!menuOpen || typeof window.matchMedia !== "function") return undefined;
+    const media = window.matchMedia(MD_QUERY);
+    const closeOnDesktop = () => {
+      if (media.matches) setMenuOpen(false);
+    };
+    closeOnDesktop();
+    media.addEventListener("change", closeOnDesktop);
+    return () => media.removeEventListener("change", closeOnDesktop);
+  }, [menuOpen]);
 
   const sidebar = { current, docCount, feedbackCount, onLogout };
 

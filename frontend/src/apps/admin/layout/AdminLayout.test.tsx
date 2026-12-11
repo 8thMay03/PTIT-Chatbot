@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installViewport } from "@/test/viewport";
 
 vi.mock("@/api/admin", () => ({
   // Không có số đếm để nhãn mục điều hướng đứng riêng.
@@ -21,8 +22,10 @@ function openMenuButton(): HTMLButtonElement {
 describe("AdminLayout ở màn hẹp", () => {
   let container: HTMLDivElement;
   let root: Root;
+  let viewport: ReturnType<typeof installViewport>;
 
   beforeEach(() => {
+    viewport = installViewport(390);
     window.history.replaceState(null, "", "/admin/config/tuning");
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -32,6 +35,7 @@ describe("AdminLayout ở màn hẹp", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    viewport.restore();
   });
 
   async function renderLayout() {
@@ -68,5 +72,16 @@ describe("AdminLayout ở màn hẹp", () => {
 
     expect(window.location.pathname).toBe("/admin/feedback");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("màn hình rộng tới md thì đóng Sheet đang mở", async () => {
+    await renderLayout();
+    await act(async () => openMenuButton().click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await act(async () => viewport.setWidth(1024));
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(openMenuButton().getAttribute("aria-expanded")).toBe("false");
   });
 });
