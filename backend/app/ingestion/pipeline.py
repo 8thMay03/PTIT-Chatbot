@@ -97,13 +97,38 @@ class DocumentStateError(RuntimeError):
     """The document's stored state does not allow the requested step."""
 
 
-def _detect_scanned(path: Path) -> bool | None:
-    """Cờ bản scan tự nhận diện cho lượt parse này (``SCAN_DETECTION_ENABLED``).
+def _manual_scan_preference(path: Path, document_id: str | None) -> bool | None:
+    """Cờ bản scan admin đã đặt tay cho tài liệu sắp parse; ``None`` = chưa đặt.
 
-    Tắt cờ = ``None``: không dò lớp chữ, tài liệu giữ cờ đang có và parse theo công tắc OCR
-    chung như trước A1 (ticket 15).
+    Ticket 12: "nếu quản trị viên đã đặt cờ trước khi parse thì lần parse đó dùng đúng lựa chọn
+    của người". Cờ này phải được đọc **trước** bước parse vì nó quyết định cả chế độ OCR của lượt
+    (bản scan do người khai cần OCR dù bộ dò thấy lớp chữ, và tệp người khai không phải scan thì
+    không nên tốn thời gian OCR).
     """
-    return detect_scanned_pdf(path) if settings.scan_detection_enabled else None
+    with SessionLocal() as session:
+        document = session.get(Document, document_id) if document_id else None
+        if document is None:
+            resolved = get_document_id_by_source_path(session, _source_path(path))
+            document = session.get(Document, resolved) if resolved else None
+        if document is None:
+            return None
+        if (document.document_metadata or {}).get("is_scanned_source") != "manual":
+            return None
+        return bool(document.is_scanned)
+
+
+def _scan_flag_for(path: Path, document_id: str | None) -> bool | None:
+    """Cờ bản scan dùng cho lượt parse: cờ đặt tay thắng, không có thì dùng bộ dò.
+
+    Tắt ``SCAN_DETECTION_ENABLED`` thì trả ``None`` ngay: không dò lớp chữ **và** không dùng cờ
+    đặt tay để chọn chế độ OCR, để hành vi đúng như trước A1 (OCR theo công tắc chung) — đó là
+    điều kiện để đo được "có/không tự nhận diện" trên cùng một tệp. Cờ đặt tay vẫn được giữ trên
+    tài liệu (``save_parsed_document`` không ghi đè khi nhận ``None``).
+    """
+    if not settings.scan_detection_enabled:
+        return None
+    manual = _manual_scan_preference(path, document_id)
+    return manual if manual is not None else detect_scanned_pdf(path)
 
 
 def dataset_dir(dataset_id: str) -> Path:
@@ -267,7 +292,7 @@ class IngestionPipeline:
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Parse a validated upload staged outside the document tree, then publish it."""
-        scanned = _detect_scanned(staged_path)
+        scanned = _scan_flag_for(staged_path, None)
         options: dict = {"parser_name": parser_name} if parser_name is not None else {}
         if scanned:
             options["ocr"] = True
@@ -395,7 +420,7 @@ class IngestionPipeline:
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Parse a file on disk; a new document needs ``dataset_id``, an existing one keeps its dataset."""
-        scanned = _detect_scanned(path)
+        scanned = _scan_flag_for(path, document_id)
         options: dict = {"parser_name": parser_name} if parser_name is not None else {}
         if scanned:
             # Bản scan: OCR cho riêng lượt này dù công tắc chung đang tắt.

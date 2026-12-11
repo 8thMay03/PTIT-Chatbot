@@ -232,6 +232,53 @@ def test_manual_scan_flag_wins_over_detection_on_parse(pipeline_env) -> None:
     assert _document(factory, stored["id"]).is_scanned is True
 
 
+def test_manual_scan_flag_also_turns_ocr_on_for_that_parse(pipeline_env) -> None:
+    """Ticket 12: lần parse đó phải dùng **đúng lựa chọn của người**, kể cả chế độ OCR.
+
+    Tệp có lớp chữ nhưng admin đã khai là bản scan: bộ dò thấy chữ nên trước đây parse không OCR,
+    trái với ý người đặt cờ — OCR mới là thứ khiến bản scan đọc được.
+    """
+    pipeline, factory, seen_ocr = pipeline_env
+
+    stored = pipeline.store_upload(
+        "co-chu-nhung-la-scan.pdf",
+        _pdf(text=LONG_LINE),
+        dataset_id=DATASET_ID,
+        title="Có chữ nhưng admin khai là bản scan",
+        issued_date=date(2026, 1, 1),
+        is_scanned=True,
+    )
+
+    pipeline.parse_path(
+        settings.documents_path / "datasets" / DATASET_ID / "co-chu-nhung-la-scan.pdf",
+        document_id=stored["id"],
+    )
+
+    assert seen_ocr == [True]
+
+
+def test_manual_flag_saying_not_a_scan_keeps_ocr_off(pipeline_env) -> None:
+    pipeline, factory, seen_ocr = pipeline_env
+
+    stored = pipeline.store_upload(
+        "scan-nhung-khong-phai.pdf",
+        _pdf(text=None),
+        dataset_id=DATASET_ID,
+        title="Admin khai không phải bản scan",
+        issued_date=date(2026, 1, 1),
+        is_scanned=False,
+    )
+
+    parsed = pipeline.parse_path(
+        settings.documents_path / "datasets" / DATASET_ID / "scan-nhung-khong-phai.pdf",
+        document_id=stored["id"],
+    )
+
+    assert parsed["is_scanned"] is False
+    # Cờ đặt tay = không phải bản scan thì không bật OCR riêng cho tệp (theo công tắc chung).
+    assert seen_ocr == [False]
+
+
 def test_manual_flag_cleared_lets_detection_decide_again(pipeline_env) -> None:
     pipeline, factory, _seen_ocr = pipeline_env
 
