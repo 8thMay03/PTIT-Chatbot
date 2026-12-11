@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+import threading
 import time
 
 from app.core.config import settings
@@ -28,17 +29,44 @@ def parse_student_code(code: str) -> tuple[str | None, str | None]:
     return f"D{match.group(1)}", match.group(2)
 
 
-def shell_signature(student_code: str, full_name: str, timestamp: int, secret: str) -> str:
-    payload = f"{normalize_student_code(student_code)}|{full_name.strip()}|{int(timestamp)}"
+def shell_signature(student_code: str, full_name: str, timestamp: int, nonce: str, secret: str) -> str:
+    payload = f"{normalize_student_code(student_code)}|{full_name.strip()}|{int(timestamp)}|{nonce}"
     return hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def verify_shell_identity(student_code: str, full_name: str, timestamp: int, signature: str) -> bool:
-    """Ứng dụng vỏ ký (mã SV, họ tên, thời điểm) bằng SHELL_SHARED_SECRET; chữ ký cũ quá hạn bị từ chối."""
+class NonceStore:
+    """Nonce đã dùng của ứng dụng vỏ, giữ trong bộ nhớ tiến trình tới khi hết hạn."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._used: dict[str, float] = {}
+
+    def consume(self, nonce: str, expires_at: float) -> bool:
+        now = time.time()
+        with self._lock:
+            self._used = {key: until for key, until in self._used.items() if until > now}
+            if nonce in self._used:
+                return False
+            self._used[nonce] = expires_at
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._used.clear()
+
+
+shell_nonces = NonceStore()
+
+
+def verify_shell_identity(student_code: str, full_name: str, timestamp: int, nonce: str, signature: str) -> bool:
+    """Danh tính ký bằng SHELL_SHARED_SECRET chỉ dùng được một lần và trong thời hạn cho phép."""
     secret = settings.shell_shared_secret
     if not secret:
         return False
-    if abs(time.time() - int(timestamp)) > settings.shell_token_max_age_seconds:
+    max_age = settings.shell_token_max_age_seconds
+    if abs(time.time() - int(timestamp)) > max_age:
         return False
-    expected = shell_signature(student_code, full_name, timestamp, secret)
-    return hmac.compare_digest(expected, (signature or "").strip().lower())
+    expected = shell_signature(student_code, full_name, timestamp, nonce, secret)
+    if not hmac.compare_digest(expected, (signature or "").strip().lower()):
+        return False
+    return shell_nonces.consume(nonce, int(timestamp) + max_age)

@@ -20,25 +20,31 @@ interface Props {
   value: DocumentInfoValue;
   groups: KnowledgeGroup[];
   onChange: (patch: Partial<DocumentInfoValue>) => void;
+  /** Tải nhiều tệp: tên văn bản lấy theo tên từng tệp nên ẩn ô nhập. */
+  hideTitle?: boolean;
 }
 
 /** Mục "2. Thông tin văn bản" của form tải lên (A3, CN07). */
-export function DocumentInfoSection({ value, groups, onChange }: Props) {
+export function DocumentInfoSection({ value, groups, onChange, hideTitle = false }: Props) {
   const titleId = useId();
   const groupSelectId = useId();
   return (
     <section className="space-y-4 p-6">
       <h2 className="text-sm font-medium text-foreground">2. Thông tin văn bản</h2>
-      <div className="space-y-1.5">
-        <Label htmlFor={titleId}>Tên văn bản</Label>
-        <Input
-          id={titleId}
-          placeholder="Ví dụ: Quy chế đào tạo trình độ đại học 2026"
-          value={value.title}
-          onChange={(e) => onChange({ title: e.target.value })}
-          maxLength={500}
-        />
-      </div>
+      {hideTitle ? (
+        <p className="text-xs text-muted-foreground">Mỗi tệp lấy tên văn bản theo tên tệp.</p>
+      ) : (
+        <div className="space-y-1.5">
+          <Label htmlFor={titleId}>Tên văn bản</Label>
+          <Input
+            id={titleId}
+            placeholder="Ví dụ: Quy chế đào tạo trình độ đại học 2026"
+            value={value.title}
+            onChange={(e) => onChange({ title: e.target.value })}
+            maxLength={500}
+          />
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor={groupSelectId}>Nhóm tri thức</Label>

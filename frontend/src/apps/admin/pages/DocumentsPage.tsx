@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronLeft, FolderX, Loader2, Plus, Upload } from "lucide-react";
+import { AlertTriangle, ChevronLeft, FolderX, Loader2, Plus, Search, Upload } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { ErrorAlert, useMotionPresets } from "@/components/common";
@@ -27,14 +27,19 @@ import { DeleteGroupDialog } from "@/apps/admin/components/groups/DeleteGroupDia
 import { GroupActionsMenu } from "@/apps/admin/components/groups/GroupActionsMenu";
 import { GroupFormDialog } from "@/apps/admin/components/groups/GroupFormDialog";
 import { KnowledgeGroupCards } from "@/apps/admin/components/KnowledgeGroupCards";
+import { MaintenanceMenu } from "@/apps/admin/components/MaintenanceMenu";
 import { MoveDocumentDialog } from "@/apps/admin/components/MoveDocumentDialog";
 import { VersionDialog } from "@/apps/admin/components/VersionDialog";
+import { Input } from "@/components/ui/input";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
+import { foldText } from "@/apps/admin/lib/format";
 import { useDocumentSelection } from "@/apps/admin/hooks/useDocumentSelection";
 import { notifyDocumentsChanged } from "@/apps/admin/lib/events";
 import { goBack, navigate, paths, useRoute } from "@/apps/admin/lib/nav";
 
 type TabFilter = "all" | DocumentStatus;
+
+const PAGE_SIZE = 20;
 
 /** A3: lưới nhóm tri thức; mở một nhóm thì quản lý tài liệu của nhóm đó (UC07, CN07). */
 export function DocumentsPage() {
@@ -44,6 +49,8 @@ export function DocumentsPage() {
   const [items, setItems] = useState<DocumentItem[] | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState<TabFilter>("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const presets = useMotionPresets();
   const [acting, setActing] = useState<{ kind: "edit" | "version"; meta: DocumentMetadata | null } | null>(null);
   const [deleting, setDeleting] = useState<DocumentItem | null>(null);
@@ -81,7 +88,12 @@ export function DocumentsPage() {
 
   useEffect(() => {
     setStatus("all");
+    setSearch("");
   }, [groupId]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [groupId, status, search]);
 
   const selected = groups.find((group) => group.id === groupId) ?? null;
   // Chỉ kết luận "không tìm thấy" khi danh sách nhóm đã tải xong và không lỗi.
@@ -104,13 +116,24 @@ export function DocumentsPage() {
     [scoped]
   );
 
+  // Tìm áp dụng sau lọc trạng thái; chọn hàng loạt tính trên mọi dòng đang lọc, không chỉ trang hiện tại.
+  const filtered = useMemo(() => {
+    const needle = foldText(search.trim());
+    return scoped.filter(
+      (doc) =>
+        (status === "all" || doc.status === status) &&
+        (!needle || foldText(`${doc.title} ${doc.file_name} ${doc.source ?? ""}`).includes(needle))
+    );
+  }, [scoped, status, search]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
   const rows = useMemo(
-    () => scoped.filter((doc) => status === "all" || doc.status === status),
-    [scoped, status]
+    () => filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filtered, currentPage]
   );
 
-  const selectedIds = useMemo(() => rows.map((doc) => doc.id), [rows]);
-  const selection = useDocumentSelection(selectedIds, `${groupId ?? ""}:${status}:${loadSeq}`);
+  const selectedIds = useMemo(() => filtered.map((doc) => doc.id), [filtered]);
+  const selection = useDocumentSelection(selectedIds, `${groupId ?? ""}:${status}:${search}:${loadSeq}`);
 
   const tabs: Array<{ key: TabFilter; label: string; count: number }> = [
     { key: "all", label: "Tất cả", count: counts.all },
@@ -167,7 +190,7 @@ export function DocumentsPage() {
   };
 
   /** Tài liệu của các hàng đang tích chọn, theo đúng thứ tự bảng. */
-  const chosenDocs = () => rows.filter((doc) => selection.isSelected(doc.id));
+  const chosenDocs = () => filtered.filter((doc) => selection.isSelected(doc.id));
 
   const startBulkDelete = () => {
     const docs = chosenDocs();
@@ -288,15 +311,18 @@ export function DocumentsPage() {
                 className="size-9 border border-[var(--input)] bg-[var(--card)]"
               />
             ) : (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setGroupForm({ open: true, groupId: null })}
-                className="h-9 rounded-[var(--v2-radius)] border-[var(--input)] px-3.5 text-sm font-medium"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                Thêm nhóm
-              </Button>
+              <>
+                <MaintenanceMenu onChanged={() => void load()} />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setGroupForm({ open: true, groupId: null })}
+                  className="h-9 rounded-[var(--v2-radius)] border-[var(--input)] px-3.5 text-sm font-medium"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  Thêm nhóm
+                </Button>
+              </>
             )}
             <motion.div whileTap={presets.reduced ? undefined : { scale: 0.98 }}>
               <Button
@@ -375,6 +401,21 @@ export function DocumentsPage() {
             })}
           </div>
 
+          <div className="relative max-w-sm">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-[var(--muted-foreground)]"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Tìm theo tên văn bản, tên tệp, nguồn"
+              aria-label="Tìm tài liệu"
+              className="pl-8"
+            />
+          </div>
+
           <ExtractJobsPanel groupId={groupId} onFinished={() => void load()} />
 
           {selection.count > 0 ? (
@@ -406,6 +447,22 @@ export function DocumentsPage() {
             onParse={setParsing}
             selection={selection}
           />
+
+          {filtered.length > PAGE_SIZE ? (
+            <nav aria-label="Phân trang" className="flex items-center justify-between gap-3 text-[13px] text-[var(--muted-foreground)]">
+              <span>
+                Trang {currentPage} / {pageCount} · {filtered.length} tài liệu
+              </span>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+                  Trước
+                </Button>
+                <Button type="button" variant="outline" size="sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+                  Sau
+                </Button>
+              </div>
+            </nav>
+          ) : null}
 
           {counts.needs_review > 0 ? (
             <motion.div

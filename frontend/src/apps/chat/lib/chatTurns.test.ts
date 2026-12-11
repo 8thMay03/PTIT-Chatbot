@@ -49,6 +49,23 @@ describe("appendStep — bước phân rã câu hỏi", () => {
     expect(steps[0]).toMatchObject({ label: "Chia thành 2 ý tìm kiếm", count: 2 });
   });
 
+  it("tin nhắn trợ lý interrupted phục hồi thành lượt đã dừng, không chữ và không nguồn", () => {
+    const turns = turnsFromMessages([
+      { id: "u1", role: "user", content: "học phí?" },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        interrupted: true,
+        answer_status: null,
+        sources: [{ citation_id: 1 }],
+        related_questions: ["câu liên quan"],
+      },
+    ] as never);
+
+    expect(turns[0]).toMatchObject({ phase: "stopped", answer: "", sources: [], related: [], error: null });
+  });
+
   it("giữ bước phân rã trong log phát lại từ hội thoại cũ", () => {
     const turns = turnsFromMessages([
       { id: "u1", role: "user", content: "câu ghép nhiều ý" },

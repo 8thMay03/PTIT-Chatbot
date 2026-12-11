@@ -1,6 +1,6 @@
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
-import type { AudienceItem, DocumentMetadataUpdate, ParseJob } from "@/api/types";
+import type { AudienceItem, DocumentItem, DocumentMetadataUpdate, ParseJob } from "@/api/types";
 
 // Định dạng backend nhận (parsers: PDF, DOCX qua Docling/LlamaParse); UC07 2a.
 export const ACCEPT = ".pdf,.docx";
@@ -30,64 +30,52 @@ async function waitForJob(job: ParseJob): Promise<ParseJob> {
 }
 
 /**
- * UC07 b2–b6: tải lên → trích xuất (job nền) → lưu metadata → chia đoạn, lập chỉ mục, kích hoạt.
- * Bản scan (is_scanned) dừng ở "chờ kiểm tra" để quản trị viên xác nhận (3a).
+ * Chạy trích xuất (job nền: trích xuất, chia đoạn, lập chỉ mục) cho tài liệu đã lưu.
+ * Bản scan (is_scanned) dừng ở "chờ kiểm tra" để quản trị viên xác nhận (UC07 3a).
+ */
+export async function extractStoredDocument(
+  documentId: string,
+  onStep: (index: number, state: StepState) => void,
+  parserName?: string
+): Promise<IngestResult> {
+  onStep(1, "running");
+  try {
+    const finished = await waitForJob(await documentsApi.parse(documentId, parserName));
+    if (finished.status !== "succeeded") {
+      throw new Error(finished.error || "Không trích xuất được nội dung.");
+    }
+    const docMeta = await documentsApi.metadata(documentId);
+    onStep(1, "done");
+    return { documentId, needsReview: Boolean(docMeta?.is_scanned) };
+  } catch (err) {
+    onStep(1, "failed");
+    const cause = err instanceof Error ? err : new Error(errorMessage(err));
+    throw Object.assign(cause, { documentId, stage: "extract" });
+  }
+}
+
+/**
+ * UC07: lưu tệp và thông tin văn bản (đang xử lý) rồi tự trích xuất. `supersedesId` đặt thì
+ * tài liệu là bản mới thay bản cũ và chỉ có hiệu lực khi chia đoạn xong (UC08).
  */
 export async function ingestDocument(
   file: File,
   groupId: string,
   metadata: DocumentMetadataUpdate,
   onStep: (index: number, state: StepState) => void,
+  supersedesId?: string,
   parserName?: string
 ): Promise<IngestResult> {
   onStep(0, "running");
-  let job: ParseJob;
+  let stored: DocumentItem;
   try {
-    job = await documentsApi.upload(file, groupId, parserName);
+    stored = await documentsApi.store(file, groupId, metadata, supersedesId);
   } catch (err) {
     onStep(0, "failed");
     throw err;
   }
   onStep(0, "done");
-  onStep(1, "running");
-  let finished: ParseJob;
-  try {
-    finished = await waitForJob(job);
-  } catch (err) {
-    onStep(1, "failed");
-    throw err;
-  }
-  const documentId = finished.document_id ?? finished.result?.id ?? null;
-  if (finished.status !== "succeeded" || !documentId) {
-    onStep(1, "failed");
-    throw Object.assign(new Error(finished.error || "Không trích xuất được nội dung."), { documentId, stage: "extract" });
-  }
-  onStep(1, "done");
-  let docMeta: { is_scanned?: boolean } | null;
-  try {
-    await documentsApi.updateMetadata(documentId, metadata);
-    docMeta = await documentsApi.metadata(documentId);
-  } catch (err) {
-    const cause = err instanceof Error ? err : new Error(errorMessage(err));
-    throw Object.assign(cause, { documentId, stage: "metadata" });
-  }
-  // Bản scan được backend gắn is_scanned sau trích xuất; không dùng giá trị từ form.
-  if (docMeta?.is_scanned) return { documentId, needsReview: true };
-  // Chia đoạn và lập chỉ mục chạy trong một lời gọi API nên hai bước cùng chạy và cùng lỗi.
-  onStep(2, "running");
-  onStep(3, "running");
-  try {
-    await documentsApi.chunk(documentId);
-  } catch (err) {
-    onStep(2, "failed");
-    onStep(3, "failed");
-    const cause = err instanceof Error ? err : new Error(errorMessage(err));
-    throw Object.assign(cause, { documentId, stage: "index" });
-  }
-  onStep(2, "done");
-  onStep(3, "done");
-  onStep(4, "done");
-  return { documentId, needsReview: false };
+  return extractStoredDocument(stored.id, onStep, parserName);
 }
 
 /** Các khóa hiện hành: năm nay và năm khóa trước (mã khóa theo năm tuyển sinh, Dyy). */
@@ -131,15 +119,11 @@ export function ingestError(err: unknown): {
   message: string;
   documentId: string | null;
   extract: boolean;
-  stage: "extract" | "metadata" | "index" | null;
 } {
   const info = err as { documentId?: string | null; stage?: string };
-  const stage =
-    info?.stage === "extract" || info?.stage === "metadata" || info?.stage === "index" ? info.stage : null;
   return {
     message: errorMessage(err),
     documentId: info?.documentId ?? null,
-    extract: stage === "extract",
-    stage,
+    extract: info?.stage === "extract",
   };
 }

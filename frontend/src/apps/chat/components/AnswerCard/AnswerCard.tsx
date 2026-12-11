@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
-import { AlertCircle, Ban, Building2, ChevronDown, Lock, RefreshCw, Search, ServerCrash, WifiOff } from "lucide-react";
+import { AlertCircle, Ban, Building2, ChevronDown, Lock, RefreshCw, Search, ServerCrash, Square, WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Rating, Source } from "@/api/types";
@@ -102,18 +102,31 @@ export function AnswerCard({
     });
   };
 
-  const retryButton = latest ? (
-    <div className="pt-2.5">
-      <button
-        className="inline-flex h-8 items-center gap-1.5 rounded-[var(--v2-radius)] border border-[var(--input)] bg-[var(--card)] px-3 text-[13px] font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
-        type="button"
-        onClick={onRetry}
-      >
-        <RefreshCw className="size-3.5" aria-hidden="true" />
-        Thử lại
-      </button>
-    </div>
-  ) : null;
+  const retryButtonWith = (label: string) =>
+    latest ? (
+      <div className="pt-2.5">
+        <button
+          className="inline-flex h-8 items-center gap-1.5 rounded-[var(--v2-radius)] border border-[var(--input)] bg-[var(--card)] px-3 text-[13px] font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
+          type="button"
+          onClick={onRetry}
+        >
+          <RefreshCw className="size-3.5" aria-hidden="true" />
+          {label}
+        </button>
+      </div>
+    ) : null;
+  const retryButton = retryButtonWith("Thử lại");
+
+  if (turn.phase === "stopped" && !hasAnswerText) {
+    return (
+      <StatusCard tone="neutral" icon={<Square className="size-4" aria-hidden="true" />} title="Đã dừng">
+        <p className="text-[13px] leading-[19px] text-[var(--muted-foreground)]">
+          Câu trả lời chưa hoàn tất nên không được lưu. Bạn có thể hỏi lại.
+        </p>
+        {retryButtonWith("Hỏi lại")}
+      </StatusCard>
+    );
+  }
 
   if (turn.phase === "error" && !hasAnswerText) {
     if (turn.error === "network") {
@@ -250,6 +263,14 @@ export function AnswerCard({
             <p>{turn.errorDetail || "Chưa nhận đủ nội dung từ hệ thống."}</p>
             {retryButton}
           </StatusCard>
+        </div>
+      ) : null}
+
+      {/* Dừng khi đã có chữ: giữ phần đã hiện, không nguồn, không đánh giá */}
+      {turn.phase === "stopped" ? (
+        <div className="mt-3 text-xs leading-4 text-[var(--subtle-foreground)]">
+          <p>Đã dừng. Phần trả lời này chưa được kiểm tra nguồn nên không được lưu vào lịch sử.</p>
+          {retryButtonWith("Hỏi lại")}
         </div>
       ) : null}
 

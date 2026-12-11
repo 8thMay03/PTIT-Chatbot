@@ -6,7 +6,7 @@ export type Route =
   // `group`: nhóm được chọn sẵn khi mở form tải lên từ trong một nhóm.
   | { page: "upload"; group: string | null }
   | { page: "document"; id: string }
-  | { page: "review"; id: string; replaces: string | null }
+  | { page: "review"; id: string }
   | { page: "feedback" }
   | { page: "config"; tab: ConfigTab };
 
@@ -15,6 +15,7 @@ export const CONFIG_TABS = [
   { tab: "experiment", segment: "", label: "Chatbot" },
   { tab: "models", segment: "models", label: "Mô hình" },
   { tab: "tuning", segment: "tuning", label: "Tham số" },
+  { tab: "test", segment: "test", label: "Thử câu hỏi" },
 ] as const;
 
 export type ConfigTab = (typeof CONFIG_TABS)[number]["tab"];
@@ -26,7 +27,7 @@ export function parseRoute(pathname: string, search = ""): Route {
   if (parts[0] === "documents" && parts[1] === "new")
     return { page: "upload", group: new URLSearchParams(query).get("group") };
   if (parts[0] === "documents" && parts[1] && parts[2] === "review") {
-    return { page: "review", id: parts[1], replaces: new URLSearchParams(search).get("replaces") };
+    return { page: "review", id: parts[1] };
   }
   if (parts[0] === "documents" && parts[1]) return { page: "document", id: parts[1] };
   if (parts[0] === "groups" && parts[1]) return { page: "documents", groupId: parts[1] };
@@ -70,8 +71,7 @@ export const paths = {
   /** Mở form tải lên với nhóm tri thức được chọn sẵn. */
   uploadToGroup: (id: string) => `/admin/documents/new?group=${encodeURIComponent(id)}`,
   document: (id: string) => `/admin/documents/${encodeURIComponent(id)}`,
-  review: (id: string, replaces?: string) =>
-    `/admin/documents/${encodeURIComponent(id)}/review${replaces ? `?replaces=${encodeURIComponent(replaces)}` : ""}`,
+  review: (id: string) => `/admin/documents/${encodeURIComponent(id)}/review`,
   feedback: "/admin/feedback",
   config: "/admin/config",
   configTab: (tab: ConfigTab) => {

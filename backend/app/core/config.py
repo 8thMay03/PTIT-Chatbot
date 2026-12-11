@@ -288,7 +288,7 @@ class Settings(BaseSettings):
     # Khóa ký cookie phiên admin; bỏ trống thì sinh ngẫu nhiên lúc khởi động (phiên mất khi restart).
     admin_session_secret: str | None = Field(default=None, alias="ADMIN_SESSION_SECRET")
     admin_session_ttl_hours: float = Field(default=12.0, gt=0, alias="ADMIN_SESSION_TTL_HOURS")
-    # Đặt true khi chạy sau HTTPS; áp dụng cho cả cookie ptit_admin và ptit_sid.
+    # Đặt true khi chạy sau HTTPS; áp dụng cho cả cookie ptit_admin và ptit_user.
     cookie_secure: bool = Field(default=False, alias="COOKIE_SECURE")
     # Allowlist origin (scheme://host[:port]) cho base_url/endpoint LLM, phân tách bằng dấu phẩy.
     # Hỗ trợ host wildcard dạng https://*.openai.azure.com. Bỏ trống thì suy ra từ env lúc khởi động.
@@ -308,15 +308,10 @@ class Settings(BaseSettings):
     # khởi động (người dùng bị đăng xuất khi restart).
     user_session_secret: str | None = Field(default=None, alias="USER_SESSION_SECRET")
     user_session_ttl_days: float = Field(default=30.0, gt=0, alias="USER_SESSION_TTL_DAYS")
-    # false -> POST /api/auth/register trả 503 (đăng nhập tài khoản cũ vẫn hoạt động).
-    user_registration_enabled: bool = Field(default=True, alias="USER_REGISTRATION_ENABLED")
-    # Tên miền email được phép đăng ký, phân tách bằng dấu phẩy; bỏ trống = mọi tên miền.
-    user_email_domains: str = Field(default="", alias="USER_EMAIL_DOMAINS")
     # Khóa HMAC dùng chung với ứng dụng vỏ để ký danh tính sinh viên; bỏ trống = tắt /auth/shell.
     shell_shared_secret: str | None = Field(default=None, alias="SHELL_SHARED_SECRET")
-    shell_token_max_age_seconds: int = Field(default=300, ge=30, alias="SHELL_TOKEN_MAX_AGE_SECONDS")
-    # Chặn dò: quá N lần sai (đăng nhập theo IP + email, email trùng khi đăng ký theo IP)
-    # trong cửa sổ thời gian thì trả 429.
+    shell_token_max_age_seconds: int = Field(default=60, ge=30, alias="SHELL_TOKEN_MAX_AGE_SECONDS")
+    # Chặn dò: quá N lần sai (đăng nhập theo IP + mã SV) trong cửa sổ thời gian thì trả 429.
     user_auth_max_failures: int = Field(default=5, ge=1, alias="USER_AUTH_MAX_FAILURES")
     user_auth_window_seconds: float = Field(default=300.0, gt=0, alias="USER_AUTH_WINDOW_SECONDS")
 
@@ -363,14 +358,6 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return 60.0
         return value
-
-    @property
-    def allowed_email_domains(self) -> list[str]:
-        return [
-            domain.strip().lower().lstrip("@")
-            for domain in self.user_email_domains.split(",")
-            if domain.strip()
-        ]
 
     @property
     def cors_origins(self) -> list[str]:
@@ -431,8 +418,6 @@ _RESET_EXCLUDED_FIELDS = frozenset(
         "trusted_proxy_ips",
         "user_session_secret",
         "user_session_ttl_days",
-        "user_registration_enabled",
-        "user_email_domains",
         "shell_shared_secret",
         "shell_token_max_age_seconds",
         "user_auth_max_failures",

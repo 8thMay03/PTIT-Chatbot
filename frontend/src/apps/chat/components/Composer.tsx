@@ -1,24 +1,31 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Square } from "lucide-react";
 import { motion } from "motion/react";
 import { useMotionPresets } from "@/components/common";
 import { cn } from "@/lib/utils";
 
-/** Ô nhập câu hỏi; Enter gửi, Shift + Enter xuống dòng, khóa khi đang trả lời. */
+/**
+ * Ô nhập câu hỏi; Enter gửi, Shift + Enter xuống dòng. Khi đang trả lời, có `onStop` thì nút Gửi
+ * thành nút Dừng (Esc cũng dừng), không có thì khóa ô nhập.
+ */
 export function Composer({
   busy,
   placeholder,
   onSend,
+  onStop,
+  initialText = "",
   elevated = false,
   footerText,
 }: {
   busy: boolean;
   placeholder: string;
   onSend: (text: string) => void;
+  onStop?: () => void;
+  initialText?: string;
   elevated?: boolean;
   footerText?: string;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const presets = useMotionPresets();
   const canSend = !busy && Boolean(text.trim());
 
@@ -35,6 +42,11 @@ export function Composer({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape" && busy && onStop) {
+      event.preventDefault();
+      onStop();
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       submitText();
@@ -59,28 +71,45 @@ export function Composer({
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={busy ? "Đang trả lời…" : placeholder}
-          disabled={busy}
+          disabled={busy && !onStop}
+          readOnly={busy}
           autoComplete="off"
           className={cn(
             "max-h-32 min-h-[24px] flex-1 resize-none border-0 bg-transparent text-[var(--foreground)] placeholder:text-[var(--subtle-foreground)] focus:outline-none disabled:cursor-not-allowed",
             elevated ? "py-2.5 text-[16px] leading-6" : "py-2 text-[15px] leading-[22px]"
           )}
         />
-        <motion.button
-          type="submit"
-          aria-label="Gửi"
-          disabled={!canSend}
-          whileTap={presets.reduced || !canSend ? undefined : { scale: 0.94 }}
-          className={cn(
-            "grid shrink-0 place-items-center rounded-[10px] transition-colors",
-            elevated ? "size-10" : "size-9",
-            canSend
-              ? "cursor-pointer bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)]"
-              : "cursor-not-allowed bg-[var(--muted)] text-[var(--subtle-foreground)]"
-          )}
-        >
-          <ArrowUp className="size-[18px]" strokeWidth={2.2} aria-hidden="true" />
-        </motion.button>
+        {busy && onStop ? (
+          <motion.button
+            type="button"
+            aria-label="Dừng"
+            title="Dừng (Esc)"
+            onClick={onStop}
+            whileTap={presets.reduced ? undefined : { scale: 0.94 }}
+            className={cn(
+              "grid shrink-0 cursor-pointer place-items-center rounded-[10px] bg-[var(--primary)] text-white transition-colors hover:bg-[var(--primary-hover)]",
+              elevated ? "size-10" : "size-9"
+            )}
+          >
+            <Square className="size-[14px]" fill="currentColor" aria-hidden="true" />
+          </motion.button>
+        ) : (
+          <motion.button
+            type="submit"
+            aria-label="Gửi"
+            disabled={!canSend}
+            whileTap={presets.reduced || !canSend ? undefined : { scale: 0.94 }}
+            className={cn(
+              "grid shrink-0 place-items-center rounded-[10px] transition-colors",
+              elevated ? "size-10" : "size-9",
+              canSend
+                ? "cursor-pointer bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)]"
+                : "cursor-not-allowed bg-[var(--muted)] text-[var(--subtle-foreground)]"
+            )}
+          >
+            <ArrowUp className="size-[18px]" strokeWidth={2.2} aria-hidden="true" />
+          </motion.button>
+        )}
       </div>
       {footerText ? (
         <p className="mt-2 text-center text-xs leading-4 text-[var(--subtle-foreground)]">{footerText}</p>

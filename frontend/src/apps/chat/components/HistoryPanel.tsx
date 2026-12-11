@@ -6,7 +6,9 @@ import { useMotionPresets } from "@/components/common";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import type { ServerHealth } from "@/apps/chat/hooks/useServerHealth";
 import { ConversationRow } from "./ConversationRow";
+import { ServerStatusDot } from "./ServerStatusDot";
 
 interface HistoryProps {
   user: StudentProfile;
@@ -20,6 +22,7 @@ interface HistoryProps {
   onLogout: () => void;
   /** Chỉ sidebar web: thu gọn cột lịch sử. */
   onCollapse?: () => void;
+  health?: ServerHealth;
 }
 
 /** Lịch sử hội thoại (CN05): cột trái 260px trên web (W1b/W2) và ngăn kéo trái trên điện thoại. */
@@ -34,6 +37,7 @@ export function HistoryPanel({
   onDelete,
   onLogout,
   onCollapse,
+  health = "unknown",
 }: HistoryProps) {
   const presets = useMotionPresets();
   const today = items.filter((item) => isToday(item.updated_at || item.created_at));
@@ -81,6 +85,7 @@ export function HistoryPanel({
             P
           </span>
           <span className="text-[15px] font-semibold leading-5 tracking-[-0.01em]">Trợ lý PTIT</span>
+          <ServerStatusDot state={health} />
         </div>
         <div className="flex items-center">
           <button
@@ -95,6 +100,8 @@ export function HistoryPanel({
             <button
               type="button"
               aria-label="Thu gọn thanh bên"
+              title="Thu gọn thanh bên (Ctrl+B)"
+              aria-keyshortcuts="Control+B"
               onClick={onCollapse}
               className="grid size-8 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] transition-colors hover:bg-black/5 hover:text-[var(--foreground)]"
             >

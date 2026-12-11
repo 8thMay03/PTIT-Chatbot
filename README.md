@@ -15,7 +15,7 @@ Thay vì để mô hình trả lời hoàn toàn từ kiến thức có sẵn, c
 - Confidence gate từ chối trả lời khi không tìm thấy bằng chứng đủ mạnh.
 - Câu trả lời có citation tới tài liệu, mục, Điều, Khoản hoặc Điểm.
 - Streaming câu trả lời trên giao diện web.
-- Trang giới thiệu (`/`), trang chat cho sinh viên (`/chat`), đăng ký/đăng nhập tài khoản người dùng (`/register`, `/login`) và trang quản trị riêng (`/admin`) để quản lý tài liệu và cấu hình; sinh viên và quản trị đăng nhập chung một trang `/login`.
+- Trang chat cho sinh viên (`/chat`, đăng nhập bằng mã sinh viên hoặc qua ứng dụng vỏ) và trang quản trị riêng (`/admin`) để quản lý tài liệu và cấu hình.
 - Quản lý tài liệu trên trang quản trị: tải lên, xem trước, tải xuống và xóa.
 - Parse tài liệu chạy nền: tải lên hoặc parse lại trả job ngay, có thanh tiến trình theo trang/pha và người dùng tiếp tục làm việc khác trong lúc chờ.
 - Lưu lịch sử hội thoại theo tài khoản (xem trên mọi thiết bị) hoặc theo trình duyệt khi chưa đăng nhập, kèm thông tin debug retrieval.
@@ -355,16 +355,15 @@ COOKIE_SECURE=false
 ```
 
 - Sinh `ADMIN_SESSION_SECRET`: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
-- `ADMIN_EMAIL` hoặc `ADMIN_PASSWORD` để trống (hoặc `ADMIN_EMAIL` sai định dạng): không đăng nhập quản trị được (`/login` coi email đó như tài khoản thường, `POST /api/admin/login` trả `503`), mọi API quản trị trả `401` (fail closed); `/admin` hiện thông báo cần cấu hình.
-- Đăng nhập sai bằng email quản trị trả cùng thông báo, cùng mã lỗi với tài khoản thường, nên không dò được email nào là quản trị.
+- `ADMIN_EMAIL` hoặc `ADMIN_PASSWORD` để trống (hoặc `ADMIN_EMAIL` sai định dạng): không đăng nhập quản trị được (`POST /api/admin/login` trả `503`), mọi API quản trị trả `401` (fail closed); `/admin` hiện thông báo cần cấu hình.
 - `ADMIN_SESSION_SECRET` để trống: backend sinh khóa tạm lúc khởi động và ghi cảnh báo; mọi phiên admin mất khi restart. Đổi `ADMIN_PASSWORD` cũng làm mọi phiên cũ mất hiệu lực.
 - Phiên admin nằm trong cookie `ptit_admin` (`HttpOnly`, `SameSite=Strict`, `Path=/api`) ký HMAC-SHA256, hết hạn sau `ADMIN_SESSION_TTL_HOURS` giờ; server không lưu phiên, đăng xuất chỉ xóa cookie. Phiên hết hạn khi đang sửa thì trang hiện lớp phủ đăng nhập (email + mật khẩu, qua `POST /api/admin/login`) mà không mất nội dung đang sửa.
-- `COOKIE_SECURE=true` khi chạy sau HTTPS (áp dụng cho `ptit_admin`, `ptit_user` và `ptit_sid`). Giữ `false` khi chạy dev qua HTTP, vì trình duyệt không lưu cookie `Secure` trên HTTP.
+- `COOKIE_SECURE=true` khi chạy sau HTTPS (áp dụng cho `ptit_admin` và `ptit_user`). Giữ `false` khi chạy dev qua HTTP, vì trình duyệt không lưu cookie `Secure` trên HTTP.
 - Đăng nhập sai quá 5 lần trong 5 phút từ một IP bị chặn tạm (`429`) — chỉ IP đó, client khác vẫn đăng nhập được. Bộ đếm nằm trong bộ nhớ tiến trình nên chỉ chính xác khi chạy một worker uvicorn.
 - IP thật sau reverse proxy: backend chỉ đọc `X-Forwarded-For` khi request tới từ địa chỉ trong `TRUSTED_PROXY_IPS` (IP hoặc CIDR, phân tách bằng dấu phẩy). Để trống thì dùng IP kết nối trực tiếp — sau proxy mà không đặt biến này thì mọi người dùng chung một IP (của proxy). Docker Compose đặt mặc định các dải mạng riêng (`172.16.0.0/12,10.0.0.0/8,192.168.0.0/16`) vì backend chỉ thấy IP container proxy; nginx (`frontend/nginx.conf`) và proxy Vite (`xfwd`) đều gửi `X-Forwarded-For`. Không đưa dải mạng mà client có thể gọi thẳng cổng backend vào danh sách này, nếu không client tự khai được IP.
-- Route công khai: `GET /api/health`, `POST /api/chat`, `POST /api/chat/stream`, `GET|PATCH|DELETE /api/conversations*`, `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/session`, `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`. Mọi route khác dưới `/api` (cấu hình, tài liệu, parse, ingest, retrieval test, `/api/admin/conversations*`) cần phiên admin. Route mới phải gắn `require_admin` hoặc được thêm có chủ đích vào `PUBLIC_API_ROUTES` (`backend/app/api/routes.py`); test `backend/tests/test_admin_auth.py` quét toàn bộ route để bắt trường hợp quên.
+- Route công khai: `GET /api/health`, `POST /api/chat`, `POST /api/chat/stream`, `GET|PATCH|DELETE /api/conversations*`, `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/session`, `POST /api/auth/student-login`, `POST /api/auth/shell`, `POST /api/auth/logout`, `GET /api/auth/me`. Mọi route khác dưới `/api` (cấu hình, tài liệu, parse, ingest, retrieval test, `/api/admin/conversations*`) cần phiên admin. Route mới phải gắn `require_admin` hoặc được thêm có chủ đích vào `PUBLIC_API_ROUTES` (`backend/app/api/routes.py`); test `backend/tests/test_admin_auth.py` quét toàn bộ route để bắt trường hợp quên.
 
-Hội thoại của khách gắn với phiên ẩn danh qua cookie `ptit_sid` (`HttpOnly`, `SameSite=Lax`, 180 ngày); khi đã đăng nhập thì gắn với tài khoản (mục 5). Mỗi phiên/tài khoản chỉ thấy, đổi tên, xóa và nối tiếp hội thoại của mình; `user_id` client gửi lên bị bỏ qua. Hội thoại tạo trước khi có tính năng này không hiện ở trang chat. Admin xem mọi hội thoại qua `GET /api/admin/conversations` (lọc tùy chọn `owner`, `limit`, `offset`) và `GET /api/admin/conversations/{id}`; `owner` là `anon:<hash>` cho khách và `user:<id>` cho tài khoản.
+Hội thoại gắn với tài khoản sinh viên đang đăng nhập (mục 5); chưa đăng nhập thì chat và lịch sử trả `401`. Mỗi tài khoản chỉ thấy, đổi tên, xóa và nối tiếp hội thoại của mình; `user_id` client gửi lên bị bỏ qua. Admin xem mọi hội thoại qua `GET /api/admin/conversations` (lọc tùy chọn `owner`, `limit`, `offset`) và `GET /api/admin/conversations/{id}`.
 
 #### Allowlist `base_url` của LLM
 
@@ -379,38 +378,35 @@ LLM_BASE_URL_ALLOWLIST=https://api.openai.com,http://localhost:11434,https://*.o
 - Đặt giá trị thì chỉ danh sách đó được dùng (mặc định ở trên bị thay thế); khi đó tự thêm origin Cohere/Jina nếu cần.
 - Chỉ nhận `http`/`https`, không chứa `user:pass@`; cổng phải khớp (mục không ghi cổng chỉ khớp cổng mặc định 80/443). Giá trị rỗng được phép (dùng mặc định của SDK).
 
-### 5. Tài khoản người dùng (`/register`, `/login`)
+### 5. Phiên sinh viên (mã sinh viên, ứng dụng vỏ)
 
-Sinh viên đăng ký bằng họ tên + email + mật khẩu để giữ lịch sử hội thoại trên mọi thiết bị. Không đăng nhập vẫn chat được như trước (phiên ẩn danh theo trình duyệt).
+Sinh viên vào bằng mã sinh viên + mật khẩu (`POST /api/auth/student-login`) hoặc qua ứng dụng vỏ (`POST /api/auth/shell`). Không có đăng ký bằng email và không có chat ẩn danh: chưa đăng nhập thì chat và lịch sử hội thoại trả `401`.
 
 ```env
 USER_SESSION_SECRET=<chuỗi ngẫu nhiên, khác ADMIN_SESSION_SECRET>
 USER_SESSION_TTL_DAYS=30
-USER_REGISTRATION_ENABLED=true
-USER_EMAIL_DOMAINS=
 USER_AUTH_MAX_FAILURES=5
 USER_AUTH_WINDOW_SECONDS=300
+SHELL_SHARED_SECRET=<khóa HMAC dùng chung với ứng dụng vỏ>
+SHELL_TOKEN_MAX_AGE_SECONDS=60
 ```
 
 - `USER_SESSION_SECRET`: khóa ký cookie `ptit_user`. Sinh bằng `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Để trống thì backend sinh khóa tạm lúc khởi động và ghi cảnh báo — mọi người dùng bị đăng xuất khi restart.
 - `USER_SESSION_TTL_DAYS`: thời hạn phiên (mặc định 30 ngày). Cookie `ptit_user` là `HttpOnly`, `SameSite=Lax`, `Path=/api`, `Secure` theo `COOKIE_SECURE`; ký HMAC-SHA256, server không lưu phiên (đăng xuất chỉ xóa cookie trên trình duyệt đó, không có "đăng xuất mọi thiết bị"). Mỗi request vẫn kiểm tài khoản còn tồn tại.
-- `USER_REGISTRATION_ENABLED=false`: `POST /api/auth/register` trả `503`, trang `/register` ẩn form; tài khoản đã có vẫn đăng nhập được.
-- `USER_EMAIL_DOMAINS`: danh sách tên miền được phép đăng ký, phân tách bằng dấu phẩy (ví dụ `stu.ptit.edu.vn,ptit.edu.vn`, khớp đúng tên miền, không gồm tên miền con). Để trống = mọi tên miền.
-- `USER_AUTH_MAX_FAILURES` / `USER_AUTH_WINDOW_SECONDS`: ngưỡng chặn dò. Đăng nhập sai quá ngưỡng trong cửa sổ theo cặp IP + email → `429` cho cặp đó (tài khoản khác và client ở IP khác không bị khóa); đăng ký gặp email đã tồn tại quá ngưỡng theo IP → `429`. IP thật đọc theo `TRUSTED_PROXY_IPS` (mục 4); bộ đếm trong bộ nhớ, chỉ chính xác với một worker uvicorn.
+- `USER_AUTH_MAX_FAILURES` / `USER_AUTH_WINDOW_SECONDS`: ngưỡng chặn dò. Đăng nhập sai quá ngưỡng trong cửa sổ theo cặp IP + mã sinh viên → `429` cho cặp đó (tài khoản khác và client ở IP khác không bị khóa). IP thật đọc theo `TRUSTED_PROXY_IPS` (mục 4); bộ đếm trong bộ nhớ, chỉ chính xác với một worker uvicorn.
+- `SHELL_SHARED_SECRET` / `SHELL_TOKEN_MAX_AGE_SECONDS`: ứng dụng vỏ ký `mã SV|họ tên|thời điểm|nonce` bằng HMAC-SHA256. Danh tính cũ hơn 60 giây hoặc nonce đã dùng bị từ chối (`401`). Danh sách nonce đã dùng nằm trong bộ nhớ tiến trình nên chỉ chính xác với một worker uvicorn; máy chủ ứng dụng vỏ và backend cần đồng hồ lệch nhau dưới 60 giây.
 
 API (prefix `/api`, đều công khai):
 
 | Route | Kết quả |
 |---|---|
-| `POST /auth/register` `{full_name, email, password}` | `201` + cookie; email trùng `409`; dữ liệu sai/ngoài tên miền `422` (lỗi theo trường, định dạng FastAPI); tắt đăng ký `503`; dò quá ngưỡng `429` |
-| `POST /auth/login` `{email, password}` | `200` + cookie; sai email **hoặc** mật khẩu cùng `401` "Email hoặc mật khẩu không đúng."; dò quá ngưỡng `429` |
-| `POST /auth/logout` | `200`, xóa `ptit_user` và cấp `ptit_sid` mới (quay về phiên ẩn danh mới) |
-| `GET /auth/me` | `200 {authenticated, user, registration_enabled}`; cookie sai/hết hạn/tài khoản đã xóa = chưa đăng nhập, không bao giờ `401` |
+| `POST /auth/student-login` `{student_code, password}` | `200` + cookie `ptit_user`; sai mã **hoặc** mật khẩu cùng `401`; dò quá ngưỡng `429` |
+| `POST /auth/shell` `{student_code, full_name, timestamp, nonce, signature}` | `200` + cookie; chữ ký sai, quá hạn hoặc nonce đã dùng `401` |
+| `POST /auth/logout` | `200`, xóa `ptit_user` |
+| `GET /auth/me` | `200 {authenticated, user}`; cookie sai/hết hạn/tài khoản đã xóa = chưa đăng nhập, không bao giờ `401` |
 
-- Email được chuẩn hóa (bỏ khoảng trắng, chữ thường); họ tên 1–100 ký tự; mật khẩu 8–128 ký tự, băm bằng `hashlib.scrypt` (salt ngẫu nhiên 16 byte, tham số lưu trong chuỗi hash), không lưu hay ghi log mật khẩu gốc. Email không tồn tại vẫn băm một mật khẩu giả để thời gian phản hồi không lộ email nào đã đăng ký.
-- Khi đăng ký/đăng nhập, hội thoại ẩn danh của **trình duyệt hiện tại** (cookie `ptit_sid`) được chuyển sang tài khoản. Trên máy dùng chung, hội thoại khách của người trước trên cùng trình duyệt cũng sẽ được chuyển — hãy đăng xuất sau khi dùng.
-- Giới hạn hiện tại: chưa xác thực email (có thể đăng ký bằng email của người khác), chưa có quên/đổi mật khẩu, chưa có trang hồ sơ; `409` cho email trùng cho phép biết một email đã có tài khoản (giảm bằng chặn dò theo IP). Bảng `users` tạo bởi migration `0005_users` (Docker chạy `alembic upgrade head` lúc khởi động; chạy tay thì `python -m alembic upgrade head`).
-- Tài khoản người dùng không có quyền quản trị; admin dùng `ADMIN_EMAIL` + `ADMIN_PASSWORD` riêng, đăng nhập ở cùng trang `/login` (mục 4).
+- Mật khẩu 1–128 ký tự, băm bằng `hashlib.scrypt` (salt ngẫu nhiên 16 byte, tham số lưu trong chuỗi hash), không lưu hay ghi log mật khẩu gốc. Mã sinh viên không tồn tại vẫn băm một mật khẩu giả để thời gian phản hồi không lộ mã nào có tài khoản.
+- Tài khoản sinh viên không có quyền quản trị; admin dùng `ADMIN_EMAIL` + `ADMIN_PASSWORD` riêng, đăng nhập ở trang quản trị `/admin` (mục 4).
 
 ### Chạy bằng Docker Compose (PostgreSQL Production Ready)
 
@@ -425,7 +421,7 @@ docker compose up --build
 
 Sau khi các service khởi động thành công (PostgreSQL đạt trạng thái `healthy` trước khi backend khởi chạy):
 
-- Frontend: `http://localhost:5173` (landing), `/chat` (trang chat), `/login`, `/register`, `/admin` (trang quản trị)
+- Frontend: `http://localhost:5173/chat` (trang chat), `/admin` (trang quản trị)
 - Backend API: `http://localhost:8000`
 - Swagger UI: `http://localhost:8000/docs`
 - Health check (bao gồm trạng thái kết nối DB): `http://localhost:8000/api/health`

@@ -11,14 +11,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { notify } from "@/lib/notify";
-import { documents as documentsApi } from "@/api/admin";
-import { errorStatus } from "@/api/errors";
 import type { DocumentMetadata, KnowledgeGroup } from "@/api/types";
 import { AudiencePicker } from "@/apps/admin/components/AudiencePicker";
 import { DatePickerField } from "@/apps/admin/components/DatePickerField";
 import { SourceField } from "@/apps/admin/components/SourceField";
 import {
   ACCEPT,
+  extractStoredDocument,
   fromAudienceItems,
   ingestDocument,
   ingestError,
@@ -50,7 +49,7 @@ export function VersionDialog({
   const [audience, setAudience] = useState<AudienceValue>(original);
   const [error, setError] = useState<"" | "3a" | "3b" | "format" | string>(meta.superseded_by_id ? "3b" : "");
   const [busy, setBusy] = useState(false);
-  const [pendingDoc, setPendingDoc] = useState<{ id: string; stage: "metadata" | "index" | "supersede" } | null>(null);
+  const [pendingDoc, setPendingDoc] = useState<{ id: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -80,54 +79,29 @@ export function VersionDialog({
       if (!sameAudience(audience, original)) return setError("3a");
       if (!file || !isAccepted(file)) return setError("format");
       if (!issued) return setError("Nhập ngày ban hành.");
-    } else if (pendingDoc.stage === "metadata" && !issued) {
-      return setError("Nhập ngày ban hành.");
     }
     setError("");
     setBusy(true);
     const onStep = (_index: number, _state: StepState) => undefined;
-    let docId = pendingDoc?.id ?? null;
-    let stage: "metadata" | "index" | "supersede" = pendingDoc?.stage ?? "metadata";
     try {
-      if (!pendingDoc) {
-        const result = await ingestDocument(file!, meta.group_id, buildPayload(), onStep);
-        docId = result.documentId;
-        if (result.needsReview) {
-          notify.info("Cần kiểm tra nội dung phiên bản mới");
-          navigate(paths.review(result.documentId, meta.id));
-          return;
-        }
-        stage = "supersede";
-      } else if (pendingDoc.stage === "metadata") {
-        await documentsApi.updateMetadata(pendingDoc.id, buildPayload());
-        const docMeta = await documentsApi.metadata(pendingDoc.id);
-        if (docMeta?.is_scanned) {
-          notify.info("Cần kiểm tra nội dung phiên bản mới");
-          navigate(paths.review(pendingDoc.id, meta.id));
-          return;
-        }
-        stage = "index";
-        await documentsApi.chunk(pendingDoc.id);
-        stage = "supersede";
-      } else if (pendingDoc.stage === "index") {
-        await documentsApi.chunk(pendingDoc.id);
-        stage = "supersede";
+      // Bản mới đã lưu (trỏ bản cũ, đang xử lý): thử lại chỉ chạy lại trích xuất.
+      const result = pendingDoc
+        ? await extractStoredDocument(pendingDoc.id, onStep)
+        : await ingestDocument(file!, meta.group_id, buildPayload(), onStep, meta.id);
+      if (result.needsReview) {
+        notify.info("Cần kiểm tra nội dung phiên bản mới");
+        navigate(paths.review(result.documentId));
+        return;
       }
-      await documentsApi.supersede(meta.id, docId!);
       setPendingDoc(null);
       notify.success("Đã cập nhật phiên bản mới");
-      navigate(paths.document(docId!));
+      navigate(paths.document(result.documentId));
     } catch (err) {
       const info = ingestError(err);
-      const savedId = docId ?? info.documentId;
-      const failedStage = info.stage === "metadata" || info.stage === "index" ? info.stage : savedId ? stage : null;
-      if (savedId && failedStage) {
-        setPendingDoc({ id: savedId, stage: failedStage });
-      }
+      if (info.documentId) setPendingDoc({ id: info.documentId });
       setBusy(false);
-      const msg = errorStatus(err) === 409 ? "3b" : info.message;
-      setError(msg);
-      notify.error("Cập nhật phiên bản thất bại", msg === "3b" ? "Văn bản này đã có một bản thay đang xử lý." : msg);
+      setError(info.message);
+      notify.error("Cập nhật phiên bản thất bại", info.message);
     }
   };
 
@@ -172,7 +146,7 @@ export function VersionDialog({
           ) : null}
           <p className="rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
             Bản cũ vẫn được dùng để trả lời cho tới khi bản mới xử lý xong. Khi kích hoạt, bản mới thành phiên bản {meta.version + 1}, bản cũ chuyển sang
-            “đã bị thay thế” và câu trả lời đệm liên quan bị hủy.
+            “đã bị thay thế” và câu trả lời đệm của nhóm bị hủy.
           </p>
           <DialogFooter>
             <Button variant="outline" type="button" onClick={() => onOpenChange(false)} disabled={busy}>

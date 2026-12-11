@@ -1,6 +1,9 @@
-import { CornerDownRight, ThumbsDown, ThumbsUp } from "lucide-react";
+import { useState } from "react";
+import { Check, Copy, CornerDownRight, ThumbsDown, ThumbsUp } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
+import { notify } from "@/lib/notify";
+import { copyText } from "@/apps/chat/lib/clipboard";
 import { useMotionPresets } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import type { Rating, Source } from "@/api/types";
@@ -29,6 +32,15 @@ export function AnswerPostDone({
   onAskRelated?: (question: string) => void;
 }) {
   const presets = useMotionPresets();
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    if (await copyText(turn.answer)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } else {
+      notify.error("Không sao chép được");
+    }
+  };
   const fastPostDone = (step: number) =>
     presets.reduced
       ? { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.08 } }
@@ -68,8 +80,20 @@ export function AnswerPostDone({
         <span className="text-xs leading-4 text-[var(--subtle-foreground)]">
           Hãy đối chiếu văn bản gốc trước khi làm thủ tục.
         </span>
-        {turn.messageId ? (
+        {turn.messageId || turn.answer.trim() ? (
           <div className="flex shrink-0 items-center gap-0.5">
+            {turn.answer.trim() ? (
+              <button
+                className="grid size-8 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]"
+                type="button"
+                aria-label="Sao chép câu trả lời"
+                onClick={copy}
+              >
+                {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+              </button>
+            ) : null}
+            {turn.messageId ? (
+              <>
             <motion.button
               whileTap={presets.reduced ? undefined : { scale: 0.96 }}
               className={cn(
@@ -100,6 +124,8 @@ export function AnswerPostDone({
             >
               <ThumbsDown className="size-4" aria-hidden="true" />
             </motion.button>
+              </>
+            ) : null}
           </div>
         ) : null}
       </motion.div>

@@ -210,7 +210,7 @@ chat_owner_limiter = TokenBucketLimiter(
     ),
     max_keys=lambda: settings.chat_rate_limit_max_keys,
 )
-# Theo IP: chặn người xoay cookie ptit_sid; ngưỡng cao hơn owner vì nhiều sinh viên có
+# Theo IP: chặn một người dùng nhiều tài khoản; ngưỡng cao hơn owner vì nhiều sinh viên có
 # thể chung một IP public (wifi trường, NAT).
 chat_ip_limiter = TokenBucketLimiter(
     lambda: (

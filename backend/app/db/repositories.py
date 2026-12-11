@@ -17,7 +17,6 @@ from app.db.models import (
     Document,
     Message,
     MessageSource,
-    User,
 )
 from app.generation.citations import numbered_contexts
 from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
@@ -547,14 +546,25 @@ def save_parsed_document(session: Session, document: DocumentRecord) -> Document
 
 
 def replace_document_chunks(session: Session, document: Document, chunks: list[ChunkRecord]) -> None:
-    """Replace every chunk of a document; its chunks now match its parsed text."""
-    invalidate_cache_for_documents(session, [document.id])
+    """Replace every chunk of a document; its chunks now match its parsed text.
+
+    Hủy đệm của cả nhóm chứa tài liệu vì tập đoạn được truy xuất của nhóm đổi. Tài liệu
+    là bản thay của một bản đang hiệu lực thì cùng giao dịch này chuyển bản cũ sang
+    `superseded`.
+    """
+    invalidate_cache_for_document_groups(session, [document.id])
     session.execute(delete(Chunk).where(Chunk.document_id == document.id))
     session.flush()
     session.add_all(_chunk_model(chunk) for chunk in chunks)
+    now = datetime.now(timezone.utc)
     if document.status not in INACTIVE_DOCUMENT_STATUSES:
         document.status = "active"
-    document.updated_at = datetime.now(timezone.utc)
+        if document.supersedes_id is not None:
+            replaced = session.get(Document, document.supersedes_id)
+            if replaced is not None and replaced.status == "active":
+                replaced.status = "superseded"
+                replaced.updated_at = now
+    document.updated_at = now
     session.flush()
 
 
@@ -596,7 +606,7 @@ def delete_document(session: Session, document_id: str) -> Document | None:
             cache_doc_ids.append(replaced.id)
         else:
             replaced = None
-    invalidate_cache_for_documents(session, cache_doc_ids)
+    invalidate_cache_for_document_groups(session, cache_doc_ids)
     session.execute(
         update(Document).where(Document.supersedes_id == document.id).values(supersedes_id=None)
     )
@@ -619,7 +629,7 @@ def apply_document_move(
     new_source_path: str,
 ) -> None:
     """Cập nhật dataset/source của một tài liệu và chunk metadata đi kèm (không commit)."""
-    invalidate_cache_for_documents(session, [document.id])
+    invalidate_cache_for_groups(session, [document.dataset_id, target_id])
     document.dataset_id = target_id
     document.source_path = new_source_path
     metadata = dict(document.document_metadata or {})
@@ -688,7 +698,7 @@ def delete_dataset_records(session: Session, dataset_id: str) -> DeletedDatasetR
             if replaced_ids
             else []
         )
-        invalidate_cache_for_documents(session, [*document_ids, *(document.id for document in replaced)])
+        invalidate_cache_for_document_groups(session, [*document_ids, *(document.id for document in replaced)])
         session.execute(
             update(Document).where(Document.supersedes_id.in_(document_ids)).values(supersedes_id=None)
         )
@@ -1108,43 +1118,12 @@ def delete_conversations_for_owner(session: Session, owner_key: str) -> int:
     return len(conversations)
 
 
-# ==========================================
-# Tài khoản người dùng (landing-user-auth)
-# ==========================================
-def get_user_by_email(session: Session, email: str) -> User | None:
-    """Tra theo email đã chuẩn hoá (trim + chữ thường)."""
-    return session.scalar(select(User).where(User.email == email))
-
-
-def create_user(session: Session, email: str, full_name: str, password_hash: str) -> User:
-    user = User(id=str(uuid4()), email=email, full_name=full_name, password_hash=password_hash)
-    session.add(user)
-    session.flush()
-    return user
-
-
-def claim_anonymous_conversations(session: Session, anon_owner: str, user_owner: str) -> int:
-    """Chuyển hội thoại của phiên ẩn danh hiện tại sang tài khoản; trả số hội thoại đã chuyển.
-
-    Chỉ đụng hội thoại của đúng owner ẩn danh truyền vào (sid của trình duyệt đang
-    đăng nhập). Giữ nguyên updated_at để thứ tự sidebar không đổi.
-    """
-    if not anon_owner.startswith("anon:") or anon_owner == user_owner:
-        return 0
-    result = session.execute(
-        update(Conversation)
-        .where(Conversation.user_id == anon_owner)
-        .values(user_id=user_owner, updated_at=Conversation.updated_at)
-        .execution_options(synchronize_session="fetch")
+def invalidate_cache_for_document_groups(session: Session, document_ids: list[str]) -> None:
+    """QT6: hủy đệm của mọi nhóm chứa các tài liệu (trước khi đoạn của chúng bị thay/xóa)."""
+    group_ids = list(
+        session.scalars(select(Document.dataset_id).where(Document.id.in_(document_ids)).distinct())
     )
-    return result.rowcount or 0
-
-
-def invalidate_cache_for_documents(session: Session, document_ids: list[str]) -> None:
-    """QT6: hủy đệm có nguồn thuộc các tài liệu (trước khi đoạn của chúng bị thay/xóa)."""
-    from app.cache import answer_cache
-
-    answer_cache.invalidate_documents(session, document_ids)
+    invalidate_cache_for_groups(session, group_ids)
 
 
 def invalidate_cache_for_groups(session: Session, group_ids: list[str]) -> None:

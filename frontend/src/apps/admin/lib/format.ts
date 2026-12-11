@@ -8,6 +8,15 @@ export function formatDay(value: string | null | undefined, empty = "Chưa có")
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
 }
 
+/** Chữ thường, bỏ dấu tiếng Việt (đ → d) để tìm không phân biệt dấu. */
+export function foldText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase();
+}
+
 /** Khóa liên tiếp gộp thành dải: D22, D23, D24 → "D22–D24". */
 function cohortRange(cohorts: string[]): string {
   const parsed = cohorts.map((c) => ({ c, n: Number(/^D(\d+)$/.exec(c)?.[1]) }));

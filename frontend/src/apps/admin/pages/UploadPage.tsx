@@ -5,23 +5,31 @@ import { ErrorAlert, useMotionPresets } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { notify } from "@/lib/notify";
-import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import { AudiencePicker } from "@/apps/admin/components/AudiencePicker";
 import { Crumb } from "@/apps/admin/components/Crumb";
 import { DocumentInfoSection, type DocumentInfoValue } from "@/apps/admin/components/DocumentInfoSection";
-import { UploadDropzone } from "@/apps/admin/components/UploadDropzone";
+import { UploadDropzone, type UploadRowState } from "@/apps/admin/components/UploadDropzone";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
-import { isAccepted, toAudienceItems, type AudienceValue } from "@/apps/admin/lib/ingest";
+import {
+  ingestDocument,
+  ingestError,
+  isAccepted,
+  toAudienceItems,
+  type AudienceValue,
+  type StepState,
+} from "@/apps/admin/lib/ingest";
 import { navigate, paths } from "@/apps/admin/lib/nav";
 
-/** Tải tệp và thông tin văn bản lên trước. Trích xuất là nút trên từng tài liệu. */
+const stripExtension = (name: string) => name.replace(/\.[^.]+$/, "");
+
+/** Tải một hoặc nhiều tệp: lưu tệp và thông tin văn bản rồi tự trích xuất từng tệp (UC07). */
 export function UploadPage({ group }: { group?: string | null } = {}) {
   const { groups, loading: groupsLoading, error: groupsError } = useGroups();
   const presets = useMotionPresets();
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [rows, setRows] = useState<UploadRowState[]>([]);
   const [dragOver, setDragOver] = useState(false);
-  const [formatError, setFormatError] = useState(false);
   const [info, setInfo] = useState<DocumentInfoValue>({
     title: "",
     groupId: group ?? "",
@@ -35,6 +43,7 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
   const [audience, setAudience] = useState<AudienceValue>({ cohorts: [], majors: [] });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const multiple = files.length > 1;
 
   // Chọn nhóm đầu tiên khi chưa chọn, hoặc khi `?group=` trỏ tới nhóm không còn (đã xóa).
   useEffect(() => {
@@ -43,28 +52,36 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
     if (fallback !== groupId) setInfo((prev) => ({ ...prev, groupId: fallback }));
   }, [groupId, groups, groupsLoading, groupsError]);
 
-  const pick = (picked: File | null | undefined) => {
-    if (!picked) return;
-    setFile(picked);
-    setFormatError(!isAccepted(picked));
-    if (!title) patchInfo({ title: picked.name.replace(/\.[^.]+$/, "") });
+  const pick = (picked: File[]) => {
+    if (!picked.length) return;
+    setFiles((prev) => [...prev, ...picked]);
+    setRows((prev) => [...prev, ...picked.map((): UploadRowState => ({ phase: "idle" }))]);
+    if (!title && files.length === 0) patchInfo({ title: stripExtension(picked[0].name) });
+  };
+
+  const removeFile = (index: number) => {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+    setRows((prev) => prev.filter((_, i) => i !== index));
   };
 
   const drop = (event: DragEvent) => {
     event.preventDefault();
     setDragOver(false);
-    pick(event.dataTransfer.files?.[0]);
+    pick(Array.from(event.dataTransfer.files ?? []));
   };
+
+  const setRow = (index: number, state: UploadRowState) =>
+    setRows((prev) => prev.map((row, i) => (i === index ? state : row)));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!file || formatError) {
-      setFormatError(!!file);
-      if (!file) setError("Chọn tệp PDF hoặc DOCX trước khi tải lên.");
+    const sendable = files.map((file, index) => ({ file, index })).filter(({ file }) => isAccepted(file));
+    if (!sendable.length) {
+      setError("Chọn tệp PDF hoặc DOCX trước khi tải lên.");
       return;
     }
-    if (!title.trim() || !groupId || !issued) {
-      setError("Nhập tên văn bản, nhóm tri thức và ngày ban hành.");
+    if ((!multiple && !title.trim()) || !groupId || !issued) {
+      setError(multiple ? "Nhập nhóm tri thức và ngày ban hành." : "Nhập tên văn bản, nhóm tri thức và ngày ban hành.");
       return;
     }
     if (expiry && expiry < issued) {
@@ -73,23 +90,59 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
     }
     setError("");
     setSubmitting(true);
-    try {
-      const stored = await documentsApi.store(file, groupId, {
-        title: title.trim(),
-        source: source.trim() || undefined,
-        is_official: official,
-        issued_date: issued,
-        expiry_date: expiry || undefined,
-        audiences: toAudienceItems(audience),
-      });
-      notify.success("Đã tải lên tài liệu", "Bấm Trích xuất tài liệu khi muốn trích xuất nội dung.");
-      navigate(paths.group(stored.dataset_id || groupId));
-    } catch (err) {
-      const message = errorMessage(err);
-      setError(message);
-      notify.error("Tải lên thất bại", message);
-      setSubmitting(false);
+    const succeeded: number[] = [];
+    let reviewId: string | null = null;
+    const extractErrors: string[] = [];
+    let failed = 0;
+    for (const { file, index } of sendable) {
+      const onStep = (step: number, state: StepState) => {
+        if (state === "running") setRow(index, { phase: step === 0 ? "storing" : "extracting" });
+      };
+      try {
+        const result = await ingestDocument(
+          file,
+          groupId,
+          {
+            title: multiple ? stripExtension(file.name) : title.trim(),
+            source: source.trim() || undefined,
+            is_official: official,
+            issued_date: issued,
+            expiry_date: expiry || undefined,
+            audiences: toAudienceItems(audience),
+          },
+          onStep
+        );
+        setRow(index, { phase: result.needsReview ? "review" : "done" });
+        succeeded.push(index);
+        if (result.needsReview) reviewId = result.documentId;
+      } catch (err) {
+        const details = ingestError(err);
+        if (details.extract) {
+          // Tệp đã lưu nhưng trích xuất lỗi: không tải lại để khỏi trùng tên, thử lại từ danh sách tài liệu.
+          setRow(index, { phase: "failed", message: details.message });
+          extractErrors.push(details.message);
+          succeeded.push(index);
+        } else {
+          failed += 1;
+          setRow(index, { phase: "failed", message: errorMessage(err) });
+        }
+      }
     }
+    const total = sendable.length;
+    if (failed === 0) {
+      if (extractErrors.length) {
+        notify.error("Đã lưu tệp nhưng trích xuất lỗi", `${extractErrors[0]} Bấm Trích xuất tài liệu trong danh sách để thử lại.`);
+      } else {
+        notify.success(total > 1 ? `Đã tải lên ${total}/${total} tệp` : "Đã tải lên tài liệu");
+      }
+      navigate(total === 1 && reviewId ? paths.review(reviewId) : paths.group(groupId));
+      return;
+    }
+    notify.error("Một số tệp chưa tải lên được", `Đã tải lên ${total - failed}/${total} tệp.`);
+    const keep = (index: number) => !succeeded.includes(index);
+    setFiles((prev) => prev.filter((_, i) => keep(i)));
+    setRows((prev) => prev.filter((_, i) => keep(i)));
+    setSubmitting(false);
   };
 
   return (
@@ -99,7 +152,7 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">Tải lên tài liệu</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Tải tệp và thông tin văn bản lên trước. Trích xuất nội dung khi bạn bấm Trích xuất tài liệu.
+            Tải tệp và thông tin văn bản lên, hệ thống tự trích xuất nội dung và lập chỉ mục. Bản scan dừng ở bước kiểm tra nội dung.
           </p>
         </div>
       </div>
@@ -108,9 +161,9 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
         <Card className="overflow-hidden py-0">
           <CardContent className="divide-y divide-border p-0">
             <UploadDropzone
-              file={file}
+              files={files}
+              rows={rows}
               dragOver={dragOver}
-              formatError={formatError}
               busy={submitting}
               onPick={pick}
               onDragOver={(e) => {
@@ -119,13 +172,10 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
               }}
               onDragLeave={() => setDragOver(false)}
               onDrop={drop}
-              onClearFile={() => {
-                setFile(null);
-                setFormatError(false);
-              }}
+              onRemoveFile={removeFile}
             />
 
-            <DocumentInfoSection value={info} groups={groups} onChange={patchInfo} />
+            <DocumentInfoSection value={info} groups={groups} onChange={patchInfo} hideTitle={multiple} />
 
             <section className="space-y-4 p-6">
               <h2 className="text-sm font-medium text-foreground">3. Đối tượng áp dụng</h2>

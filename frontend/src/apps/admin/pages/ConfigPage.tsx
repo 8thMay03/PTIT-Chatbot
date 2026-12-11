@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { CONFIG_TABS, navigate, paths, type ConfigTab } from "@/apps/admin/lib/nav";
 import { ExperimentTab } from "@/apps/admin/pages/config/ExperimentTab";
 import { ModelsTab } from "@/apps/admin/pages/config/ModelsTab";
+import { RetrievalTestTab } from "@/apps/admin/pages/config/RetrievalTestTab";
 import { TuningTab } from "@/apps/admin/pages/config/TuningTab";
 
 /** A8: màn Cấu hình, mỗi tab một đường dẫn (mục 2.7.1, model_profiles). */
@@ -52,6 +53,7 @@ export function ConfigPage({ tab = "experiment" }: { tab?: ConfigTab }) {
         <ExperimentTab active={tab === "experiment"} />
       </div>
       {tab === "models" ? <ModelsTab /> : null}
+      {tab === "test" ? <RetrievalTestTab /> : null}
       {/* Tab Tham số mount từ lần mở đầu rồi chỉ ẩn, để ô đang sửa không mất khi đổi tab. */}
       {tuningOpened ? (
         <div hidden={tab !== "tuning"}>

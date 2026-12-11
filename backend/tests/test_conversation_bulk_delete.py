@@ -14,7 +14,6 @@ from app.db.models import Conversation, Message
 from app.main import app
 from tests.test_conversation_sessions import _chat, rag_mocks  # noqa: F401 (fixture)
 
-OTHER_EMAIL = "ban@stu.ptit.edu.vn"
 
 
 def _ids(test_client: TestClient) -> set[str]:
@@ -45,17 +44,14 @@ def test_owner_without_conversations_gets_zero(api_db, student_client) -> None:
     assert response.json() == {"deleted": 0}
 
 
-def test_does_not_touch_other_owners(api_db, rag_mocks, register_user) -> None:  # noqa: F811
-    account = TestClient(app)
-    register_user(account)
+def test_does_not_touch_other_owners(api_db, rag_mocks, make_student_client) -> None:  # noqa: F811
+    account = make_student_client("B21DCCN101")
     account_id = _chat(account, "Điều kiện tốt nghiệp?").json()["conversation_id"]
 
-    other_account = TestClient(app)
-    register_user(other_account, email=OTHER_EMAIL)
+    other_account = make_student_client("B21DCCN102")
     other_id = _chat(other_account, "Học bổng?").json()["conversation_id"]
 
-    third_account = TestClient(app)
-    register_user(third_account, email="ban2@stu.ptit.edu.vn")
+    third_account = make_student_client("B21DCCN103")
     third_id = _chat(third_account, "Rèn luyện?").json()["conversation_id"]
 
     assert account.delete("/api/conversations").json() == {"deleted": 1}

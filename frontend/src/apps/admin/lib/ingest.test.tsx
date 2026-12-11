@@ -7,7 +7,8 @@ import type { AudienceValue, StepState } from "./ingest";
 
 const mockDocuments = {
   parsers: vi.fn().mockResolvedValue({ parsers: [] }),
-  upload: vi.fn(),
+  store: vi.fn(),
+  parse: vi.fn(),
   job: vi.fn(),
   metadata: vi.fn(),
   updateMetadata: vi.fn(),
@@ -233,81 +234,89 @@ describe("ingestDocument", () => {
     mockDocuments.metadata.mockResolvedValue({ is_scanned: false });
   });
 
-  it("đặt bước 2 và 3 cùng running khi gọi chunk, rồi done cả 2-4 khi xong", async () => {
-    const snapshots: StepState[][] = [];
-    const current: StepState[] = ["todo", "todo", "todo", "todo", "todo"];
-    const onStep = (index: number, state: StepState) => {
-      current[index] = state;
-      snapshots.push([...current]);
-    };
-
-    mockDocuments.upload.mockResolvedValue({ id: "job1", status: "succeeded", document_id: "doc1" });
-    mockDocuments.updateMetadata.mockResolvedValue({});
-    let resolveChunk!: () => void;
-    mockDocuments.chunk.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveChunk = resolve;
-        })
-    );
+  it("lưu tệp rồi tự trích xuất bằng job nền, không gọi chunk riêng", async () => {
+    const current: StepState[] = ["todo", "todo"];
+    mockDocuments.store.mockResolvedValue({ id: "doc1", status: "processing" });
+    mockDocuments.parse.mockResolvedValue({ id: "job1", status: "succeeded" });
 
     const file = new File(["abc"], "qd.docx");
-    const promise = ingestDocument(file, "g1", { title: "QĐ" }, onStep);
+    const res = await ingestDocument(file, "g1", { title: "QĐ" }, (i, s) => {
+      current[i] = s;
+    });
 
-    await vi.waitFor(() => expect(mockDocuments.chunk).toHaveBeenCalledWith("doc1"));
-    expect(current).toEqual(["done", "done", "running", "running", "todo"]);
-
-    resolveChunk();
-    const res = await promise;
+    expect(mockDocuments.store).toHaveBeenCalledWith(file, "g1", { title: "QĐ" }, undefined);
+    expect(mockDocuments.parse).toHaveBeenCalledWith("doc1", undefined);
     expect(res).toEqual({ documentId: "doc1", needsReview: false });
-    expect(current).toEqual(["done", "done", "done", "done", "done"]);
-    expect(snapshots.some((s) => s[4] === "done" && s[3] !== "done")).toBe(false);
+    expect(current).toEqual(["done", "done"]);
+    expect(mockDocuments.chunk).not.toHaveBeenCalled();
+    expect(mockDocuments.updateMetadata).not.toHaveBeenCalled();
   });
 
-  it("đặt bước 2 và 3 failed và ném lỗi stage=index khi chunk lỗi", async () => {
-    const current: StepState[] = ["todo", "todo", "todo", "todo", "todo"];
-    mockDocuments.upload.mockResolvedValue({ id: "job1", status: "succeeded", document_id: "doc1" });
-    mockDocuments.updateMetadata.mockResolvedValue({});
-    const apiErr = new ApiError({ status: 503, detail: "Mô hình nhúng trả vector 1024 chiều nhưng VECTOR_DIM=1536." });
-    mockDocuments.chunk.mockRejectedValue(apiErr);
+  it("bản mới gửi supersedesId cho store", async () => {
+    mockDocuments.store.mockResolvedValue({ id: "doc-v2", status: "processing" });
+    mockDocuments.parse.mockResolvedValue({ id: "job2", status: "succeeded" });
 
     const file = new File(["abc"], "qd.docx");
+    await ingestDocument(file, "g1", { title: "QĐ" }, () => undefined, "doc-v1");
+
+    expect(mockDocuments.store).toHaveBeenCalledWith(file, "g1", { title: "QĐ" }, "doc-v1");
+  });
+
+  it("đợi job queued/running xong rồi mới trả kết quả", async () => {
+    mockDocuments.store.mockResolvedValue({ id: "doc1", status: "processing" });
+    mockDocuments.parse.mockResolvedValue({ id: "job1", status: "queued" });
+    mockDocuments.job.mockResolvedValue({ id: "job1", status: "succeeded" });
+
+    vi.useFakeTimers();
+    try {
+      const promise = ingestDocument(new File(["a"], "a.pdf"), "g1", { title: "A" }, () => undefined);
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(promise).resolves.toEqual({ documentId: "doc1", needsReview: false });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(mockDocuments.job).toHaveBeenCalledWith("job1");
+  });
+
+  it("F1: đọc is_scanned từ GET /documents/{id}/metadata để dừng kiểm tra bản scan", async () => {
+    mockDocuments.store.mockResolvedValue({ id: "doc-scan", status: "processing" });
+    mockDocuments.parse.mockResolvedValue({ id: "job-scan", status: "succeeded" });
+    mockDocuments.metadata.mockResolvedValue({ id: "doc-scan", is_scanned: true, status: "needs_review" });
+
+    const res = await ingestDocument(new File(["scan"], "scan.pdf"), "g1", { title: "Bản scan" }, () => undefined);
+
+    expect(mockDocuments.metadata).toHaveBeenCalledWith("doc-scan");
+    expect(res).toEqual({ documentId: "doc-scan", needsReview: true });
+  });
+
+  it("job lỗi ném kèm documentId và stage extract, bước 1 failed", async () => {
+    const current: StepState[] = ["todo", "todo"];
+    mockDocuments.store.mockResolvedValue({ id: "doc1", status: "processing" });
+    mockDocuments.parse.mockResolvedValue({
+      id: "job1",
+      status: "failed",
+      error: "Mô hình nhúng trả vector 1024 chiều nhưng VECTOR_DIM=1536.",
+    });
+
     let caught: unknown;
     try {
-      await ingestDocument(file, "g1", { title: "QĐ" }, (i, s) => {
+      await ingestDocument(new File(["abc"], "qd.docx"), "g1", { title: "QĐ" }, (i, s) => {
         current[i] = s;
       });
     } catch (err) {
       caught = err;
     }
 
-    expect(current).toEqual(["done", "done", "failed", "failed", "todo"]);
+    expect(current).toEqual(["done", "failed"]);
     const info = ingestError(caught);
-    expect(info.stage).toBe("index");
+    expect(info.extract).toBe(true);
     expect(info.documentId).toBe("doc1");
-    expect(info.message).toContain("Mô hình nhúng trả vector 1024 chiều nhưng VECTOR_DIM=1536.");
+    expect(info.message).toContain("VECTOR_DIM=1536");
     expect(formatIndexFailure(info.message)).toContain("Tài liệu đã được lưu ở trạng thái Chờ kiểm tra. Có thể thử lại sau khi khắc phục.");
   });
 
-  it("F1: đọc is_scanned từ GET /documents/{id}/metadata để dừng kiểm tra bản scan", async () => {
-    const current: StepState[] = ["todo", "todo", "todo", "todo", "todo"];
-    mockDocuments.upload.mockResolvedValue({ id: "job-scan", status: "succeeded", document_id: "doc-scan" });
-    mockDocuments.updateMetadata.mockResolvedValue({});
-    mockDocuments.metadata.mockResolvedValue({ id: "doc-scan", is_scanned: true, status: "needs_review" });
-
-    const res = await ingestDocument(new File(["scan"], "scan.pdf"), "g1", { title: "Bản scan" }, (i, s) => {
-      current[i] = s;
-    });
-
-    expect(mockDocuments.metadata).toHaveBeenCalledWith("doc-scan");
-    expect(res).toEqual({ documentId: "doc-scan", needsReview: true });
-    expect(mockDocuments.chunk).not.toHaveBeenCalled();
-    expect(current).toEqual(["done", "done", "todo", "todo", "todo"]);
-  });
-
-  it("F3: updateMetadata lỗi ném kèm documentId và stage=metadata", async () => {
-    mockDocuments.upload.mockResolvedValue({ id: "job-m", status: "succeeded", document_id: "doc-meta" });
-    mockDocuments.updateMetadata.mockRejectedValue(new ApiError({ status: 422, detail: "Ngày ban hành không hợp lệ." }));
+  it("store lỗi giữ nguyên lỗi API, chưa có documentId và không gọi parse", async () => {
+    mockDocuments.store.mockRejectedValue(new ApiError({ status: 409, detail: "Nhóm đã có tài liệu “a.pdf”." }));
 
     let caught: unknown;
     try {
@@ -317,9 +326,8 @@ describe("ingestDocument", () => {
     }
 
     const info = ingestError(caught);
-    expect(info.stage).toBe("metadata");
-    expect(info.documentId).toBe("doc-meta");
-    expect(info.message).toContain("Ngày ban hành không hợp lệ.");
-    expect(mockDocuments.chunk).not.toHaveBeenCalled();
+    expect(info.documentId).toBeNull();
+    expect(info.message).toContain("Nhóm đã có tài liệu");
+    expect(mockDocuments.parse).not.toHaveBeenCalled();
   });
 });

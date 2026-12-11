@@ -24,15 +24,34 @@ function Harness({
 }: {
   onUnauthorized: () => void;
   onOffline: () => void;
-  onState: (turns: Turn[], api: { ask: (q: string) => void; open: (id: string) => Promise<void> }) => void;
+  onState: (turns: Turn[], api: ChatApi) => void;
 }) {
   const chat = useChat({
     onConversationStarted: vi.fn(),
     onUnauthorized,
     onOffline,
   });
-  onState(chat.turns, { ask: chat.ask, open: chat.open });
+  onState(chat.turns, { ask: chat.ask, open: chat.open, stop: chat.stop, reset: chat.reset });
   return null;
+}
+
+interface ChatApi {
+  ask: (q: string) => void;
+  open: (id: string) => Promise<void>;
+  stop: () => void;
+  reset: () => void;
+}
+
+/** Stream giữ nguyên sau chữ đầu tiên tới khi bị hủy bằng signal, như kết nối thật. */
+function hangingStream(): (...args: unknown[]) => AsyncGenerator<StreamEvent> {
+  return async function* (...args: unknown[]) {
+    const signal = args[2] as AbortSignal;
+    yield { type: "start", conversation_id: "c1" };
+    yield { type: "delta", content: "Học phí là " };
+    await new Promise<never>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    });
+  };
 }
 
 describe("useChat B3 & B6", () => {
@@ -59,7 +78,7 @@ describe("useChat B3 & B6", () => {
 
     const onUnauthorized = vi.fn();
     const onOffline = vi.fn();
-    let api!: { ask: (q: string) => void; open: (id: string) => Promise<void> };
+    let api!: ChatApi;
 
     act(() => {
       root.render(<Harness onUnauthorized={onUnauthorized} onOffline={onOffline} onState={(_t, a) => (api = a)} />);
@@ -187,5 +206,51 @@ describe("useChat B3 & B6", () => {
     expect(turns).toHaveLength(2);
     expect(turns[0]).toMatchObject({ phase: "error", error: "llm", answer: "" });
     expect(turns[1]).toMatchObject({ phase: "error", error: "llm", answer: "Phần đã lưu trước khi đứt" });
+  });
+
+  it("stop() khi đang stream chuyển lượt sang stopped, giữ phần chữ đã hiện", async () => {
+    mockStreamChat.mockImplementation(hangingStream());
+    let turns: Turn[] = [];
+    let api!: ChatApi;
+    act(() => {
+      root.render(<Harness onUnauthorized={vi.fn()} onOffline={vi.fn()} onState={(t, a) => ((turns = t), (api = a))} />);
+    });
+
+    await act(async () => {
+      api.ask("Học phí?");
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(turns[0]?.answer).toBe("Học phí là "));
+
+    await act(async () => {
+      api.stop();
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => expect(turns[0].phase).toBe("stopped"));
+    expect(turns[0]).toMatchObject({ answer: "Học phí là ", sources: [], related: [], error: null });
+  });
+
+  it("reset() khi đang stream hủy lượt mà không tạo phase stopped", async () => {
+    mockStreamChat.mockImplementation(hangingStream());
+    let turns: Turn[] = [];
+    let api!: ChatApi;
+    act(() => {
+      root.render(<Harness onUnauthorized={vi.fn()} onOffline={vi.fn()} onState={(t, a) => ((turns = t), (api = a))} />);
+    });
+
+    await act(async () => {
+      api.ask("Học phí?");
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(turns[0]?.answer).toBe("Học phí là "));
+
+    await act(async () => {
+      api.reset();
+      await Promise.resolve();
+    });
+
+    expect(turns).toHaveLength(0);
+    expect(turns.some((turn) => turn.phase === "stopped")).toBe(false);
   });
 });

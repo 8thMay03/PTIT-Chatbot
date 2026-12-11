@@ -1,4 +1,4 @@
-// Kiểm FE4: chữ ký thật được /api/auth/shell nhận, chữ ký giả hoặc sửa họ tên bị từ chối.
+// Kiểm FE4: chữ ký thật được /api/auth/shell nhận, chữ ký giả, sửa họ tên, quá hạn hoặc gửi lại danh tính đã dùng đều bị từ chối.
 const SCHOOL = process.env.SCHOOL_URL ?? "http://localhost:8787";
 const API = process.env.API_URL ?? "http://localhost:8000/api";
 
@@ -17,7 +17,8 @@ const results = {
   forgedSignature: await shell({ ...identity, signature: "0".repeat(64) }),
   changedName: await shell({ ...identity, full_name: `${identity.full_name} X` }),
   expired: await shell({ ...identity, timestamp: identity.timestamp - 3600 }),
+  replay: await shell(identity),
 };
 console.log(JSON.stringify(results));
-const ok = results.real === 200 && results.forgedSignature === 401 && results.changedName === 401 && results.expired === 401;
+const ok = results.real === 200 && results.forgedSignature === 401 && results.changedName === 401 && results.expired === 401 && results.replay === 401;
 process.exitCode = ok ? 0 : 1;

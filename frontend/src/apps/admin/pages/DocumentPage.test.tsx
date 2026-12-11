@@ -6,6 +6,7 @@ const mockDocuments = {
   metadata: vi.fn(),
   chunks: vi.fn(),
   markdown: vi.fn(),
+  saveMarkdown: vi.fn(),
   documentParsers: vi.fn().mockResolvedValue({ parsers: [] }),
   parse: vi.fn(),
   jobs: vi.fn().mockResolvedValue({ jobs: [] }),
@@ -151,6 +152,125 @@ describe("DocumentPage", () => {
     });
     await vi.waitFor(() => expect(rawPanel.querySelector("iframe")).not.toBeNull());
     expect(mockDocuments.markdown).toHaveBeenCalledTimes(1);
+  });
+
+  async function openMarkdown() {
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+    const markdownTab = await vi.waitFor(() => {
+      const el = [...container.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Markdown");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await act(async () => {
+      markdownTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="markdown-body"]')).not.toBeNull());
+  }
+
+  const buttonText = (scope: ParentNode, text: string) =>
+    [...scope.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === text);
+
+  async function startEditing(newText: string) {
+    await act(async () => {
+      buttonText(container, "Sửa nội dung")!.click();
+    });
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Nội dung Markdown"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, newText);
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      buttonText(container, "Lưu và lập chỉ mục lại")!.click();
+    });
+  }
+
+  it("sửa Markdown: xác nhận hệ quả rồi lưu và chia đoạn lại, tải lại trạng thái", async () => {
+    mockDocuments.saveMarkdown.mockResolvedValue({ document_id: "doc1", text: "Nội dung mới", content_hash: "h2", status: "needs_review" });
+    mockDocuments.chunk.mockResolvedValue({ id: "doc1", status: "active" });
+    await openMarkdown();
+
+    await startEditing("Nội dung mới");
+    expect(document.body.textContent).toContain("các đoạn cũ vẫn phục vụ sinh viên");
+    expect(document.body.textContent).toContain("hủy");
+    expect(mockDocuments.saveMarkdown).not.toHaveBeenCalled();
+
+    const confirm = [...document.body.querySelectorAll('[role="dialog"] button')].find(
+      (btn) => btn.textContent?.trim() === "Lưu và lập chỉ mục lại"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      confirm.click();
+    });
+
+    await vi.waitFor(() => expect(mockDocuments.chunk).toHaveBeenCalledWith("doc1"));
+    expect(mockDocuments.saveMarkdown).toHaveBeenCalledWith("doc1", "Nội dung mới", "h1");
+    await vi.waitFor(() => expect(mockDocuments.metadata).toHaveBeenCalledTimes(2));
+    expect(buttonText(container, "Sửa nội dung")).toBeTruthy();
+  });
+
+  it("sửa Markdown: chia đoạn lỗi thì báo đã lưu nhưng chưa lập chỉ mục và thử lại chỉ gọi chunk", async () => {
+    mockDocuments.saveMarkdown.mockResolvedValue({ document_id: "doc1", text: "Nội dung mới", content_hash: "h2", status: "needs_review" });
+    mockDocuments.chunk.mockRejectedValueOnce(new Error("Mô hình nhúng chưa sẵn sàng.")).mockResolvedValueOnce({ id: "doc1" });
+    await openMarkdown();
+
+    await startEditing("Nội dung mới");
+    const confirm = [...document.body.querySelectorAll('[role="dialog"] button')].find(
+      (btn) => btn.textContent?.trim() === "Lưu và lập chỉ mục lại"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      confirm.click();
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Đã lưu nội dung nhưng chưa lập chỉ mục"));
+    expect(container.textContent).toContain("các đoạn cũ vẫn đang dùng");
+    expect(container.textContent).toContain("Mô hình nhúng chưa sẵn sàng.");
+
+    await act(async () => {
+      buttonText(container, "Thử lập chỉ mục")!.click();
+    });
+    await vi.waitFor(() => expect(mockDocuments.chunk).toHaveBeenCalledTimes(2));
+    expect(mockDocuments.saveMarkdown).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(container.textContent).not.toContain("Đã lưu nội dung nhưng chưa lập chỉ mục"));
+  });
+
+  it("sửa Markdown: xung đột hash hiện thông điệp của máy chủ kèm đề nghị tải lại, không chia đoạn", async () => {
+    const { ApiError } = await import("@/api/errors");
+    mockDocuments.saveMarkdown.mockRejectedValue(new ApiError({ status: 409, detail: "Nội dung đã thay đổi." }));
+    await openMarkdown();
+
+    await startEditing("Nội dung mới");
+    const confirm = [...document.body.querySelectorAll('[role="dialog"] button')].find(
+      (btn) => btn.textContent?.trim() === "Lưu và lập chỉ mục lại"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      confirm.click();
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Nội dung đã thay đổi. Hãy tải lại trang"));
+    expect(mockDocuments.chunk).not.toHaveBeenCalled();
+  });
+
+  it("tài liệu đã bị thay thế không có nút Sửa nội dung", async () => {
+    mockDocuments.metadata.mockResolvedValue({
+      id: "doc1",
+      group_id: "g1",
+      title: "Quy chế cũ",
+      file_name: "quy-che.pdf",
+      source: null,
+      is_official: true,
+      is_scanned: false,
+      issued_date: "2025-09-01",
+      expiry_date: null,
+      version: 1,
+      supersedes_id: null,
+      superseded_by_id: "doc2",
+      status: "superseded",
+      audiences: [],
+    });
+    await openMarkdown();
+
+    expect(buttonText(container, "Sửa nội dung")).toBeUndefined();
   });
 
   it("tài liệu chưa có bản Markdown (409) hiện lỗi kèm hướng dẫn parse lại", async () => {

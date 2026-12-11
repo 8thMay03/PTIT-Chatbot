@@ -1,6 +1,6 @@
 import type { AnswerStatus, ConversationMessage, Rating, Source } from "@/api/types";
 
-export type TurnPhase = "loading" | "streaming" | "done" | "error";
+export type TurnPhase = "loading" | "streaming" | "done" | "error" | "stopped";
 // llm: UC02 8a; server: máy chủ trả lỗi; network: mất kết nối (mục 2.3.4).
 type TurnError = "llm" | "server" | "network";
 
@@ -131,6 +131,7 @@ export function turnsFromMessages(messages: ConversationMessage[]): Turn[] {
       };
     } else if (pending) {
       const failed = message.answer_status === "error" || !!message.error;
+      const stopped = !failed && message.interrupted === true;
       let steps: StepLog[] = [];
       let retrievedCount = 0;
       for (const raw of message.steps ?? []) {
@@ -140,14 +141,14 @@ export function turnsFromMessages(messages: ConversationMessage[]): Turn[] {
       }
       pending = {
         ...pending,
-        answer: message.content ?? "",
-        phase: failed ? "error" : "done",
+        answer: stopped ? "" : message.content ?? "",
+        phase: failed ? "error" : stopped ? "stopped" : "done",
         answerStatus: message.answer_status,
-        sources: failed && !message.content?.trim() ? [] : message.sources ?? [],
+        sources: stopped || (failed && !message.content?.trim()) ? [] : message.sources ?? [],
         steps: steps.map((s) => ({ ...s, status: "done" as const })),
         retrievedCount: retrievedCount || (message.sources ?? []).length,
         streamCached: false,
-        related: failed ? [] : message.related_questions ?? [],
+        related: failed || stopped ? [] : message.related_questions ?? [],
         messageId: message.id,
         rating: message.rating,
         error: failed ? "llm" : null,

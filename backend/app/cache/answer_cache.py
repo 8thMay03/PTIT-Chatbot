@@ -1,4 +1,4 @@
-"""Bộ nhớ đệm câu trả lời có căn cứ (CN13) và hủy đệm khi tài liệu thay đổi (QT6).
+"""Bộ nhớ đệm câu trả lời có căn cứ (CN13) và hủy đệm theo tài liệu hoặc nhóm tri thức (QT6).
 
 Khóa đệm gồm câu đã chuẩn hóa/viết lại và khóa, ngành của sinh viên: không có khóa chung
 để không trả nhầm đối tượng áp dụng (QT4). Chỉ ghi đệm khi cache_epoch của các nhóm tri
@@ -129,28 +129,31 @@ def compute_expires_at(now: datetime, expiry_dates: list[date]) -> datetime:
 
 
 def invalidate_documents(session: Session, document_ids: list[str]) -> int:
-    """QT6: xóa đệm có nguồn thuộc các tài liệu và tăng cache_epoch của nhóm chứa chúng."""
+    """QT6: tăng cache_epoch của nhóm chứa các tài liệu rồi xóa đệm có nguồn thuộc chúng."""
     ids = [doc_id for doc_id in document_ids if doc_id]
     if not ids:
         return 0
     group_ids = list(session.scalars(select(Document.dataset_id).where(Document.id.in_(ids)).distinct()))
+    bump_epochs(session, group_ids)
     cache_ids = select(AnswerCacheSource.cache_id).join(Chunk, AnswerCacheSource.chunk_id == Chunk.id).where(
         Chunk.document_id.in_(ids)
     )
-    removed = session.execute(delete(AnswerCache).where(AnswerCache.id.in_(cache_ids))).rowcount or 0
-    bump_epochs(session, group_ids)
-    return removed
+    return session.execute(delete(AnswerCache).where(AnswerCache.id.in_(cache_ids))).rowcount or 0
 
 
 def invalidate_groups(session: Session, group_ids: list[str]) -> int:
+    """QT6: tăng cache_epoch của các nhóm trước, rồi xóa mọi đệm có nguồn thuộc tài liệu của nhóm."""
     ids = [group_id for group_id in group_ids if group_id]
     if not ids:
         return 0
-    document_ids = list(session.scalars(select(Document.id).where(Document.dataset_id.in_(ids))))
-    removed = invalidate_documents(session, document_ids) if document_ids else 0
-    if not document_ids:
-        bump_epochs(session, ids)
-    return removed
+    bump_epochs(session, ids)
+    cache_ids = (
+        select(AnswerCacheSource.cache_id)
+        .join(Chunk, AnswerCacheSource.chunk_id == Chunk.id)
+        .join(Document, Chunk.document_id == Document.id)
+        .where(Document.dataset_id.in_(ids))
+    )
+    return session.execute(delete(AnswerCache).where(AnswerCache.id.in_(cache_ids))).rowcount or 0
 
 
 def bump_epochs(session: Session, group_ids: list[str]) -> None:

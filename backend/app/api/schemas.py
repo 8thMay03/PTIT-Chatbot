@@ -84,7 +84,7 @@ class ChatResponse(BaseModel):
 
 class RetrievalTestRequest(BaseModel):
     query: str
-    top_k: int = 10
+    top_k: int | None = None
     similarity_threshold: float | None = None
     vector_similarity_weight: float | None = None
     rerank_model: str | None = None
@@ -850,7 +850,7 @@ class ModelRegistryResponse(BaseModel):
 # Admin session schemas (FE-06)
 # ==========================================
 class AdminLoginRequest(BaseModel):
-    """Đăng nhập lại tại lớp phủ hết phiên của /admin; cùng dạng với LoginRequest."""
+    """Đăng nhập quản trị bằng ADMIN_EMAIL và ADMIN_PASSWORD."""
 
     email: str = Field(max_length=1024)
     password: str = Field(min_length=1, max_length=1024)
@@ -870,7 +870,7 @@ class AdminSessionResponse(BaseModel):
 
 
 # ==========================================
-# User account schemas (landing-user-auth)
+# Email và phiên người dùng
 # ==========================================
 # Lỗi 422 giữ định dạng mặc định FastAPI (detail[].loc/msg); msg tiếng Việt để
 # frontend hiện thẳng cạnh ô tương ứng.
@@ -879,66 +879,6 @@ def _validate_email(value: str) -> str:
     if not user_auth.is_valid_email(email):
         raise PydanticCustomError("email_format", "Email không đúng định dạng.")
     return email
-
-
-class RegisterRequest(BaseModel):
-    full_name: str
-    email: str
-    password: str
-
-    @field_validator("full_name")
-    @classmethod
-    def validate_full_name(cls, value: str) -> str:
-        name = " ".join(value.split())
-        if not name:
-            raise PydanticCustomError("full_name_empty", "Vui lòng nhập họ tên.")
-        if len(name) > user_auth.FULL_NAME_MAX_LENGTH:
-            raise PydanticCustomError(
-                "full_name_too_long",
-                "Họ tên tối đa {max} ký tự.",
-                {"max": user_auth.FULL_NAME_MAX_LENGTH},
-            )
-        return name
-
-    @field_validator("email")
-    @classmethod
-    def validate_email(cls, value: str) -> str:
-        email = _validate_email(value)
-        if not user_auth.is_allowed_email_domain(email):
-            raise PydanticCustomError(
-                "email_domain",
-                "Chỉ chấp nhận email thuộc tên miền: {domains}.",
-                {"domains": ", ".join(settings.allowed_email_domains)},
-            )
-        return email
-
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, value: str) -> str:
-        if len(value) < user_auth.PASSWORD_MIN_LENGTH:
-            raise PydanticCustomError(
-                "password_too_short",
-                "Mật khẩu phải có ít nhất {min} ký tự.",
-                {"min": user_auth.PASSWORD_MIN_LENGTH},
-            )
-        if len(value) > user_auth.PASSWORD_MAX_LENGTH:
-            raise PydanticCustomError(
-                "password_too_long",
-                "Mật khẩu tối đa {max} ký tự.",
-                {"max": user_auth.PASSWORD_MAX_LENGTH},
-            )
-        return value
-
-
-class LoginRequest(BaseModel):
-    email: str = Field(max_length=1024)
-    # Không áp quy tắc độ dài của đăng ký: mật khẩu sai độ dài chỉ là sai mật khẩu (401).
-    password: str = Field(min_length=1, max_length=1024)
-
-    @field_validator("email")
-    @classmethod
-    def validate_email(cls, value: str) -> str:
-        return _validate_email(value)
 
 
 class AuthUser(BaseModel):
@@ -958,11 +898,6 @@ class AuthSessionResponse(BaseModel):
 
     authenticated: bool = False
     user: AuthUser | None = None
-    registration_enabled: bool = True
-    # POST /auth/login bằng ADMIN_EMAIL: cấp phiên admin (cookie ptit_admin), không phải
-    # phiên người dùng, nên `authenticated` vẫn False.
-    admin: bool = False
-    admin_expires_at: str | None = None
 
 
 # ==========================================

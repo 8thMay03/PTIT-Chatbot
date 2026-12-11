@@ -210,16 +210,16 @@ def test_owner_day_limit_returns_429_then_recovers(api_db, calls, clock, monkeyp
     assert _post(owner, "/api/chat").status_code == 200
 
 
-def test_owner_limit_follows_account_not_cookie(api_db, calls, register_user, monkeypatch) -> None:
+def test_owner_limit_follows_account_across_devices(api_db, calls, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_owner_per_minute", 2)
-    student = TestClient(app)
-    register_user(student)
-    assert _post(student, "/api/chat").status_code == 200
-    assert _post(student, "/api/chat").status_code == 200
+    laptop, _ = _student(api_db, code="B21DCCN777")
+    phone, _ = _student(api_db, code="B21DCCN777")
+    assert _post(laptop, "/api/chat").status_code == 200
+    assert _post(phone, "/api/chat").status_code == 200
 
-    # Đổi ptit_sid nhưng vẫn đăng nhập cùng tài khoản: owner là user:<id>, vẫn bị chặn.
-    student.cookies.set("ptit_sid", "sid-khac-sau-doi-cookie-1234567890", path="/api")
-    _assert_rate_limited(_post(student, "/api/chat"))
+    # Hai thiết bị cùng tài khoản dùng chung hạn mức owner.
+    _assert_rate_limited(_post(laptop, "/api/chat"))
+    _assert_rate_limited(_post(phone, "/api/chat"))
 
 
 def test_other_session_conversation_404_counts_toward_owner_quota(api_db, calls, monkeypatch) -> None:
@@ -236,7 +236,7 @@ def test_other_session_conversation_404_counts_toward_owner_quota(api_db, calls,
 # ==========================================
 # AC-03: hạn mức theo IP
 # ==========================================
-def test_ip_limit_cannot_be_bypassed_by_rotating_cookie(api_db, calls, clock, monkeypatch) -> None:
+def test_ip_limit_cannot_be_bypassed_with_more_accounts(api_db, calls, clock, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chat_rate_ip_per_minute", 3)
     for index in range(3):
         assert _post(_student(api_db)[0], CHAT_PATHS[index % 2]).status_code == 200

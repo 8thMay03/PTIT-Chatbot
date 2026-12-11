@@ -11,6 +11,8 @@ describe("định tuyến tab Cấu hình", () => {
     expect(parseRoute("/admin/config/")).toEqual({ page: "config", tab: "experiment" });
     expect(parseRoute("/admin/config/models")).toEqual({ page: "config", tab: "models" });
     expect(parseRoute("/admin/config/tuning")).toEqual({ page: "config", tab: "tuning" });
+    expect(parseRoute("/admin/config/test")).toEqual({ page: "config", tab: "test" });
+    expect(paths.configTab("test")).toBe("/admin/config/test");
     expect(parseRoute("/admin/config/khong-co")).toEqual({ page: "config", tab: "experiment" });
   });
 
