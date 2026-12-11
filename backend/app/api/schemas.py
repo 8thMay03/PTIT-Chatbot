@@ -470,6 +470,8 @@ class RetrievalConfigPayload(BaseModel):
     # A1: tách từ tiếng Việt cho BM25; ưu tiên đoạn từ văn bản chính thức.
     bm25_segmentation_enabled: bool = True
     official_priority_enabled: bool = True
+    # A1 (QT4): nêu đối tượng áp dụng, tên văn bản, ngày ban hành trong prompt.
+    audience_context_enabled: bool = True
 
 
 class RerankerConfigPayload(BaseModel):
@@ -487,6 +489,8 @@ class GuardrailsConfigPayload(BaseModel):
     scope_enabled: bool = True
     # Ngưỡng hiệu lực của confidence gate (RAG-18); None khi model chưa hiệu chỉnh.
     min_vector_score: float | None = None
+    # QT2: ngưỡng chọn nhóm cho câu không đủ căn cứ; luôn thấp hơn ngưỡng căn cứ.
+    min_group_vector_score: float = 0.36
     # Deprecated: gate không còn dùng BM25 thô, giữ cho client cũ.
     min_bm25_score: float = 2.0
     min_bm25_norm_score: float = 0.25
@@ -515,7 +519,8 @@ class AnswerConfigPayload(BaseModel):
 
 
 class ChunkingConfigPayload(BaseModel):
-    """Tham số chia đoạn, chỉ đọc: đặt trong `.env`, áp dụng ở lần chia đoạn sau."""
+    """Tham số chia đoạn: các trường kích thước chỉ đọc (đặt trong `.env`), riêng
+    ``scan_detection_enabled`` chỉnh được ở tab Tham số (ticket 12)."""
 
     chunk_size: int = 2048
     chunk_overlap: int = 256
@@ -523,6 +528,8 @@ class ChunkingConfigPayload(BaseModel):
     child_chunk_size: int = 1024
     child_chunk_overlap: int = 128
     min_child_chunk_chars: int = 120
+    # A1 (ticket 12): tự nhận diện bản scan; đây là trường duy nhất chỉnh được ở tab Tham số.
+    scan_detection_enabled: bool = True
     applies: Literal["next_chunk"] = "next_chunk"
 
 
@@ -648,6 +655,7 @@ class UpdateRetrievalConfig(BaseModel):
     # A1: cờ cải tiến (tab Tham số), kiểu chặt để `1` không lọt thành `true`.
     bm25_segmentation_enabled: StrictBool | None = None
     official_priority_enabled: StrictBool | None = None
+    audience_context_enabled: StrictBool | None = None
 
 
 class UpdateRerankerConfig(BaseModel):
@@ -679,11 +687,19 @@ class UpdateAnswerConfig(BaseModel):
 class UpdateGuardrailsConfig(BaseModel):
     scope_enabled: bool | None = None
     min_vector_score: float | None = None
+    # QT2: ngưỡng chọn nhóm (tab Tham số), kiểu chặt để `true` không lọt thành số.
+    min_group_vector_score: StrictFloat | None = None
     min_bm25_score: float | None = None
     min_bm25_norm_score: float | None = None
     # null = tắt tín hiệu bỏ dấu; bỏ trường = giữ nguyên.
     min_bm25_folded_norm_score: float | None = None
     min_rerank_score: float | None = None
+
+
+class UpdateChunkingConfig(BaseModel):
+    """Khối chia đoạn chỉ có đúng một trường chỉnh được: tự nhận diện bản scan (ticket 12)."""
+
+    scan_detection_enabled: StrictBool | None = None
 
 
 class UpdateConfigRequest(BaseModel):
@@ -695,6 +711,7 @@ class UpdateConfigRequest(BaseModel):
     experiment: UpdateExperimentConfig | None = None
     conversation: UpdateConversationConfig | None = None
     answer: UpdateAnswerConfig | None = None
+    chunking: UpdateChunkingConfig | None = None
 
 
 class TestLLMRequest(BaseModel):

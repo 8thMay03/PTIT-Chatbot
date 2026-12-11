@@ -144,6 +144,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `CHILD_CHUNK_SIZE` | `1024` | chỉ đọc | Kích thước đoạn con. |
 | `CHILD_CHUNK_OVERLAP` | `128` | chỉ đọc | Chồng lấp giữa các đoạn con. |
 | `MIN_CHILD_CHUNK_CHARS` | `120` | chỉ đọc | Độ dài tối thiểu (ký tự) của mỗi mảnh khi cắt đoạn cha/con, tránh sinh mảnh vụn. |
+| `SCAN_DETECTION_ENABLED` | `true` | Tham số | A1: trước khi parse một PDF, đọc lớp chữ (pypdf); trung bình dưới 30 ký tự/trang ở 5 trang đầu thì đánh dấu tài liệu là bản scan và bật OCR cho riêng lượt parse đó, rồi dừng ở `needs_review` chờ quản trị viên kiểm tra. Cờ đặt tay ở form tải lên/trang chi tiết thắng kết quả tự nhận diện. Tắt = không dò, tài liệu giữ cờ đang có và parse theo `DOCLING_OCR_ENABLED` như trước A1. Áp dụng ở lần parse sau. |
 
 ## Truy xuất (retrieval)
 
@@ -158,6 +159,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `HYBRID_RRF_K` | `60` | Tham số | Hằng số `k` của Reciprocal Rank Fusion. |
 | `BM25_SEGMENTATION_ENABLED` | `true` | Tham số | Tách từ tiếng Việt (underthesea) cho chỉ mục từ khoá: từ ghép được cộng điểm như một token và cả âm tiết của nó, nên "học phần" không bị coi là hai từ rời. Tắt = tách theo khoảng trắng như RAG cơ bản. Đổi cờ cần dựng lại chỉ mục BM25 (lần tìm kế tiếp tự dựng). |
 | `OFFICIAL_PRIORITY_ENABLED` | `true` | Tham số | Sau xếp hạng lại và ưu tiên đối tượng áp dụng, sắp xếp ổn định để đoạn từ văn bản chính thức đứng trước đoạn không chính thức. Không phải bộ lọc: đoạn không chính thức vẫn còn trong danh sách. Tắt = bỏ bước ưu tiên. |
+| `AUDIENCE_CONTEXT_ENABLED` | `true` | Tham số | A1 (QT4): prompt sinh câu trả lời nêu tên văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn, thêm dòng hồ sơ sinh viên và yêu cầu trình bày theo từng trường hợp khi khóa/ngành khác nhau. Tắt = prompt cũ (không có ba dòng đó, không có hồ sơ), phần citation/an toàn/câu từ chối giữ nguyên; dùng để đo "RAG cơ bản" so với "có nêu đối tượng áp dụng". |
 | `QUERY_REWRITE_USE_LLM` | `false` | Chatbot | Viết lại câu hỏi bằng LLM (ngoài luật). |
 | `QUERY_CORRECTION_ENABLED` | `false` | Chatbot | Sửa chính tả/dấu bằng một lời gọi LLM trước bước viết lại; chỉ dùng kết quả khi gần câu gốc. |
 | `MULTI_QUERY_ENABLED` | `true` | Chatbot | Sinh nhiều biến thể truy vấn rồi trộn kết quả. |
@@ -195,6 +197,7 @@ LLM chỉ được gọi khi mọi tín hiệu đã hiệu chỉnh vượt ngư�
 | `RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE` | `0.4` | Tham số | Ngưỡng BM25 trên chỉ mục bỏ dấu, chỉ có với câu gõ thiếu dấu; vượt ngưỡng thì qua kiểm tra từ khoá và bỏ ngưỡng cosine. Trống = tắt tín hiệu này. |
 | `RETRIEVAL_MIN_VECTOR_SCORE` | (trống) | Tham số | Ngưỡng cosine; trống = bảng hiệu chỉnh theo model trong `app/generation/confidence.py` (`text-embedding-3-small`: 0.37). Model chưa hiệu chỉnh thì bỏ tín hiệu vector kèm cảnh báo. Giá trị cũ `0.30` được coi là chưa đặt. |
 | `RETRIEVAL_MIN_RERANK_SCORE` | (trống) | Tham số | Ngưỡng logit cross-encoder; trống = bảng hiệu chỉnh (`cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`: −1.65). Reranker API chỉ dùng giá trị đặt tường minh; điểm `heuristic` là tương đối nên không bao giờ dùng ngưỡng. |
+| `RETRIEVAL_MIN_GROUP_VECTOR_SCORE` | `0.36` | Tham số | QT2: ngưỡng **chọn nhóm** cho câu không đủ căn cứ, áp lên điểm cosine của đoạn đứng đầu trong danh sách **đã xếp hạng lại**. Đoạn đạt ngưỡng thì câu trả lời chỉ phòng ban của nhóm chứa đoạn đó; dưới ngưỡng, thiếu điểm vector hoặc không có đoạn nào thì chỉ phòng ban của nhóm mặc định (`is_default`). Phải thấp hơn ngưỡng căn cứ ở trên (ngưỡng hiệu chỉnh `text-embedding-3-small`: 0.37), nếu không nhánh đoán nhóm không bao giờ chạy. |
 | `RETRIEVAL_MIN_BM25_SCORE` | `2.0` | API (cũ) | Đã ngừng dùng: BM25 thô phụ thuộc kích thước kho, gate không còn đọc. |
 
 ## Cờ thực nghiệm và tính năng chat
