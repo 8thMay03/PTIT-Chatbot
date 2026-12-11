@@ -56,7 +56,7 @@ def read_document_text(
     on_progress: ProgressCallback | None = None,
     ocr: bool | None = None,
 ) -> str | None:
-    """Read a document to Markdown.
+    """Đọc tài liệu ra Markdown.
 
     ``ocr``: bật/tắt OCR cho riêng lượt này; None = theo ``DOCLING_OCR_ENABLED``. Parser không
     hỗ trợ tùy chọn này (text, LlamaParse tự OCR trên đám mây) nhận đúng tham số cũ.
@@ -94,14 +94,6 @@ def _parser_accepts_ocr(parser: DocumentParser) -> bool:
         return False
 
 
-def parser_supports_ocr(path: Path, parser_name: str | None = None) -> bool:
-    """Parser của tệp này có nhận tùy chọn OCR theo lượt không."""
-    try:
-        return _parser_accepts_ocr(registry.get_parser(path, parser_name=parser_name))
-    except DocumentParseError:
-        return False
-
-
 __all__ = [
     "DoclingParser",
     "DocumentParseError",
@@ -114,7 +106,6 @@ __all__ = [
     "get_parser_name",
     "get_supported_extensions",
     "normalize_markdown",
-    "parser_supports_ocr",
     "read_document_text",
     "registry",
     "resolve_parser_name",

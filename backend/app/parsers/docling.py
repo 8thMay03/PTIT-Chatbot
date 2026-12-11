@@ -57,7 +57,7 @@ class DoclingParser:
         Bản scan cần OCR dù công tắc chung đang tắt, còn PDF có lớp chữ không nên tốn thời
         gian OCR chỉ vì công tắc chung đang bật.
         """
-        use_ocr = settings.docling_ocr_enabled if ocr is None else bool(ocr)
+        use_ocr = resolved_ocr(ocr)
         # Raw exports are post-processed on every read, including cached previews.
         cache_path = _cache_path(path, use_ocr)
         if cache_path.is_file():
@@ -95,7 +95,8 @@ def _ocr_option(ocr: bool | None) -> dict:
     return {"ocr": ocr} if accepts else {}
 
 
-def _resolved_ocr(ocr: bool | None) -> bool:
+def resolved_ocr(ocr: bool | None) -> bool:
+    """Chế độ OCR hiệu lực của lượt: ``None`` = theo công tắc chung ``DOCLING_OCR_ENABLED``."""
     return settings.docling_ocr_enabled if ocr is None else bool(ocr)
 
 
@@ -268,7 +269,7 @@ def _get_converter(ocr: bool | None = None) -> Any:
     riêng nó), nên phải giữ một converter cho mỗi chế độ thay vì dựng lại mỗi lần đổi chế độ.
     """
     global _converter, _converter_options
-    use_ocr = settings.docling_ocr_enabled if ocr is None else bool(ocr)
+    use_ocr = resolved_ocr(ocr)
     options = (use_ocr, settings.docling_device)
     with _converter_lock:
         cached = _converters.get(options)
@@ -368,7 +369,7 @@ def _compact_table_line(match: re.Match[str]) -> str:
 
 def _cache_path(path: Path, ocr: bool | None = None) -> Path:
     """Đệm kết quả parse, phân biệt có/không OCR để hai chế độ không trả nhầm nhau."""
-    use_ocr = settings.docling_ocr_enabled if ocr is None else bool(ocr)
+    use_ocr = resolved_ocr(ocr)
     digest = sha256()
     digest.update(_CONVERTER_VERSION.encode())
     digest.update(b"ocr" if use_ocr else b"no-ocr")
