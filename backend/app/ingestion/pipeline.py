@@ -80,6 +80,7 @@ from app.parsers import (
     resolve_parser_name,
 )
 from app.retrieval.bm25 import invalidate_bm25_cache
+from app.retrieval.tokenization import tokenized_text as build_tokenized_text
 from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
 from app.vectordb import VectorStore, create_vector_store
 
@@ -1269,6 +1270,8 @@ def _chunk_records(
                 chunk_index=chunk.index,
                 text=chunk.text,
                 search_text=search_text,
+                # Kết quả tách từ cho chỉ mục BM25 có dấu; rỗng khi cờ tách từ tắt.
+                tokenized_text=build_tokenized_text(search_text),
                 token_count=_estimate_token_count(chunk.text),
                 vector_id=chunk_id,
                 metadata=metadata,
@@ -1321,6 +1324,7 @@ def _fixed_chunk_records(document_id: str, source_path: str, text: str) -> tuple
                 chunk_index=chunk.index,
                 text=chunk.text,
                 search_text=chunk.text,
+                tokenized_text=build_tokenized_text(chunk.text),
                 token_count=_estimate_token_count(chunk.text),
                 vector_id=chunk_id,
                 metadata=metadata,
