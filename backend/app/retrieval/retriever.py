@@ -1,9 +1,20 @@
+import logging
+from collections.abc import Callable
+
 from app.core.config import settings
 from app.embeddings import EmbeddingModel, embed_signed, runtime_embedding_model
+from app.retrieval.audience import (
+    AudienceTarget,
+    annotate,
+    make_audience_loader,
+    prioritize,
+)
 from app.retrieval.bm25 import BM25Search
 from app.retrieval.hybrid import reciprocal_rank_fusion
 from app.retrieval.parent_child import collapse_parent_results
 from app.vectordb import VectorStore, create_vector_store
+
+logger = logging.getLogger(__name__)
 
 
 class Retriever:
@@ -12,12 +23,26 @@ class Retriever:
         embedding_model: EmbeddingModel | None = None,
         vector_store: VectorStore | None = None,
         keyword_search: BM25Search | None = None,
+        session_factory: Callable[[], object] | None = None,
+        audience_loader: Callable[[list[dict]], dict[str, list[dict]]] | None = None,
     ) -> None:
         self.embedding_model = embedding_model or runtime_embedding_model
         self.vector_store = vector_store or create_vector_store()
         self.keyword_search = keyword_search or BM25Search()
+        # QT4: nạp `audiences` cho tập ứng viên qua session của vector store (một truy vấn mỗi
+        # lượt retrieve). Fake store trong test không có `session_factory` → không nạp.
+        factory = session_factory or getattr(self.vector_store, "session_factory", None)
+        self.audience_loader = audience_loader or (
+            make_audience_loader(factory) if factory is not None else None
+        )
 
-    def retrieve(self, query: str, top_k: int = 4, dataset_ids: list[str] | None = None) -> list[dict]:
+    def retrieve(
+        self,
+        query: str,
+        top_k: int = 4,
+        dataset_ids: list[str] | None = None,
+        audience: AudienceTarget | None = None,
+    ) -> list[dict]:
         candidate_count = max(top_k, top_k * settings.hybrid_candidate_multiplier)
         # RETRIEVAL_MODE (Bảng 2.25): vector | bm25 | hybrid; nhánh bị tắt trả rỗng.
         mode = settings.retrieval_mode
@@ -40,7 +65,31 @@ class Retriever:
             vector_weight=_vector_weight(keyword_results),
             rank_constant=settings.hybrid_rrf_k,
         )
-        return collapse_parent_results(fused_children, top_k=top_k)
+        # Không có đích so khớp hoặc cờ tắt: đường cũ, không truy vấn `audiences` (AC-05).
+        if audience is None or not settings.audience_priority_enabled:
+            return collapse_parent_results(fused_children, top_k=top_k)
+
+        # Có đích: gộp hết ứng viên trước, gắn mức khớp đối tượng rồi mới cắt top_k, để đoạn
+        # đúng khóa/ngành ở hạng ngoài top_k vẫn được kéo vào khi có đoạn sai đối tượng.
+        collapsed = collapse_parent_results(fused_children, top_k=len(fused_children))
+        _annotate_audience(collapsed, self.audience_loader, audience)
+        return prioritize(collapsed)[:top_k]
+
+
+def _annotate_audience(
+    contexts: list[dict],
+    loader: Callable[[list[dict]], dict[str, list[dict]]] | None,
+    target: AudienceTarget,
+) -> None:
+    """Gắn ``audience_match``/``audiences``; lỗi DB thì coi như kho chưa có dữ liệu đối tượng."""
+    rows_by_document: dict[str, list[dict]] = {}
+    if loader is not None:
+        try:
+            rows_by_document = loader(contexts)
+        except Exception:  # noqa: BLE001 - truy xuất vẫn phải chạy khi bảng audiences lỗi
+            logger.warning("Không đọc được bảng audiences; bỏ qua ưu tiên khóa, ngành lượt này.")
+            rows_by_document = {}
+    annotate(contexts, rows_by_document, target)
 
 
 def _vector_weight(keyword_results: list[dict]) -> float:
