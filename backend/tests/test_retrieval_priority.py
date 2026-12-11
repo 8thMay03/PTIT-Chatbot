@@ -377,3 +377,119 @@ def test_audience_priority_still_outranks_official_priority_after_reranking(monk
     result = chain.retrieve_context("học phí một tín chỉ", top_k=2)
 
     assert ids(result["contexts"]) == ["unofficial-match", "official-mismatch"]
+
+
+# ==========================================
+# Ưu tiên chính thức không được đổi tập đoạn khi có đoạn sai đối tượng
+# ==========================================
+#
+# Có đoạn sai đối tượng thì các nhánh lấy trọn tập để đối tượng kéo đoạn đúng khóa vào. Nếu sắp
+# cả hai khóa rồi mới cắt, đoạn không chính thức đứng trong top_k bị đoạn chính thức hạng thấp hơn
+# đẩy ra. Bộ đoạn chung: "unofficial" xếp hạng 1, "official-a" hạng 2, "mismatch" hạng 3,
+# "official-b" hạng 4; với top_k=2 tập đúng là {unofficial, official-a}.
+
+
+def _mixed_set() -> list[dict]:
+    return [
+        {**_chunk("unofficial", is_official=False, audience_match="general", vector_score=0.9), "rerank_score": 4.0},
+        {**_chunk("official-a", is_official=True, audience_match="general", vector_score=0.9), "rerank_score": 3.0},
+        {**_chunk("mismatch", is_official=True, audience_match="mismatch", vector_score=0.9), "rerank_score": 2.0},
+        {**_chunk("official-b", is_official=True, audience_match="general", vector_score=0.9), "rerank_score": 1.0},
+    ]
+
+
+def test_prioritized_cut_keeps_an_unofficial_chunk_inside_top_k(monkeypatch) -> None:
+    from app.retrieval.audience import prioritized_cut
+
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+
+    assert ids(prioritized_cut(_mixed_set(), 2)) == ["official-a", "unofficial"]
+
+
+def test_prioritized_cut_still_pulls_a_matching_chunk_in_from_outside_top_k(monkeypatch) -> None:
+    from app.retrieval.audience import prioritized_cut
+
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+    contexts = [
+        _chunk("mismatch", is_official=True, audience_match="mismatch"),
+        _chunk("general", is_official=False, audience_match="general"),
+    ]
+
+    assert ids(prioritized_cut(contexts, 1)) == ["general"]
+
+
+def test_retriever_keeps_an_unofficial_chunk_when_the_set_has_a_mismatch(monkeypatch) -> None:
+    from app.retrieval.audience import AudienceTarget
+    from app.retrieval.retriever import Retriever
+
+    labels = {item["chunk_id"]: item for item in _mixed_set()}
+
+    def official_annotator(contexts: list[dict]) -> list[dict]:
+        for context in contexts:
+            context["is_official"] = labels[context["chunk_id"]]["is_official"]
+        return contexts
+
+    def audience_loader(contexts: list[dict]) -> dict[str, list[dict]]:
+        # Chỉ tài liệu của "mismatch" khai báo đối tượng, và là khóa khác người hỏi.
+        return {"doc-mismatch": [{"cohort": "K20", "major": None, "chunk_id": None}]}
+
+    results = [
+        {"chunk_id": key, "document_id": f"doc-{key}", "chunk_index": index, "text": key}
+        for index, key in enumerate(labels)
+    ]
+    monkeypatch.setattr(settings, "retrieval_mode", "vector")
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+    monkeypatch.setattr(settings, "audience_priority_enabled", True)
+    retriever = Retriever(
+        vector_store=_StubStore(None, results),
+        keyword_search=None,
+        audience_loader=audience_loader,
+        official_annotator=official_annotator,
+    )
+
+    contexts = retriever.retrieve("học phí", top_k=2, audience=AudienceTarget(cohorts=frozenset({"D22"})))
+
+    assert ids(contexts) == ["official-a", "unofficial"]
+
+
+@pytest.mark.parametrize("reranker_enabled", [True, False])
+def test_rag_chain_keeps_an_unofficial_chunk_when_the_set_has_a_mismatch(monkeypatch, reranker_enabled) -> None:
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+    monkeypatch.setattr(settings, "reranker_enabled", reranker_enabled)
+    chain, _ = _priority_chain(_mixed_set())
+
+    result = chain.retrieve_context("học phí một tín chỉ", top_k=2)
+
+    assert ids(result["contexts"]) == ["official-a", "unofficial"]
+
+
+def test_fused_variants_keep_an_unofficial_chunk_when_the_set_has_a_mismatch(monkeypatch) -> None:
+    from app.generation.rag_chain import _fuse_prioritized
+
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+
+    assert ids(_fuse_prioritized([_mixed_set()], 2)) == ["official-a", "unofficial"]
+
+
+def test_merged_sub_queries_keep_an_unofficial_chunk_when_the_set_has_a_mismatch(monkeypatch) -> None:
+    from app.generation.rag_chain import _merge_prioritized
+
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+    first, second = _mixed_set()[:2], _mixed_set()[2:]
+
+    # Round-robin: unofficial, mismatch, official-a, official-b → đối tượng đẩy mismatch xuống.
+    assert ids(_merge_prioritized([first, second], 2)) == ["official-a", "unofficial"]
+
+
+def test_sub_query_sets_are_not_reordered_by_official_before_the_round_robin(monkeypatch) -> None:
+    """Ưu tiên chính thức trong từng ý trước khi trộn sẽ quyết định đoạn nào còn suất round-robin."""
+    from app.generation.rag_chain import _merge_prioritized
+    from app.retrieval.audience import audience_first
+
+    monkeypatch.setattr(settings, "official_priority_enabled", True)
+    first = [_chunk("first-unofficial", is_official=False), _chunk("first-official", is_official=True)]
+    second = [_chunk("second-official", is_official=True), _chunk("second-other", is_official=True)]
+
+    merged = _merge_prioritized([audience_first(first), audience_first(second)], 2)
+
+    assert ids(merged) == ["second-official", "first-unofficial"]

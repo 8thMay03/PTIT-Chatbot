@@ -6,8 +6,10 @@ from app.embeddings import EmbeddingModel, embed_signed, runtime_embedding_model
 from app.retrieval.audience import (
     AudienceTarget,
     annotate,
+    has_mismatch,
     make_audience_loader,
     prioritize,
+    prioritized_cut,
 )
 from app.retrieval.bm25 import BM25Search
 from app.retrieval.hybrid import reciprocal_rank_fusion
@@ -76,16 +78,24 @@ class Retriever:
         # để ưu tiên còn kéo được đoạn chính thức từ hạng ngoài top_k vào.
         _annotate_official(fused_children, self.official_annotator)
         # Không có đích so khớp hoặc cờ tắt: không truy vấn `audiences` (AC-05), nhưng vẫn ưu tiên
-        # văn bản chính thức.
+        # văn bản chính thức. Cắt top_k **trước** rồi mới ưu tiên: ưu tiên chỉ đổi thứ tự, không
+        # lọc (ticket 09 — đoạn không chính thức vẫn còn và vẫn được dùng khi không có đoạn chính
+        # thức phù hợp). Làm ngược lại thì một đoạn không chính thức hạng 1 bị loại hẳn khỏi kết
+        # quả, đúng cái spec cấm, và làm sai cả hit@k của bộ đánh giá truy xuất.
         if audience is None or not settings.audience_priority_enabled:
             collapsed = collapse_parent_results(fused_children, top_k=len(fused_children))
-            return prioritize(collapsed)[:top_k]
+            return prioritize(collapsed[:top_k])
 
         # Có đích: gộp hết ứng viên trước, gắn mức khớp đối tượng rồi mới cắt top_k, để đoạn
         # đúng khóa/ngành ở hạng ngoài top_k vẫn được kéo vào khi có đoạn sai đối tượng.
         collapsed = collapse_parent_results(fused_children, top_k=len(fused_children))
         _annotate_audience(collapsed, self.audience_loader, audience)
-        return prioritize(collapsed)[:top_k]
+        if has_mismatch(collapsed):
+            # Đối tượng áp dụng được phép kéo đoạn đúng khóa từ ngoài top_k vào (Q-5, Q-8); văn
+            # bản chính thức chỉ đổi thứ tự sau khi đã cắt.
+            return prioritized_cut(collapsed, top_k)
+        # Không có đoạn sai đối tượng: cắt top_k rồi ưu tiên, để tập đoạn không đổi.
+        return prioritize(collapsed[:top_k])
 
 
 def _annotate_official(

@@ -304,5 +304,25 @@ def prioritize(contexts: list[dict]) -> list[dict]:
     )
 
 
+def audience_first(contexts: list[dict]) -> list[dict]:
+    """Chỉ đẩy đoạn sai đối tượng xuống, không đụng tới văn bản chính thức.
+
+    Dùng cho mọi bước còn cắt hoặc trộn về sau (round-robin, RRF): ưu tiên văn bản chính thức ở
+    đó sẽ đổi tập đoạn được giữ lại, trong khi nó chỉ được phép đổi thứ tự trong ``top_k``.
+    """
+    return order_contexts(contexts, official=False, audience=True)
+
+
+def prioritized_cut(contexts: list[dict], top_k: int) -> list[dict]:
+    """Sắp theo đối tượng trên cả tập → cắt ``top_k`` → mới ưu tiên văn bản chính thức.
+
+    Đối tượng áp dụng được phép kéo đoạn đúng khóa/ngành từ ngoài ``top_k`` vào (Q-5, Q-8); văn
+    bản chính thức thì không (ticket 09): sắp cả hai khóa rồi mới cắt thì một đoạn không chính
+    thức nằm trong ``top_k`` bị đoạn chính thức hạng thấp hơn đẩy ra. Tập không có đoạn sai đối
+    tượng thì bước đầu là no-op, nên hàm này bằng ``prioritize(contexts[:top_k])``.
+    """
+    return prioritize(audience_first(contexts)[:top_k])
+
+
 def has_mismatch(contexts: Iterable[dict]) -> bool:
     return any(context.get("audience_match") == MISMATCH for context in contexts)
