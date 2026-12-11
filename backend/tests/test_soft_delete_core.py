@@ -22,12 +22,20 @@ from app.db.repositories import (
 )
 from app.embeddings.models import HashEmbeddingModel
 from app.retrieval.bm25 import BM25Search, invalidate_bm25_cache
+from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES, is_document_valid
 from app.vectordb.pgvector_store import PgVectorStore
 
 DOC_ID = "doc-xoa-mem"
 DELETED_TEXT = "học bổng khuyến khích học tập mức cao"
 OTHER_TEXT = "thư viện mở cửa buổi sáng"
 GROUP_ID = "ds-a1"
+
+
+def test_deleted_is_an_inactive_status_and_validity_follows() -> None:
+    """`deleted` phải nằm trong danh sách trạng thái không còn hiệu lực (dòng lõi của ADR 0001)."""
+    assert set(INACTIVE_DOCUMENT_STATUSES) == {"superseded", "deleted"}
+    assert not is_document_valid("deleted", None)
+    assert is_document_valid("active", None)
 
 
 def _factory():
@@ -97,6 +105,12 @@ def _seed(factory) -> PgVectorStore:
 
 
 def _set_status(factory, status: str) -> None:
+    """Đổi trạng thái như route PATCH của admin: ghi DB rồi hủy ảnh chụp chỉ mục BM25.
+
+    Chỉ mục BM25 lọc trạng thái lúc dựng, nên đường đổi trạng thái phải hủy chỉ mục — đúng
+    như `test_vector_and_bm25_filter_disabled_dataset` làm khi tắt một nhóm tri thức. Tìm
+    vector tự lọc lúc truy vấn nên không cần bước này.
+    """
     with factory() as session:
         document = session.get(Document, DOC_ID)
         document.status = status
