@@ -1,5 +1,20 @@
 import type { Source } from "@/api/types";
 
+/**
+ * Câu trả lời đã mang câu khuyến cáo QT5 (backend nối bằng code) hay chưa.
+ *
+ * So khớp **bỏ dấu** để không phụ thuộc chữ hoa/thường hay dấu. Có rồi thì thôi in dòng tĩnh
+ * dưới câu trả lời, tránh khuyến cáo hiện hai lần (ticket 06: "đúng một lần, không lặp").
+ */
+export function hasAdvisory(answer: string): boolean {
+  const folded = answer
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase();
+  return folded.includes("doi chieu van ban goc");
+}
+
 /** Bỏ ký hiệu Markdown thô ở trích đoạn xem nhanh (spec 09 P2). */
 export function plainExcerpt(raw: string): string {
   return raw
