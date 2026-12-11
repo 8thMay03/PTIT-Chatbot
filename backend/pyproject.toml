@@ -14,6 +14,8 @@ dependencies = [
   # Vietnamese word segmentation for the BM25 index (app.retrieval.tokenization). Optional at
   # import time: a missing library only warns and falls back to whitespace tokenization.
   "underthesea>=9,<10",
+  # Đọc lớp chữ của PDF để nhận diện bản scan (app.parsers.scanned); không dùng để parse.
+  "pypdf>=5,<8",
   "sqlalchemy>=2.0.30",
   "psycopg[binary]>=3.1.18",
   "pgvector>=0.3.0",

@@ -32,6 +32,7 @@ export function EditMetadataSheet({
   const [title, setTitle] = useState(meta.title ?? "");
   const [source, setSource] = useState(meta.source ?? "");
   const [official, setOfficial] = useState(meta.is_official);
+  const [scanned, setScanned] = useState(meta.is_scanned);
   const [issued, setIssued] = useState(meta.issued_date ?? "");
   const [expiry, setExpiry] = useState(meta.expiry_date ?? "");
   const [audience, setAudience] = useState<AudienceValue>(() => fromAudienceItems(meta.audiences));
@@ -44,6 +45,7 @@ export function EditMetadataSheet({
     setTitle(meta.title ?? "");
     setSource(meta.source ?? "");
     setOfficial(meta.is_official);
+    setScanned(meta.is_scanned);
     setIssued(meta.issued_date ?? "");
     setExpiry(meta.expiry_date ?? "");
     setAudience(fromAudienceItems(meta.audiences));
@@ -71,6 +73,7 @@ export function EditMetadataSheet({
         title: title.trim(),
         source: source.trim(),
         is_official: official,
+        is_scanned: scanned,
         issued_date: issued,
         expiry_date: expiry || undefined,
         ...(meta.expiry_date && !expiry ? { clear_expiry: true } : {}),
@@ -114,6 +117,15 @@ export function EditMetadataSheet({
           <div className="flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5">
             <Label className="text-sm font-normal">Văn bản chính thức</Label>
             <Switch checked={official} onCheckedChange={setOfficial} aria-label="Văn bản chính thức" />
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5">
+            <div className="space-y-0.5">
+              <Label className="text-sm font-normal">Bản scan (cần OCR)</Label>
+              <p className="text-xs text-muted-foreground">
+                Đặt tay thì thắng kết quả tự nhận diện ở lần trích xuất sau.
+              </p>
+            </div>
+            <Switch checked={scanned} onCheckedChange={setScanned} aria-label="Bản scan (cần OCR)" />
           </div>
           <AudiencePicker value={audience} onChange={setAudience} compact />
           {error ? <ErrorAlert message={error} /> : null}

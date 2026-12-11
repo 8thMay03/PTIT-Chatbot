@@ -347,6 +347,8 @@ class DocumentRecord:
     metadata: dict | None = None
     parsed_text: str | None = None
     dataset_id: str | None = None
+    # Cờ bản scan do bước parse tự nhận diện. None = không kết luận được, giữ nguyên cờ tài liệu.
+    is_scanned: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -542,7 +544,15 @@ def save_parsed_document(session: Session, document: DocumentRecord) -> Document
     existing.content_hash = document.content_hash
     existing.parsed_text = document.parsed_text
     existing.parsed_at = now
-    existing.document_metadata = document.metadata
+    # Cờ do quản trị viên đặt tay được giữ qua các lần parse (metadata ``is_scanned_source``).
+    manual_scan_flag = (existing.document_metadata or {}).get("is_scanned_source") == "manual"
+    metadata = dict(document.metadata or {})
+    if manual_scan_flag:
+        metadata["is_scanned_source"] = "manual"
+    existing.document_metadata = metadata
+    # Cờ đặt tay thắng kết quả tự nhận diện; không kết luận được (None) thì giữ nguyên.
+    if document.is_scanned is not None and not manual_scan_flag:
+        existing.is_scanned = document.is_scanned
     session.flush()
     return existing
 
@@ -1139,3 +1149,17 @@ def clear_answer_cache(session: Session) -> None:
     from app.cache import answer_cache
 
     answer_cache.clear_all(session)
+
+
+def get_document_official_flags(session: Session, document_ids: list[str]) -> dict[str, bool]:
+    """Cờ văn bản chính thức theo ``document_id``, một truy vấn cho cả lượt truy xuất (A1).
+
+    Gắn sau khi có tập kết quả thay vì join vào truy vấn vector: đường nhanh của vector store cố ý
+    không join bảng tài liệu để giữ query plan HNSW, nên thêm join sẽ đổi kế hoạch truy vấn của mọi
+    lượt hỏi chỉ để lấy một cờ boolean.
+    """
+    ids = sorted({str(document_id) for document_id in document_ids if document_id})
+    if not ids:
+        return {}
+    rows = session.execute(select(Document.id, Document.is_official).where(Document.id.in_(ids))).all()
+    return {document_id: bool(is_official) for document_id, is_official in rows}

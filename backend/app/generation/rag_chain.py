@@ -59,6 +59,8 @@ DEBUG_CHUNK_FIELDS = (
     "query_hits",
     # QT4: mức khớp đối tượng (match/general/mismatch) khi lượt có đích so khớp.
     "audience_match",
+    # A1: văn bản chính thức — tra được vì sao thứ tự đổi khi bật ưu tiên văn bản.
+    "is_official",
 )
 
 

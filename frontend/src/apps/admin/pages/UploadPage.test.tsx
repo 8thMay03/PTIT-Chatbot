@@ -138,6 +138,42 @@ describe("UploadPage", () => {
     await vi.waitFor(() => expect(window.location.pathname).toBe("/admin/documents/doc-scan/review"));
   });
 
+  it("để trống cờ bản scan thì không gửi, để bước trích xuất tự nhận diện", async () => {
+    mockDocuments.store.mockResolvedValue({ id: "doc-1", dataset_id: "g1", status: "processing" });
+
+    await renderPage();
+    await chooseFiles(container, [new File(["pdf"], "quy-che.pdf")]);
+    await pickIssuedDate(container);
+    await submit(container);
+
+    await vi.waitFor(() => {
+      const metadata = mockDocuments.store.mock.calls[0][2] as Record<string, unknown>;
+      expect(metadata).not.toHaveProperty("is_scanned");
+    });
+  });
+
+  it("bật cờ bản scan thì gửi lựa chọn đặt tay khi tải lên", async () => {
+    mockDocuments.store.mockResolvedValue({ id: "doc-1", dataset_id: "g1", status: "processing" });
+
+    await renderPage();
+    await chooseFiles(container, [new File(["pdf"], "quy-che.pdf")]);
+    await pickIssuedDate(container);
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Bản scan (cần OCR)"]')!;
+    await act(async () => {
+      toggle.click();
+    });
+    await submit(container);
+
+    await vi.waitFor(() =>
+      expect(mockDocuments.store).toHaveBeenCalledWith(
+        expect.any(File),
+        "g1",
+        expect.objectContaining({ is_scanned: true }),
+        undefined
+      )
+    );
+  });
+
   it("lỗi lưu tệp hiện trên form và không chuyển trang", async () => {
     mockDocuments.store.mockRejectedValue(new ApiError({ status: 409, detail: "Nhóm đã có tài liệu “quy-che.pdf”." }));
 

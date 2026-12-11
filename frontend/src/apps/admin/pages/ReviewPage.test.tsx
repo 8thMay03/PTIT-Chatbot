@@ -140,6 +140,42 @@ describe("ReviewPage", () => {
     expect(mockDocuments.chunk).toHaveBeenCalledTimes(2);
   });
 
+  it("bản scan hiện nhắc đây là kết quả OCR cần soát", async () => {
+    mockDocuments.metadata.mockResolvedValue({
+      id: "doc1",
+      group_id: "g1",
+      title: "Bản scan",
+      file_name: "scan.pdf",
+      source: null,
+      is_official: true,
+      is_scanned: true,
+      issued_date: "2026-09-01",
+      expiry_date: null,
+      version: 1,
+      supersedes_id: null,
+      superseded_by_id: null,
+      status: "needs_review",
+      audiences: [],
+    });
+
+    await act(async () => {
+      root.render(<ReviewPage id="doc1" />);
+    });
+
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("do OCR sinh ra và có thể sai chữ")
+    );
+  });
+
+  it("văn bản thường không có nhắc OCR", async () => {
+    await act(async () => {
+      root.render(<ReviewPage id="doc1" />);
+    });
+    await vi.waitFor(() => expect(container.querySelector<HTMLTextAreaElement>("#review-text")!.value).toBe("Nội dung gốc"));
+
+    expect(container.textContent).not.toContain("do OCR sinh ra");
+  });
+
   it("F4: bản thay xác nhận nội dung chỉ gọi chunk, việc thay bản cũ nằm trong giao dịch chia đoạn", async () => {
     mockDocuments.metadata.mockResolvedValue({
       id: "doc1",

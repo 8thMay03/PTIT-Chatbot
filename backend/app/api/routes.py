@@ -1048,6 +1048,7 @@ def store_document(
     issued_date: date = Form(),
     source: str | None = Form(default=None, max_length=255),
     is_official: bool = Form(default=True),
+    is_scanned: bool | None = Form(default=None),
     expiry_date: date | None = Form(default=None),
     audiences: str = Form(default="[]"),
     supersedes_id: str | None = Form(default=None),
@@ -1083,6 +1084,7 @@ def store_document(
             expiry_date=expiry_date,
             audiences=audience_items,
             uploaded_by=user_id,
+            is_scanned=is_scanned,
         )
     except DocumentUploadError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

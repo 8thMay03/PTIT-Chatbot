@@ -578,6 +578,9 @@ def update_document_metadata(
         value = getattr(payload, field)
         if value is not None:
             setattr(document, field, value.strip() if isinstance(value, str) else value)
+    if payload.is_scanned is not None:
+        # Cờ đặt tay thắng kết quả tự nhận diện ở lần parse sau (UC07 3a).
+        document.document_metadata = {**(document.document_metadata or {}), "is_scanned_source": "manual"}
     document.expiry_date = expiry
     if document.uploaded_by is None:
         document.uploaded_by = admin_user_id(session)

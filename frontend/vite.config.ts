@@ -74,6 +74,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["src/test/setup.ts"],
+    // Mặc định 5 giây quá chặt: test dựng Radix + framer-motion trong jsdom, chạy song song với
+    // 38 tệp test thì một tệp nặng dễ vượt ngưỡng dù logic đúng. 20 giây vẫn bắt được treo thật.
+    testTimeout: 20_000,
   },
   server: {
     host: "0.0.0.0",

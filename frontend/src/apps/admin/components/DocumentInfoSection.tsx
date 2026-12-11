@@ -14,6 +14,8 @@ export interface DocumentInfoValue {
   issued: string;
   expiry: string;
   official: boolean;
+  /** None = để bước trích xuất tự nhận diện bản scan; true/false = quản trị viên đặt tay. */
+  scanned: boolean | null;
 }
 
 interface Props {
@@ -86,6 +88,32 @@ export function DocumentInfoSection({ value, groups, onChange, hideTitle = false
           onCheckedChange={(official) => onChange({ official })}
           aria-label="Văn bản chính thức"
         />
+      </div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border bg-muted/20 px-4 py-3">
+        <div className="space-y-0.5">
+          <div className="text-[13px] font-medium text-foreground">Bản scan (cần OCR)</div>
+          <div className="text-xs text-muted-foreground">
+            {value.scanned === null
+              ? "Để trống thì hệ thống tự nhận diện khi trích xuất."
+              : "Đặt tay: cờ này thắng kết quả tự nhận diện."}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {value.scanned !== null ? (
+            <button
+              type="button"
+              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              onClick={() => onChange({ scanned: null })}
+            >
+              Tự nhận diện
+            </button>
+          ) : null}
+          <Switch
+            checked={value.scanned === true}
+            onCheckedChange={(scanned) => onChange({ scanned })}
+            aria-label="Bản scan (cần OCR)"
+          />
+        </div>
       </div>
     </section>
   );

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 from threading import RLock
 
@@ -7,7 +8,7 @@ from rank_bm25 import BM25Okapi
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.db.models import Chunk
+from app.db.models import Chunk, Document
 from app.db.session import SessionLocal
 from app.guardrails.normalization import strip_accents
 from app.ingestion.legal_units import copy_legal_metadata
@@ -18,6 +19,7 @@ from app.retrieval.tokenization import (
 )
 from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES, is_document_valid, today_vn
 
+logger = logging.getLogger(__name__)
 
 _cache_generation = 0
 _generation_lock = RLock()
@@ -76,9 +78,17 @@ class BM25Search:
                 return []
 
             # Lọc dataset trước khi cắt top_k; snapshot đã chỉ chứa dataset đang bật.
-            # Hạn tài liệu (QT3) xét lúc tìm vì chỉ mục chỉ dựng lại khi kho thay đổi.
+            # Trạng thái tài liệu xét lại lúc tìm (QT3): xóa mềm một tài liệu phải có hiệu lực
+            # ngay, không chờ tới lần dựng lại chỉ mục kế tiếp (người dùng mở hội thoại cũ, hoặc
+            # hỏi câu mới, ngay sau khi quản trị viên xóa). Hạn tài liệu cũng xét lúc tìm.
             today = today_vn()
-            candidates = [c for c in self._chunks if is_document_valid(None, c.get("expiry_date"), today)]
+            inactive = self._inactive_document_ids()
+            candidates = [
+                c
+                for c in self._chunks
+                if is_document_valid(c.get("document_status"), c.get("expiry_date"), today)
+                and c.get("document_id") not in inactive
+            ]
             if dataset_ids is not None:
                 wanted = set(dataset_ids)
                 candidates = [c for c in candidates if c.get("dataset_id") in wanted]
@@ -112,6 +122,34 @@ class BM25Search:
                 result["bm25_index"] = index
                 results.append(result)
             return results
+
+    def _inactive_document_ids(self) -> set[str]:
+        """Tài liệu đã bị thay, đã xóa mềm hoặc đã quá hạn tính tới hôm nay.
+
+        Đọc lại từ DB mỗi lượt tìm vì chỉ mục BM25 dựng từ ảnh chụp trong bộ nhớ: nếu chỉ lọc lúc
+        dựng, tài liệu vừa xóa mềm vẫn được trích dẫn cho tới lần hủy chỉ mục kế tiếp. Chỉ hỏi trạng
+        thái của tài liệu **có trong chỉ mục** (không quét cả bảng): tài liệu ngoài chỉ mục vốn
+        không trả về được nên không cần biết trạng thái. Bỏ qua lỗi DB thì dùng ảnh chụp lúc dựng.
+        """
+        document_ids = {str(chunk["document_id"]) for chunk in self._chunks if chunk.get("document_id")}
+        if not document_ids:
+            return set()
+        today = today_vn()
+        try:
+            with SessionLocal() as session:
+                rows = session.execute(
+                    select(Document.id, Document.status, Document.expiry_date).where(
+                        Document.id.in_(document_ids)
+                    )
+                ).all()
+        except Exception:  # noqa: BLE001 - truy xuất vẫn phải chạy khi DB không đọc được
+            logger.warning("Không đọc được trạng thái tài liệu; chỉ mục dùng ảnh chụp lúc dựng.")
+            return set()
+        return {
+            str(document_id)
+            for document_id, status, expiry_date in rows
+            if not is_document_valid(status, expiry_date, today)
+        }
 
     def _missing_accents(self, query_terms: list[str]) -> bool:
         """Có chữ không dấu chỉ xuất hiện trong kho ở dạng có dấu (câu gõ thiếu dấu)."""
@@ -186,7 +224,7 @@ class BM25Search:
             from app.db.models import Dataset, Document
 
             rows = session.execute(
-                select(Chunk, Document.dataset_id, Document.expiry_date)
+                select(Chunk, Document.dataset_id, Document.expiry_date, Document.status)
                 .join(Document, Chunk.document_id == Document.id)
                 .join(Dataset, Document.dataset_id == Dataset.id)
                 .where(Dataset.enabled.is_(True))
@@ -196,7 +234,7 @@ class BM25Search:
             ).all()
 
         snapshots: list[dict] = []
-        for chunk, dataset_id, expiry_date in rows:
+        for chunk, dataset_id, expiry_date, status in rows:
             metadata = chunk.chunk_metadata or {}
             snapshot = {
                 "source": metadata.get("source", ""),
@@ -204,6 +242,8 @@ class BM25Search:
                 "document_id": chunk.document_id,
                 "dataset_id": dataset_id,
                 "expiry_date": expiry_date,
+                # Trạng thái lúc dựng; ``search`` lọc lại theo DB để xóa mềm có hiệu lực ngay.
+                "document_status": status,
                 "chunk_id": chunk.id,
                 "heading": metadata.get("heading", ""),
                 "heading_level": metadata.get("heading_level"),
