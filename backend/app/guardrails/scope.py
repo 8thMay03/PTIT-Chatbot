@@ -4,7 +4,14 @@ from app.guardrails.normalization import normalize_text, security_normalize
 from app.guardrails.patterns import BLOCKED_PATTERNS, UNACCENTED_BLOCKED_OVERRIDES
 from app.guardrails.security import contains_prompt_injection
 
-_BLOCKED = PatternSet(BLOCKED_PATTERNS, UNACCENTED_BLOCKED_OVERRIDES)
+_BLOCKED = PatternSet(
+    BLOCKED_PATTERNS,
+    UNACCENTED_BLOCKED_OVERRIDES,
+    # QT7: câu gõ nhanh hay thiếu dấu một chữ ("điểm cua em", "nộp don ho em"). Hai nhóm này
+    # là phép hội (điểm neo VÀ đối tượng/động từ) nên thử cả bản bỏ dấu trên câu đã có dấu;
+    # các nhóm khác giữ nguyên hành vi cũ để không đổi kết quả của câu có dấu.
+    dual_pass_labels=("personal_data", "transaction"),
+)
 
 
 def check_scope(question: str) -> ScopeDecision:

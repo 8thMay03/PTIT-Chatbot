@@ -20,8 +20,11 @@ ABBREVIATIONS = {
     "cpa": "điểm trung bình tích lũy cpa",
     "sv": "sinh viên",
     "gv": "giảng viên",
-    # Danh sách miền PTIT đã chốt với chủ dự án. Không thêm viết tắt đa nghĩa
-    # (hp, tc, đk, …): mở rộng sai một nghĩa làm truy vấn lệch hẳn.
+    # Danh sách miền PTIT đã chốt với chủ dự án (7 mục cũ + 25 mục mới).
+    # KHÔNG thêm viết tắt đa nghĩa: khảo sát kho thật (1344 đoạn) cho thấy "hp" xuất hiện 6
+    # lần, tất cả là "Học phần (HP)" ở Điều 4, và "tc" xuất hiện 245 lần, tất cả là "Số TC"
+    # trong bảng kế hoạch học tập. Mở rộng "hp" thành "học phí" sẽ đẩy đúng đoạn sai vào
+    # ngữ cảnh. Câu viết tắt trần trụi để nguyên để bước viết lại bằng LLM (nếu có) xử lý.
     "đatn": "đồ án tốt nghiệp",
     "tttn": "thực tập tốt nghiệp",
     "ktx": "ký túc xá",
