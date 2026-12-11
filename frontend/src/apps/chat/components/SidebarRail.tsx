@@ -12,7 +12,14 @@ const BUTTON =
 export function SidebarRail({ onExpand, onNew }: Props) {
   return (
     <div className="absolute left-3 top-2.5 z-20 flex items-center gap-0.5">
-      <button type="button" aria-label="Mở thanh bên" onClick={onExpand} className={BUTTON}>
+      <button
+        type="button"
+        aria-label="Mở thanh bên"
+        title="Mở thanh bên (Ctrl+B)"
+        aria-keyshortcuts="Control+B"
+        onClick={onExpand}
+        className={BUTTON}
+      >
         <PanelLeftOpen className="size-4" aria-hidden="true" />
       </button>
       <button type="button" aria-label="Hội thoại mới" onClick={onNew} className={BUTTON}>

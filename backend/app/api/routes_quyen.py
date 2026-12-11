@@ -65,6 +65,7 @@ class ShellIdentityRequest(BaseModel):
     student_code: str = Field(min_length=3, max_length=20)
     full_name: str = Field(min_length=1, max_length=user_auth.FULL_NAME_MAX_LENGTH)
     timestamp: int
+    nonce: str = Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     signature: str = Field(min_length=64, max_length=64)
 
 
@@ -97,10 +98,8 @@ def _profile(user: User) -> StudentProfile:
     )
 
 
-def _sign_in_student(request: Request, response: Response, user: User) -> None:
+def _sign_in_student(response: Response, user: User) -> None:
     user.last_login_at = datetime.now(timezone.utc)
-    client = auth.get_client_session(request)
-    client.apply(response)
     user_auth.issue_user_cookie(response, user)
 
 
@@ -126,7 +125,7 @@ def student_login(
         auth.user_login_limiter.record_failure(throttle_key)
         raise HTTPException(status_code=401, detail=LOGIN_FAILED_DETAIL)
     auth.user_login_limiter.clear(throttle_key)
-    _sign_in_student(request, response, user)
+    _sign_in_student(response, user)
     session.commit()
     return StudentSessionResponse(authenticated=True, user=_profile(user))
 
@@ -143,7 +142,9 @@ def shell_login(
 
     if not settings.shell_shared_secret:
         raise HTTPException(status_code=503, detail="Chưa cấu hình SHELL_SHARED_SECRET.")
-    if not verify_shell_identity(payload.student_code, payload.full_name, payload.timestamp, payload.signature):
+    if not verify_shell_identity(
+        payload.student_code, payload.full_name, payload.timestamp, payload.nonce, payload.signature
+    ):
         raise HTTPException(status_code=401, detail="Danh tính từ ứng dụng không hợp lệ hoặc đã hết hạn.")
     code = normalize_student_code(payload.student_code)
     cohort, major = parse_student_code(code)
@@ -161,7 +162,7 @@ def shell_login(
     except IntegrityError as exc:
         session.rollback()
         raise HTTPException(status_code=409, detail="Mã sinh viên vừa được tạo, vui lòng thử lại.") from exc
-    _sign_in_student(request, response, user)
+    _sign_in_student(response, user)
     session.commit()
     return StudentSessionResponse(authenticated=True, user=_profile(user))
 
@@ -621,42 +622,6 @@ def soft_delete_document(document_id: str, session: Session = Depends(get_sessio
     if result is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy tài liệu.")
     return snapshot
-
-
-class SupersedeRequest(BaseModel):
-    new_document_id: str
-
-
-@router.post("/documents/{document_id}/supersede", response_model=DocumentMetadataResponse, dependencies=[Depends(require_admin)])
-def supersede_document(
-    document_id: str, payload: SupersedeRequest, session: Session = Depends(get_session)
-) -> DocumentMetadataResponse:
-    """CN08: tài liệu mới (đã nạp và chia đoạn) thay bản cũ; bản cũ thôi được truy xuất, đệm bị hủy."""
-    old = _get_document(session, document_id)
-    new = _get_document(session, payload.new_document_id)
-    if old.id == new.id:
-        raise HTTPException(status_code=422, detail="Tài liệu không thể thay chính nó.")
-    if old.status == "superseded":
-        raise HTTPException(status_code=409, detail="Tài liệu cũ đã bị thay.")
-    if new.status != "active":
-        raise HTTPException(status_code=409, detail="Tài liệu mới phải được chia đoạn (đang hoạt động) trước khi thay bản cũ.")
-    if new.supersedes_id is not None:
-        raise HTTPException(status_code=409, detail="Tài liệu mới đã thay một tài liệu khác.")
-    new.supersedes_id = old.id
-    new.version = old.version + 1
-    if new.uploaded_by is None:
-        new.uploaded_by = admin_user_id(session)
-    old.status = "superseded"
-    now = datetime.now(timezone.utc)
-    old.updated_at = new.updated_at = now
-    answer_cache.invalidate_documents(session, [old.id, new.id])
-    try:
-        session.commit()
-    except IntegrityError as exc:
-        session.rollback()
-        raise HTTPException(status_code=409, detail="Tài liệu cũ đã có bản thay khác.") from exc
-    invalidate_bm25_cache()
-    return _metadata_payload(session, new)
 
 
 # ==========================================

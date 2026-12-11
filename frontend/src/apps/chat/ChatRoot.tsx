@@ -19,7 +19,7 @@ interface NativeBridge {
 
 function isShellIdentity(value: unknown): value is ShellIdentity {
   const item = value as ShellIdentity | null;
-  return !!item && typeof item.student_code === "string" && typeof item.signature === "string" && typeof item.timestamp === "number";
+  return !!item && typeof item.student_code === "string" && typeof item.signature === "string" && typeof item.nonce === "string" && typeof item.timestamp === "number";
 }
 
 export function ChatRoot() {

@@ -149,7 +149,12 @@ export function DocumentPage({ id }: { id: string }) {
                 Đang tải nội dung…
               </div>
             ) : sourceView === "markdown" ? (
-              <DocumentMarkdownPane documentId={id} highlightText={highlightText} />
+              <DocumentMarkdownPane
+                documentId={id}
+                highlightText={highlightText}
+                editable={meta.status === "active" || meta.status === "needs_review"}
+                onIndexed={load}
+              />
             ) : (
               <OriginalDocumentViewer documentId={id} fileName={meta.file_name} />
             )}

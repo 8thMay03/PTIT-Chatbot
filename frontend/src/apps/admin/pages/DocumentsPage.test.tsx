@@ -272,4 +272,52 @@ describe("A1–A3 Admin login, sidebar & documents list", () => {
     expect(container.textContent).not.toContain("Biểu học phí");
     expect(container.textContent).not.toContain("Sổ tay sinh viên khóa D24");
   });
+
+  it("tìm không dấu và phân trang 20 dòng, đổi tab trạng thái về trang 1", async () => {
+    const base = (await mockListDocs()).documents[0];
+    const many = Array.from({ length: 25 }, (_, index) => ({
+      ...base,
+      id: `m${index}`,
+      title: index === 24 ? "Học phí khóa D24" : `Văn bản số ${String(index).padStart(2, "0")}`,
+      file_name: `van-ban-${index}.docx`,
+      source: null,
+      status: index < 3 ? "needs_review" : "active",
+    }));
+    mockListDocs.mockResolvedValue({ documents: many });
+
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Học vụ"));
+    const card = Array.from(container.querySelectorAll("button")).find((node) =>
+      node.textContent?.includes("Học vụ")
+    ) as HTMLButtonElement;
+    act(() => card.click());
+
+    expect(container.textContent).toContain("Trang 1 / 2 · 25 tài liệu");
+    expect(container.textContent).toContain("Văn bản số 00");
+    expect(container.textContent).not.toContain("Học phí khóa D24");
+
+    const next = Array.from(container.querySelectorAll("button")).find((node) => node.textContent?.trim() === "Sau")!;
+    act(() => next.click());
+    expect(container.textContent).toContain("Trang 2 / 2");
+    expect(container.textContent).toContain("Học phí khóa D24");
+
+    const reviewTab = Array.from(container.querySelectorAll('[role="tab"]')).find((t) =>
+      t.textContent?.includes("Chờ kiểm tra")
+    ) as HTMLButtonElement;
+    act(() => reviewTab.click());
+    expect(container.textContent).not.toContain("Trang 2");
+
+    const allTab = Array.from(container.querySelectorAll('[role="tab"]')).find((t) =>
+      t.textContent?.includes("Tất cả")
+    ) as HTMLButtonElement;
+    act(() => allTab.click());
+    expect(container.textContent).toContain("Trang 1 / 2");
+
+    setInput(container.querySelector<HTMLInputElement>('input[aria-label="Tìm tài liệu"]')!, "hoc phi");
+    expect(container.textContent).toContain("Học phí khóa D24");
+    expect(container.textContent).not.toContain("Văn bản số 00");
+    expect(container.textContent).not.toContain("Trang 1 / 2");
+  });
 });

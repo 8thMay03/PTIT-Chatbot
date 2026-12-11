@@ -1,8 +1,7 @@
-"""Test phiên ẩn danh và quyền sở hữu hội thoại (FE-06, AC-03).
+"""Test quyền sở hữu hội thoại theo phiên sinh viên (FE-06, AC-03).
 
-Hai client với cookie jar riêng (hai "trình duyệt") không thấy/sửa/xoá/nối tiếp
-hội thoại của nhau; user_id client tự gửi bị bỏ qua; `/chat/stream` gắn Set-Cookie
-trực tiếp trên response stream; admin xem được mọi hội thoại qua
+Hai sinh viên không thấy/sửa/xoá/nối tiếp hội thoại của nhau; user_id client tự gửi
+bị bỏ qua; chưa đăng nhập thì 401; admin xem được mọi hội thoại qua
 `/api/admin/conversations*`.
 """
 
@@ -68,26 +67,15 @@ def _stream(test_client: TestClient, message: str = "Học phí thế nào?", **
     return test_client.post("/api/chat/stream", json=payload)
 
 
-def _set_sid(test_client: TestClient, sid: str) -> None:
-    test_client.cookies.set("ptit_sid", sid, path="/api")
-
-
 # ==========================================
-# Cấp cookie phiên ẩn danh
+# Chưa đăng nhập
 # ==========================================
-def test_malformed_sid_is_replaced_with_new_session(client, rag_mocks) -> None:
-    _set_sid(client, "!" * 40)  # đúng độ dài nhưng ký tự ngoài bảng chữ của sid
-    listing = client.get("/api/conversations")
-
-    assert listing.status_code == 200
-    # Giá trị sai định dạng bị cấp sid mới.
-    assert "ptit_sid=" in listing.headers["set-cookie"]
-
-
-def test_unauthenticated_chat_returns_401_without_creating_anon_session(api_db, rag_mocks) -> None:
+def test_unauthenticated_chat_returns_401_without_creating_conversation(api_db, rag_mocks) -> None:
     guest = TestClient(app)
     for response in (_chat(guest, "Học phí?"), _stream(guest, "Học phí?")):
         assert response.status_code == 401
+        assert "set-cookie" not in response.headers
+    assert guest.get("/api/conversations").status_code == 401
     with api_db() as db:
         assert db.query(Conversation).count() == 0
 
@@ -199,13 +187,11 @@ def test_client_supplied_user_id_is_ignored(api_db, rag_mocks, make_student_clie
 def test_student_listing_filters_by_session_even_with_admin_cookie(
     api_db, rag_mocks, make_student_client, admin_client
 ) -> None:
-    """Sidebar chat của admin chỉ hiện hội thoại của chính trình duyệt đó."""
+    """Cookie admin không thay phiên sinh viên: lịch sử chat không mở được bằng cookie admin."""
     alice = make_student_client("B21DCCN001")
     conversation_id = _chat(alice, "Học phần?").json()["conversation_id"]
 
-    admin_listing = admin_client.get("/api/conversations")
-    assert admin_listing.status_code == 200
-    assert admin_listing.json()["total"] == 0
+    assert admin_client.get("/api/conversations").status_code == 401
 
     admin_conversations = admin_client.get("/api/admin/conversations")
     assert admin_conversations.json()["total"] >= 1
@@ -230,11 +216,11 @@ def test_admin_sees_all_conversations_with_owner(api_db, rag_mocks, make_student
     ids = {item["id"] for item in payload["conversations"]}
     assert {alice_id, bob_id} <= ids
     for item in payload["conversations"]:
-        assert item["owner"] and not item["owner"].startswith("anon:")
+        assert item["owner"]
 
     detail = admin_client.get(f"/api/admin/conversations/{alice_id}")
     assert detail.status_code == 200
-    assert detail.json()["owner"] and not detail.json()["owner"].startswith("anon:")
+    assert detail.json()["owner"]
     assert detail.json()["message_count"] == 2
 
     assert admin_client.get("/api/admin/conversations/conv-khong-ton-tai").status_code == 404

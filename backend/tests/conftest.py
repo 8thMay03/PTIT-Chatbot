@@ -8,8 +8,8 @@
 - ``admin_client``: TestClient đã có cookie phiên admin hợp lệ.
 - ``api_db``: thay dependency ``get_session`` và ``get_session_factory`` bằng SQLite
   tạm trong ``tmp_path`` để test hội thoại không ghi vào DB dev.
-- ``register_user`` / ``login_user``: đăng ký/đăng nhập tài khoản người dùng cho một
-  TestClient (landing-user-auth); cần ``api_db``.
+- ``student_client`` / ``make_student_client`` / ``seed_student_user``: sinh viên thử đã đăng nhập
+  (cookie ``ptit_user``); cần ``api_db``.
 - ``_isolated_chat_limits`` (autouse): hạn mức chat và khóa "một lượt đang chạy" (BE-10)
   sạch mỗi test; ngưỡng vẫn là mặc định, test cần gửi nhiều câu thì tự nâng ngưỡng.
 - ``config_store_db`` (autouse): bảng cấu hình đã lưu (PUT /config, lifespan) và kho
@@ -38,7 +38,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import sessionmaker
 
-from app.core import auth, rate_limit, user_auth
+from app.core import auth, rate_limit, student_identity, user_auth
 from app.core import config_store, model_profiles
 from app.core.config import settings
 from app.core.student_identity import parse_student_code
@@ -68,6 +68,14 @@ def _isolated_admin_login_state():
     auth.reset_login_attempts()
     yield
     auth.reset_login_attempts()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_shell_nonces():
+    """Mỗi test bắt đầu/kết thúc với danh sách nonce ứng dụng vỏ sạch."""
+    student_identity.shell_nonces.reset()
+    yield
+    student_identity.shell_nonces.reset()
 
 
 @pytest.fixture(autouse=True)
@@ -194,42 +202,6 @@ def api_db(tmp_path):
         app.dependency_overrides.pop(get_session, None)
         app.dependency_overrides.pop(get_session_factory, None)
         engine.dispose()
-
-
-@pytest.fixture
-def register_user(api_db):
-    """Đăng ký tài khoản trên TestClient được truyền vào; trả response JSON."""
-
-    def _register(
-        test_client: TestClient,
-        email: str = "sv@stu.ptit.edu.vn",
-        password: str = USER_TEST_PASSWORD,
-        full_name: str = "Nguyễn Văn A",
-    ) -> dict:
-        response = test_client.post(
-            "/api/auth/register",
-            json={"email": email, "password": password, "full_name": full_name},
-        )
-        assert response.status_code == 201, response.text
-        return response.json()
-
-    return _register
-
-
-@pytest.fixture
-def login_user(api_db):
-    """Đăng nhập tài khoản có sẵn trên TestClient được truyền vào; trả response JSON."""
-
-    def _login(
-        test_client: TestClient,
-        email: str = "sv@stu.ptit.edu.vn",
-        password: str = USER_TEST_PASSWORD,
-    ) -> dict:
-        response = test_client.post("/api/auth/login", json={"email": email, "password": password})
-        assert response.status_code == 200, response.text
-        return response.json()
-
-    return _login
 
 
 def seed_student_user(

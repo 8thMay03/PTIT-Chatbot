@@ -28,6 +28,7 @@ import type {
   ProviderModelList,
   QueryReasoningEffort,
   Rating,
+  RetrievalTestResult,
   SkippedDocument,
   TuningConfig,
   TuningPayload,
@@ -55,10 +56,11 @@ export const documents = {
     return api<ParseJob>("documents", { method: "POST", body: form, timeout: 120_000 });
   },
   /** Lưu tệp và thông tin văn bản, chưa trích xuất. */
-  store: (file: File, groupId: string, metadata: DocumentMetadataUpdate) => {
+  store: (file: File, groupId: string, metadata: DocumentMetadataUpdate, supersedesId?: string) => {
     const form = new FormData();
     form.append("file", file);
     form.append("dataset_id", groupId);
+    if (supersedesId) form.append("supersedes_id", supersedesId);
     form.append("title", metadata.title ?? "");
     form.append("issued_date", metadata.issued_date ?? "");
     if (metadata.source) form.append("source", metadata.source);
@@ -102,8 +104,6 @@ export const documents = {
   downloadUrl: (docId: string) => `${(import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "")}/documents/${id(docId)}/file`,
   /** Xóa hẳn tài liệu khỏi kho (đoạn, vector, tệp nguồn). */
   remove: (docId: string) => api<unknown>(`documents/${id(docId)}`, { method: "DELETE" }),
-  supersede: (oldId: string, newId: string) =>
-    api<DocumentMetadata>(`documents/${id(oldId)}/supersede`, { method: "POST", body: { new_document_id: newId } }),
   /** Chuyển tài liệu sang nhóm tri thức khác; giữ nguyên id, đoạn và vector đã nhúng. */
   move: (docId: string, groupId: string) =>
     api<{ moved: number; dataset_id: string }>("documents/move", {
@@ -148,6 +148,24 @@ export const groups = {
   /** Xóa file nguồn và vector của cả nhóm có thể lâu. */
   remove: (groupId: string) =>
     api<DatasetDeleteResult>(`datasets/${id(groupId)}`, { method: "DELETE", timeout: 180_000 }),
+};
+
+export const retrieval = {
+  /** Chạy truy xuất với cấu hình đã lưu; `datasetIds` trống = mọi nhóm đang bật. */
+  test: (query: string, datasetIds?: string[], signal?: AbortSignal) =>
+    api<RetrievalTestResult>("retrieval/test", {
+      method: "POST",
+      body: { query, ...(datasetIds?.length ? { dataset_ids: datasetIds } : {}) },
+      signal,
+      timeout: 120_000,
+    }),
+};
+
+/** Bảo trì toàn kho: chia lại đoạn (đồng bộ, lâu) và nhúng lại vector (job nền). */
+export const maintenance = {
+  chunkAll: () =>
+    api<{ documents: number; chunks: number; skipped: number }>("ingest/chunk", { method: "POST", timeout: 1_800_000 }),
+  reembed: (all: boolean) => api<ParseJob>("embeddings/reembed", { method: "POST", query: all ? { all: true } : undefined }),
 };
 
 export const adminFeedback = {

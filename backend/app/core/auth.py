@@ -1,22 +1,15 @@
-"""Xác thực admin và phiên ẩn danh cho backend (FE-06).
-
-Hai cơ chế cookie HttpOnly dùng chung module này:
+"""Xác thực admin và phiên sinh viên cho backend.
 
 - ``ptit_admin``: phiên admin, token ký HMAC-SHA256 (stdlib), hết hạn theo
   ``ADMIN_SESSION_TTL_HOURS``. Server không lưu trạng thái phiên; đổi mật khẩu
   admin làm mất hiệu lực mọi phiên vì khóa ký dẫn xuất từ cả mật khẩu.
-- ``ptit_sid``: phiên ẩn danh cho người dùng trang chat, cấp tự động ở các route
-  chat/hội thoại. Owner key sinh từ sid (băm SHA-256) và ghi vào cột
-  ``conversations.user_id`` để tách hội thoại giữa các trình duyệt.
-
-Admin đăng nhập ở cùng trang ``/login`` với sinh viên: ``POST /auth/login`` với
-email trùng ``ADMIN_EMAIL`` được kiểm bằng ``ADMIN_PASSWORD`` và cấp ``ptit_admin``.
+- ``ptit_user`` (``app.core.user_auth``): phiên sinh viên, cấp qua mã SV hoặc ứng dụng vỏ.
 
 Fail closed: chưa cấu hình ``ADMIN_EMAIL`` hợp lệ và ``ADMIN_PASSWORD`` thì login
 admin trả 503 và mọi route admin luôn trả 401.
 
-Owner key của request (``get_client_session``): cookie ``ptit_user`` hợp lệ
-(``app.core.user_auth``) → ``user:<id>``, ngược lại ``anon:<hash(sid)>``.
+Owner key của request (``get_client_session``): cookie ``ptit_user`` hợp lệ → ``user:<id>``;
+không có phiên sinh viên thì không có owner.
 
 Chặn dò mật khẩu (admin và người dùng) đếm theo IP thật của client: chỉ đọc
 ``X-Forwarded-For`` khi request tới từ proxy trong ``TRUSTED_PROXY_IPS``.
@@ -52,18 +45,6 @@ ADMIN_401_DETAIL = "Cần đăng nhập quản trị."
 # Chỉ đúng khi chạy một worker uvicorn (cấu hình hiện tại); xem README.
 LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 300.0
-
-# ==========================================
-# Phiên ẩn danh (ptit_sid)
-# ==========================================
-ANON_COOKIE_NAME = "ptit_sid"
-ANON_COOKIE_PATH = "/api"
-ANON_COOKIE_MAX_AGE = 180 * 24 * 3600  # 180 ngày
-ANON_SID_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
-# secrets.token_urlsafe(32) sinh đúng 43 ký tự; chấp nhận dải dài một chút.
-ANON_SID_MIN_LENGTH = 32
-ANON_SID_MAX_LENGTH = 128
-
 
 
 def _random_admin_session_secret() -> None:
@@ -232,10 +213,6 @@ admin_login_limiter = FailureLimiter(lambda: LOGIN_MAX_FAILURES, lambda: LOGIN_W
 user_login_limiter = FailureLimiter(
     lambda: settings.user_auth_max_failures, lambda: settings.user_auth_window_seconds
 )
-# Đăng ký: đếm lần gặp email đã tồn tại theo IP (chống dò email qua 409).
-user_register_limiter = FailureLimiter(
-    lambda: settings.user_auth_max_failures, lambda: settings.user_auth_window_seconds
-)
 
 
 def _trusted_proxies() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network | str]:
@@ -310,7 +287,6 @@ def reset_login_attempts() -> None:
     """Xoá trạng thái chặn dò (dùng để cách ly test và sau khi đổi mật khẩu)."""
     admin_login_limiter.reset()
     user_login_limiter.reset()
-    user_register_limiter.reset()
 
 
 async def require_admin(request: Request) -> None:
@@ -323,103 +299,24 @@ async def require_admin(request: Request) -> None:
 
 
 # ==========================================
-# Phiên ẩn danh ptit_sid
+# Phiên sinh viên (ptit_user)
 # ==========================================
-def _is_valid_sid(value: str | None) -> bool:
-    if not isinstance(value, str):
-        return False
-    if not (ANON_SID_MIN_LENGTH <= len(value) <= ANON_SID_MAX_LENGTH):
-        return False
-    return all(char in ANON_SID_CHARS for char in value)
-
-
-def anon_owner_key(sid: str) -> str:
-    """Owner key lưu vào conversations.user_id; không lưu sid gốc.
-
-    Tiền tố "anon:" phân biệt với hội thoại của tài khoản ("user:<id>").
-    """
-    return "anon:" + hashlib.sha256(sid.encode("utf-8")).hexdigest()[:32]
-
-
-def _new_client_session(sid: str, issued: bool, user_id: str | None = None) -> ClientSession:
-    owner_key = user_auth.user_owner_key(user_id) if user_id else anon_owner_key(sid)
-    return ClientSession(sid=sid, owner_key=owner_key, issued=issued, user_id=user_id)
-
-
 @dataclass(frozen=True)
 class ClientSession:
-    """Phiên của request hiện tại.
+    """Phiên sinh viên của request: ``owner_key`` ghi vào ``conversations.user_id``."""
 
-    ``owner_key`` là ``user:<id>`` khi có cookie người dùng hợp lệ, ngược lại
-    ``anon:<hash(sid)>``. ``anon_owner_key`` luôn là owner của sid (dùng khi chuyển
-    hội thoại ẩn danh sang tài khoản). ``issued=True`` nghĩa là request chưa mang
-    cookie ptit_sid hợp lệ và route cần gắn Set-Cookie cho sid vừa cấp.
-    """
-
-    sid: str
     owner_key: str
-    issued: bool
     user_id: str | None = None
 
-    @property
-    def anon_owner_key(self) -> str:
-        return anon_owner_key(self.sid)
 
-    def apply(self, response: Response | None) -> None:
-        """Gán Set-Cookie cho phiên mới lên response; no-op nếu response là None.
+def get_client_session(request: Request | None, session: Session | None = None) -> ClientSession | None:
+    """Phiên của cookie ptit_user hợp lệ; None khi chưa đăng nhập.
 
-        Dùng cho route thường (FastAPI gộp cookie của response inject vào response
-        cuối). Route tự trả Response (StreamingResponse) phải dùng `cookie_header`.
-        """
-        if response is None or not self.issued:
-            return
-        response.set_cookie(
-            ANON_COOKIE_NAME,
-            self.sid,
-            max_age=ANON_COOKIE_MAX_AGE,
-            path=ANON_COOKIE_PATH,
-            httponly=True,
-            samesite="lax",
-            secure=settings.cookie_secure,
-        )
-
-    @property
-    def cookie_header(self) -> str | None:
-        """Giá trị header Set-Cookie cho phiên mới, hoặc None nếu không cần cấp."""
-        if not self.issued:
-            return None
-        parts = [
-            f"{ANON_COOKIE_NAME}={self.sid}",
-            f"Path={ANON_COOKIE_PATH}",
-            f"Max-Age={ANON_COOKIE_MAX_AGE}",
-            "HttpOnly",
-            "SameSite=Lax",
-        ]
-        if settings.cookie_secure:
-            parts.append("Secure")
-        return "; ".join(parts)
-
-
-def get_client_session(request: Request | None, session: Session | None = None) -> ClientSession:
-    """Đọc cookie ptit_sid hợp lệ hoặc cấp sid mới (chưa ghi Set-Cookie).
-
-    Có ``session`` (DB) thì cookie ptit_user hợp lệ trỏ tới user còn tồn tại quyết
-    định owner ``user:<id>``; ptit_sid vẫn được giữ/cấp để đăng xuất quay về ẩn danh.
-
-    Dùng trực tiếp trong route (thay vì Depends) để hàm route vẫn gọi được trong
-    unit test không có Request: khi đó sid tạm không đánh dấu issued để không cấp
-    cookie ngoài ngữ cảnh HTTP.
+    Gọi hàm route trực tiếp không có Request (unit test) nhận một phiên cục bộ không gắn user.
     """
-    if request is not None:
-        user = user_auth.resolve_user(request, session)
-        user_id = user.id if user is not None else None
-        raw = request.cookies.get(ANON_COOKIE_NAME)
-        if _is_valid_sid(raw):
-            return _new_client_session(raw, issued=False, user_id=user_id)
-        return _new_client_session(secrets.token_urlsafe(32), issued=True, user_id=user_id)
-    return _new_client_session(secrets.token_urlsafe(32), issued=False)
-
-
-def issue_fresh_anon_session(response: Response) -> None:
-    """Cấp ptit_sid mới (khi đăng xuất) để trình duyệt bắt đầu phiên ẩn danh khác."""
-    _new_client_session(secrets.token_urlsafe(32), issued=True).apply(response)
+    if request is None:
+        return ClientSession(owner_key="local")
+    user = user_auth.resolve_user(request, session)
+    if user is None:
+        return None
+    return ClientSession(owner_key=user_auth.user_owner_key(user.id), user_id=user.id)

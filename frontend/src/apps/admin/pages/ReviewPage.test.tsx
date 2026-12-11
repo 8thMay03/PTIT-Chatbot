@@ -8,7 +8,6 @@ const mockDocuments = {
   markdown: vi.fn(),
   saveMarkdown: vi.fn(),
   chunk: vi.fn(),
-  supersede: vi.fn(),
   fileUrl: (id: string) => `/api/documents/${id}/file?inline=true`,
   downloadUrl: (id: string) => `/api/documents/${id}/file`,
 };
@@ -87,7 +86,7 @@ describe("ReviewPage", () => {
     });
 
     await act(async () => {
-      root.render(<ReviewPage id="doc1" replaces={null} />);
+      root.render(<ReviewPage id="doc1" />);
     });
     const textarea = await vi.waitFor(() => {
       const el = container.querySelector<HTMLTextAreaElement>("#review-text")!;
@@ -141,55 +140,37 @@ describe("ReviewPage", () => {
     expect(mockDocuments.chunk).toHaveBeenCalledTimes(2);
   });
 
-  it("F4: khi supersede lỗi sau chia đoạn, đổi trạng thái sang Đang hiệu lực, banner không ghi Chờ kiểm tra và Thử lại bỏ qua chunk", async () => {
-    mockDocuments.saveMarkdown.mockResolvedValue({
-      document_id: "doc1",
-      text: "Nội dung đã sửa",
-      content_hash: "h2",
+  it("F4: bản thay xác nhận nội dung chỉ gọi chunk, việc thay bản cũ nằm trong giao dịch chia đoạn", async () => {
+    mockDocuments.metadata.mockResolvedValue({
+      id: "doc1",
+      group_id: "g1",
+      title: "Sổ tay D21 (bản mới)",
+      file_name: "so-tay-d21-v2.pdf",
+      source: null,
+      is_official: true,
+      is_scanned: true,
+      issued_date: "2026-09-01",
+      expiry_date: null,
+      version: 2,
+      supersedes_id: "doc0",
+      superseded_by_id: null,
       status: "needs_review",
+      audiences: [],
     });
     mockDocuments.chunk.mockResolvedValue({ id: "doc1", status: "active" });
-    mockDocuments.supersede
-      .mockRejectedValueOnce(new ApiError({ status: 500, detail: "Lỗi thay thế bản cũ" }))
-      .mockResolvedValueOnce({ id: "doc1", status: "active" });
 
     await act(async () => {
-      root.render(<ReviewPage id="doc1" replaces="doc0" />);
+      root.render(<ReviewPage id="doc1" />);
     });
-    const textarea = await vi.waitFor(() => {
-      const el = container.querySelector<HTMLTextAreaElement>("#review-text")!;
-      expect(el.value).toBe("Nội dung gốc");
-      return el;
-    });
+    await vi.waitFor(() => expect(container.querySelector<HTMLTextAreaElement>("#review-text")!.value).toBe("Nội dung gốc"));
 
-    changeTextarea(textarea, "Nội dung đã sửa");
     const confirmBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Xác nhận nội dung"))!;
-
-    await act(async () => {
-      confirmBtn.click();
-    });
-
-    const errBanner = await vi.waitFor(() => {
-      const el = container.querySelector('[role="alert"]');
-      expect(el).not.toBeNull();
-      return el!;
-    });
-    expect(errBanner.textContent).toContain("Lỗi thay thế bản cũ");
-    expect(errBanner.textContent).not.toContain("Chờ kiểm tra");
-    expect(container.textContent).toContain("Đang hiệu lực");
-    expect(container.textContent).not.toContain("Chờ kiểm tra");
-    expect(textarea.disabled).toBe(true);
-    expect(confirmBtn.disabled).toBe(false);
-    expect(confirmBtn.textContent?.trim()).toBe("Thử lại");
-
     await act(async () => {
       confirmBtn.click();
     });
 
     await vi.waitFor(() => expect(window.location.pathname).toBe("/admin/documents/doc1"));
-    expect(mockDocuments.saveMarkdown).toHaveBeenCalledTimes(1);
+    expect(mockDocuments.saveMarkdown).not.toHaveBeenCalled();
     expect(mockDocuments.chunk).toHaveBeenCalledTimes(1);
-    expect(mockDocuments.supersede).toHaveBeenCalledTimes(2);
-    expect(mockDocuments.supersede).toHaveBeenLastCalledWith("doc0", "doc1");
   });
 });

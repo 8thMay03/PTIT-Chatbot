@@ -1,6 +1,6 @@
 // Máy chủ giả lập "app trường" (mục 2.5.6): giữ SHELL_SHARED_SECRET và ký danh tính sinh viên đang
 // đăng nhập ứng dụng vỏ. Chữ ký trùng cách tính của backend (app/core/student_identity.py).
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -36,11 +36,11 @@ export function normalizeStudentCode(value) {
   return String(value ?? "").replace(/\s+/g, "").toUpperCase();
 }
 
-export function signIdentity({ student_code, full_name }, secret = SECRET, timestamp = Math.floor(Date.now() / 1000)) {
+export function signIdentity({ student_code, full_name }, secret = SECRET, timestamp = Math.floor(Date.now() / 1000), nonce = randomUUID()) {
   const code = normalizeStudentCode(student_code);
   const name = String(full_name ?? "").trim();
-  const signature = createHmac("sha256", secret).update(`${code}|${name}|${timestamp}`, "utf8").digest("hex");
-  return { student_code: code, full_name: name, timestamp, signature };
+  const signature = createHmac("sha256", secret).update(`${code}|${name}|${timestamp}|${nonce}`, "utf8").digest("hex");
+  return { student_code: code, full_name: name, timestamp, nonce, signature };
 }
 
 const server = createServer((req, res) => {

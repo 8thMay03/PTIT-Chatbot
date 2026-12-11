@@ -81,11 +81,15 @@ def test_student_login_by_code(api_db) -> None:
     assert wrong.status_code == 401
 
 
+def _shell_body(timestamp: int, nonce: str = "nonce-0123456789abcdef", name: str = "Trần Thị B") -> dict:
+    body = {"student_code": "B22DCAT001", "full_name": name, "timestamp": timestamp, "nonce": nonce}
+    body["signature"] = shell_signature(body["student_code"], name, timestamp, nonce, "shell-secret")
+    return body
+
+
 def test_shell_login_creates_student_from_signed_identity(api_db, monkeypatch) -> None:
     monkeypatch.setattr(settings, "shell_shared_secret", "shell-secret")
-    now = int(time.time())
-    body = {"student_code": "B22DCAT001", "full_name": "Trần Thị B", "timestamp": now}
-    body["signature"] = shell_signature(body["student_code"], body["full_name"], now, "shell-secret")
+    body = _shell_body(int(time.time()))
 
     response = TestClient(app).post("/api/auth/shell", json=body)
 
@@ -94,6 +98,36 @@ def test_shell_login_creates_student_from_signed_identity(api_db, monkeypatch) -
     assert (user["auth_source"], user["cohort"], user["major"]) == ("shell", "D22", "AT")
     forged = TestClient(app).post("/api/auth/shell", json={**body, "full_name": "Người khác"})
     assert forged.status_code == 401
+
+
+def test_shell_identity_nonce_cannot_be_replayed(api_db, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "shell_shared_secret", "shell-secret")
+    body = _shell_body(int(time.time()))
+
+    assert TestClient(app).post("/api/auth/shell", json=body).status_code == 200
+    assert TestClient(app).post("/api/auth/shell", json=body).status_code == 401
+
+
+def test_shell_identity_older_than_60s_is_rejected(api_db, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "shell_shared_secret", "shell-secret")
+
+    stale = TestClient(app).post("/api/auth/shell", json=_shell_body(int(time.time()) - 61))
+    fresh = TestClient(app).post("/api/auth/shell", json=_shell_body(int(time.time()) - 50))
+
+    assert settings.shell_token_max_age_seconds == 60
+    assert stale.status_code == 401
+    assert fresh.status_code == 200
+
+
+def test_forged_signature_does_not_burn_nonce(api_db, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "shell_shared_secret", "shell-secret")
+    body = _shell_body(int(time.time()))
+
+    forged = TestClient(app).post("/api/auth/shell", json={**body, "signature": "0" * 64})
+    real = TestClient(app).post("/api/auth/shell", json=body)
+
+    assert forged.status_code == 401
+    assert real.status_code == 200
 
 
 def test_chat_requires_login_without_flag(api_db) -> None:
@@ -175,34 +209,264 @@ def test_document_metadata_and_audiences(api_db, admin_client) -> None:
     assert data["uploaded_by"] is not None
 
 
-def test_supersede_invalidates_cache_and_old_version(api_db, admin_client) -> None:
-    _seed_documents(api_db)
-    with api_db() as session:
-        epochs = {"g1": session.get(Dataset, "g1").cache_epoch}
+def _cache_answer(session_factory, chunk_id: str, group_id: str = "g1", question: str = "học phí") -> int:
+    with session_factory() as session:
+        epoch = session.get(Dataset, group_id).cache_epoch
         stored = answer_cache.store(
             session,
-            question_text="Học phí?",
-            rewritten_question="học phí",
+            question_text=question,
+            rewritten_question=question,
             cohort="D21",
             major="CN",
             answer="Theo bản cũ [1].",
-            sources=[{"citation_id": 1, "chunk_id": "d-old::chunk-0", "excerpt": "Học phí theo d-old."}],
+            sources=[{"citation_id": 1, "chunk_id": chunk_id, "excerpt": "Học phí."}],
             related_questions=[],
-            epochs_before=epochs,
+            epochs_before={group_id: epoch},
         )
         session.commit()
     assert stored is True
+    return epoch
 
-    response = admin_client.post("/api/documents/d-old/supersede", json={"new_document_id": "d-new"})
 
-    assert response.status_code == 200
-    assert response.json()["version"] == 2
+def _fake_store_upload(monkeypatch, api_db, names: list[str]) -> None:
+    """Thay `store_upload` bằng bản ghi tài liệu `processing` có id cố định `d-v2`."""
+
+    def store(filename, content, *, dataset_id, title, audiences, **options):
+        names.append(filename)
+        with api_db() as session:
+            session.add(
+                Document(
+                    id="d-v2", dataset_id=dataset_id, source_path=f"data/{filename}", file_name=filename,
+                    content_hash="h-v2", status="processing", title=title,
+                )
+            )
+            for item in audiences:
+                session.add(Audience(id=f"a-{item['cohort']}-{item['major']}", document_id="d-v2", cohort=item["cohort"], major=item["major"]))
+            session.commit()
+        return {"id": "d-v2", "dataset_id": dataset_id, "title": title, "file_name": filename,
+                "source_path": f"data/{filename}", "status": "processing"}
+
+    monkeypatch.setattr(routes.ingestion_pipeline, "store_upload", store)
+
+
+def _store_version(admin_client, supersedes_id="d-old", file_name="moi.md", audiences="[]"):
+    return admin_client.post(
+        "/api/documents/store",
+        files={"file": (file_name, b"# Moi\n", "text/markdown")},
+        data={
+            "dataset_id": "g1", "title": "Bản mới", "issued_date": "2026-09-01",
+            "supersedes_id": supersedes_id, "audiences": audiences,
+        },
+    )
+
+
+def _chunk_document(session_factory, document_id: str) -> None:
+    from app.db.repositories import ChunkRecord, replace_document_chunks
+
+    with session_factory() as session:
+        replace_document_chunks(
+            session,
+            session.get(Document, document_id),
+            [ChunkRecord(id=f"{document_id}::c0", document_id=document_id, chunk_index=0, text="Nội dung mới.", vector_id=f"v-{document_id}")],
+        )
+        session.commit()
+
+
+def test_version_upload_then_chunk_activates_in_one_transaction(api_db, admin_client, monkeypatch) -> None:
+    _seed_documents(api_db)
+    _fake_store_upload(monkeypatch, api_db, [])
+    epoch = _cache_answer(api_db, "d-old::chunk-0")
+
+    response = _store_version(admin_client)
+
+    assert response.status_code == 201, response.text
+    assert (response.json()["version"], response.json()["supersedes_id"]) == (2, "d-old")
     with api_db() as session:
+        assert session.get(Document, "d-v2").status == "processing"
+        assert session.get(Document, "d-old").status == "active"
+        assert len(session.scalars(select(AnswerCache)).all()) == 1
+    assert admin_client.get("/api/documents/d-old/metadata").json()["superseded_by_id"] == "d-v2"
+
+    _chunk_document(api_db, "d-v2")
+
+    with api_db() as session:
+        new = session.get(Document, "d-v2")
+        assert (new.status, new.version) == ("active", 2)
         assert session.get(Document, "d-old").status == "superseded"
         assert session.scalars(select(AnswerCache)).all() == []
-        assert session.get(Dataset, "g1").cache_epoch == epochs["g1"] + 1
-    again = admin_client.post("/api/documents/d-old/supersede", json={"new_document_id": "d-new"})
+        assert session.get(Dataset, "g1").cache_epoch == epoch + 1
+
+
+def test_version_chunk_failure_keeps_old_active(api_db, admin_client, monkeypatch) -> None:
+    from app.db.repositories import ChunkRecord, replace_document_chunks
+
+    _seed_documents(api_db)
+    _fake_store_upload(monkeypatch, api_db, [])
+    assert _store_version(admin_client).status_code == 201
+
+    with api_db() as session:
+        document = session.get(Document, "d-v2")
+        bad = ChunkRecord(id="d-v2::c0", document_id="d-v2", chunk_index=0, text="a", vector_id="v1")
+        with pytest.raises(Exception):
+            replace_document_chunks(session, document, [bad, bad])
+        session.rollback()
+
+    with api_db() as session:
+        assert session.get(Document, "d-old").status == "active"
+        assert session.get(Document, "d-v2").status == "processing"
+
+
+def test_rechunk_activates_pending_version(api_db, admin_client, monkeypatch) -> None:
+    _seed_documents(api_db)
+    _fake_store_upload(monkeypatch, api_db, [])
+    assert _store_version(admin_client).status_code == 201
+
+    _chunk_document(api_db, "d-v2")
+    _chunk_document(api_db, "d-v2")
+
+    with api_db() as session:
+        assert session.get(Document, "d-old").status == "superseded"
+        assert session.get(Document, "d-v2").status == "active"
+
+
+def test_move_pending_version_is_409(api_db, admin_client, monkeypatch) -> None:
+    _seed_documents(api_db)
+    _fake_store_upload(monkeypatch, api_db, [])
+    with api_db() as session:
+        session.add(Dataset(id="g2", name="Khác", department="Phòng", enabled=True))
+        session.commit()
+    assert _store_version(admin_client).status_code == 201
+
+    response = admin_client.post("/api/documents/move", json={"document_ids": ["d-v2"], "dataset_id": "g2"})
+
+    assert response.status_code == 409
+    assert "không chuyển nhóm" in response.json()["detail"]
+
+
+def test_second_pending_version_is_409(api_db, admin_client, monkeypatch) -> None:
+    _seed_documents(api_db)
+    _fake_store_upload(monkeypatch, api_db, [])
+    assert _store_version(admin_client).status_code == 201
+
+    again = _store_version(admin_client)
+
     assert again.status_code == 409
+    assert "Mỗi lần chỉ một bản thay" in again.json()["detail"]
+
+
+def test_version_with_different_audience_is_422(api_db, admin_client, monkeypatch) -> None:
+    _seed_documents(api_db)
+    names: list[str] = []
+    _fake_store_upload(monkeypatch, api_db, names)
+    with api_db() as session:
+        session.add(Audience(id="a-old", document_id="d-old", cohort="D21", major="CN"))
+        session.commit()
+
+    different = _store_version(admin_client, audiences='[{"cohort":"d22","major":"cn"}]')
+    same = _store_version(admin_client, audiences='[{"cohort":"d21","major":"cn"}]')
+
+    assert different.status_code == 422
+    assert "Đối tượng áp dụng khác bản cũ" in different.json()["detail"]
+    assert same.status_code == 201
+    assert len(names) == 1
+
+
+def test_version_checks_old_document_state(api_db, admin_client, monkeypatch) -> None:
+    _seed_documents(api_db)
+    _fake_store_upload(monkeypatch, api_db, [])
+    with api_db() as session:
+        session.get(Document, "d-new").status = "superseded"
+        session.add(Dataset(id="g2", name="Khác", department="Phòng", enabled=True))
+        session.commit()
+
+    assert _store_version(admin_client, supersedes_id="missing").status_code == 404
+    assert _store_version(admin_client, supersedes_id="d-new").status_code == 409
+    other = admin_client.post(
+        "/api/documents/store",
+        files={"file": ("moi.md", b"# Moi\n", "text/markdown")},
+        data={"dataset_id": "g2", "title": "Bản mới", "issued_date": "2026-09-01", "supersedes_id": "d-old"},
+    )
+    assert other.status_code == 422
+
+
+def test_version_same_file_name_gets_version_suffix(api_db, admin_client, monkeypatch) -> None:
+    _seed_documents(api_db)
+    names: list[str] = []
+    _fake_store_upload(monkeypatch, api_db, names)
+
+    response = _store_version(admin_client, file_name="d-old.md")
+
+    assert response.status_code == 201, response.text
+    assert names == ["d-old-v2.md"]
+
+
+def test_new_document_in_group_invalidates_group_cache(api_db) -> None:
+    _seed_documents(api_db)
+    with api_db() as session:
+        session.add(Dataset(id="g2", name="Khác", department="Phòng", enabled=True))
+        session.add(Document(id="d-h", dataset_id="g2", source_path="d-h.md", content_hash="h", status="active", title="h"))
+        session.add(Chunk(id="d-h::chunk-0", document_id="d-h", chunk_index=0, text="x", search_text="x", vector_id="v-h"))
+        session.add(Document(id="d-fresh", dataset_id="g1", source_path="d-fresh.md", content_hash="f", status="processing", title="f"))
+        session.commit()
+    epoch = _cache_answer(api_db, "d-old::chunk-0")
+    _cache_answer(api_db, "d-h::chunk-0", group_id="g2", question="khác")
+
+    _chunk_document(api_db, "d-fresh")
+
+    with api_db() as session:
+        remaining = session.scalars(select(AnswerCache)).all()
+        assert [entry.question_text for entry in remaining] == ["khác"]
+        assert session.get(Dataset, "g1").cache_epoch == epoch + 1
+        assert session.get(Dataset, "g2").cache_epoch == 0
+
+
+def test_delete_document_invalidates_group_cache(api_db) -> None:
+    from app.db.repositories import delete_document
+
+    _seed_documents(api_db)
+    _cache_answer(api_db, "d-old::chunk-0")
+
+    with api_db() as session:
+        delete_document(session, "d-new")
+        session.commit()
+
+    with api_db() as session:
+        assert session.scalars(select(AnswerCache)).all() == []
+
+
+def test_move_document_invalidates_both_groups(api_db) -> None:
+    from app.db.repositories import apply_document_move
+
+    _seed_documents(api_db)
+    with api_db() as session:
+        session.add(Dataset(id="g2", name="Khác", department="Phòng", enabled=True))
+        session.add(Document(id="d-h", dataset_id="g2", source_path="d-h.md", content_hash="h", status="active", title="h"))
+        session.add(Chunk(id="d-h::chunk-0", document_id="d-h", chunk_index=0, text="x", search_text="x", vector_id="v-h"))
+        session.commit()
+    _cache_answer(api_db, "d-old::chunk-0")
+    _cache_answer(api_db, "d-h::chunk-0", group_id="g2", question="khác")
+
+    with api_db() as session:
+        apply_document_move(session, session.get(Document, "d-new"), "g2", "data/d-new.md")
+        session.commit()
+
+    with api_db() as session:
+        assert session.scalars(select(AnswerCache)).all() == []
+        assert (session.get(Dataset, "g1").cache_epoch, session.get(Dataset, "g2").cache_epoch) == (1, 1)
+
+
+def test_group_invalidation_bumps_epoch_before_delete(api_db) -> None:
+    _seed_documents(api_db)
+    epoch = _cache_answer(api_db, "d-old::chunk-0")
+
+    with api_db() as session:
+        assert answer_cache.invalidate_groups(session, ["g1"]) == 1
+        stale = answer_cache.store(
+            session, question_text="q", rewritten_question="q", cohort="D21", major="CN", answer="a [1]",
+            sources=[{"citation_id": 1, "chunk_id": "d-old::chunk-0", "excerpt": "x"}],
+            related_questions=[], epochs_before={"g1": epoch},
+        )
+        assert stale is False
 
 
 def test_soft_delete_endpoint_hard_deletes_and_returns_snapshot(api_db, admin_client, monkeypatch) -> None:
@@ -233,31 +497,28 @@ def test_delete_replacement_restores_previous_version_for_supersede(api_db, admi
     monkeypatch.setattr(pipeline_module, "SessionLocal", api_db)
     monkeypatch.setattr(pipeline_module, "invalidate_bm25_cache", lambda: None)
 
-    with api_db() as session:
-        session.add(
-            Document(id="d-v3", dataset_id="g1", source_path="d-v3.md", content_hash="d-v3", status="active", title="d-v3")
-        )
-        session.commit()
-
-    assert admin_client.post("/api/documents/d-old/supersede", json={"new_document_id": "d-new"}).status_code == 200
+    _fake_store_upload(monkeypatch, api_db, [])
+    assert _store_version(admin_client).status_code == 201
+    _chunk_document(api_db, "d-v2")
     assert admin_client.delete("/api/documents/d-old").status_code == 409
     assert admin_client.post("/api/documents/d-old/soft-delete").status_code == 409
 
     with api_db() as session:
         epoch_before = session.get(Dataset, "g1").cache_epoch
 
-    removed = admin_client.delete("/api/documents/d-new")
+    removed = admin_client.delete("/api/documents/d-v2")
     assert removed.status_code == 200, removed.text
     with api_db() as session:
         old_doc = session.get(Document, "d-old")
         assert old_doc is not None and old_doc.status == "active"
         assert session.get(Dataset, "g1").cache_epoch == epoch_before + 1
 
-    # Bản cũ có thể tạo bản thay khác sau khi bản thay cũ bị xóa (spec 2.6).
-    resupersede = admin_client.post("/api/documents/d-old/supersede", json={"new_document_id": "d-v3"})
-    assert resupersede.status_code == 200, resupersede.text
-    assert resupersede.json()["supersedes_id"] == "d-old"
-    assert resupersede.json()["version"] == 2
+    # Bản cũ thay lại được; xóa bản thay đang xử lý thì bản cũ vẫn hiệu lực.
+    assert _store_version(admin_client).status_code == 201
+    assert admin_client.delete("/api/documents/d-v2").status_code == 200
+    with api_db() as session:
+        assert session.get(Document, "d-old").status == "active"
+        assert session.get(Document, "d-v2") is None
 
 
 def test_cache_store_skips_when_epoch_changed_and_lookup_rebuilds_sources(api_db) -> None:
@@ -777,3 +1038,19 @@ def test_admin_feedback_date_filter_uses_vn_timezone(api_db, admin_client) -> No
         )
     )
     assert "Asia/Ho_Chi_Minh" in compiled and "timezone" in compiled
+
+
+def test_retrieval_test_uses_default_top_k(api_db, admin_client, monkeypatch) -> None:
+    seen: list[int] = []
+
+    def fake_retrieve(query, top_k, dataset_ids=None):
+        seen.append(top_k)
+        return {"contexts": [], "retrieval_debug": {}, "strong_context": False}
+
+    monkeypatch.setattr(routes.rag_chain, "retrieve_context", fake_retrieve)
+    monkeypatch.setattr(settings, "retrieval_default_top_k", 6)
+
+    assert admin_client.post("/api/retrieval/test", json={"query": "học phí"}).status_code == 200
+    assert admin_client.post("/api/retrieval/test", json={"query": "học phí", "top_k": 3}).status_code == 200
+
+    assert seen == [6, 3]

@@ -66,13 +66,11 @@ from app.api.schemas import (
     IngestResponse,
     ListProviderModelsRequest,
     ListProviderModelsResponse,
-    LoginRequest,
     ModelRegistryResponse,
     MoveDocumentsRequest,
     MoveDocumentsResponse,
     ParseJobItem,
     ParseJobListResponse,
-    RegisterRequest,
     RenameConversationRequest,
     RetrievalTestRequest,
     TestLLMRequest,
@@ -108,10 +106,8 @@ from app.db.repositories import (
     DEFAULT_CHUNK_STRATEGY,
     add_message,
     add_message_sources,
-    claim_anonymous_conversations,
     count_stale_chunks_by_document,
     create_dataset,
-    create_user,
     delete_conversation,
     delete_conversations_for_owner,
     delete_dataset_records,
@@ -130,7 +126,6 @@ from app.db.repositories import (
     get_enabled_dataset_ids,
     get_owned_conversation,
     get_recent_conversation_history,
-    get_user_by_email,
     list_conversations,
     list_datasets_with_stats,
     list_documents,
@@ -215,8 +210,6 @@ PUBLIC_API_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/admin/login"),
         ("POST", "/api/admin/logout"),
         ("GET", "/api/admin/session"),
-        ("POST", "/api/auth/register"),
-        ("POST", "/api/auth/login"),
         ("POST", "/api/auth/logout"),
         ("GET", "/api/auth/me"),
     }
@@ -254,7 +247,6 @@ def _embedding_unavailable(exc: EmbeddingUnavailableError) -> HTTPException:
 # Phiên quản trị (FE-06)
 # ==========================================
 ADMIN_NOT_CONFIGURED_DETAIL = "Chưa cấu hình ADMIN_EMAIL và ADMIN_PASSWORD."
-# Dùng chung với đăng nhập người dùng để không lộ email nào là tài khoản admin.
 USER_LOGIN_FAILED_DETAIL = "Email hoặc mật khẩu không đúng."
 USER_THROTTLED_DETAIL = "Quá nhiều lần thử. Vui lòng thử lại sau ít phút."
 
@@ -284,7 +276,7 @@ def admin_login(
     request: Request,
     response: Response,
 ) -> AdminSessionResponse:
-    """Đăng nhập lại tại lớp phủ hết phiên của /admin (trang đầy đủ dùng /auth/login)."""
+    """Đăng nhập quản trị bằng ADMIN_EMAIL / ADMIN_PASSWORD, cấp cookie ptit_admin."""
     if not auth.is_admin_configured():
         raise HTTPException(status_code=503, detail=ADMIN_NOT_CONFIGURED_DETAIL)
     expires_at = _admin_sign_in(request, response, payload.email, payload.password)
@@ -314,11 +306,8 @@ def get_admin_session(request: Request) -> AdminSessionResponse:
 
 
 # ==========================================
-# Tài khoản người dùng (landing-user-auth)
+# Phiên sinh viên
 # ==========================================
-EMAIL_TAKEN_DETAIL = "Email đã được đăng ký."
-
-
 def _auth_session_payload(user=None) -> AuthSessionResponse:
     return AuthSessionResponse(
         authenticated=user is not None,
@@ -336,99 +325,13 @@ def _auth_session_payload(user=None) -> AuthSessionResponse:
             if user is not None
             else None
         ),
-        registration_enabled=settings.user_registration_enabled,
     )
-
-
-def _sign_in(session: Session, http_request: Request, response: Response, user) -> None:
-    """Gắn cookie người dùng và chuyển hội thoại ẩn danh của trình duyệt này sang tài khoản.
-
-    Gọi trước commit để chuyển hội thoại nằm cùng transaction với tạo user/cập nhật login.
-    """
-    client = auth.get_client_session(http_request)
-    claim_anonymous_conversations(session, client.anon_owner_key, user_auth.user_owner_key(user.id))
-    # Giữ ptit_sid (cấp mới nếu chưa có) để đăng xuất quay về ẩn danh.
-    client.apply(response)
-    user_auth.issue_user_cookie(response, user)
-
-
-@router.post("/auth/register", response_model=AuthSessionResponse, status_code=201)
-def register_user(
-    payload: RegisterRequest,
-    http_request: Request,
-    response: Response,
-    session: Session = Depends(get_session),
-) -> AuthSessionResponse:
-    if not settings.user_registration_enabled:
-        raise HTTPException(status_code=503, detail="Hệ thống đang tạm dừng đăng ký tài khoản mới.")
-    ip_key = auth.client_ip(http_request)
-    if auth.user_register_limiter.is_blocked(ip_key):
-        raise HTTPException(status_code=429, detail=USER_THROTTLED_DETAIL)
-    # Email của admin coi như đã có tài khoản: /auth/login luôn nhận email đó là admin.
-    if auth.is_admin_email(payload.email) or get_user_by_email(session, payload.email) is not None:
-        auth.user_register_limiter.record_failure(ip_key)
-        raise HTTPException(status_code=409, detail=EMAIL_TAKEN_DETAIL)
-
-    password_hash = user_auth.hash_password(payload.password)
-    try:
-        user = create_user(
-            session, email=payload.email, full_name=payload.full_name, password_hash=password_hash
-        )
-        _sign_in(session, http_request, response, user)
-        session.commit()
-    except IntegrityError as exc:
-        # Hai request đăng ký cùng email chạy song song: unique constraint chặn bản thứ hai.
-        session.rollback()
-        auth.user_register_limiter.record_failure(ip_key)
-        raise HTTPException(status_code=409, detail=EMAIL_TAKEN_DETAIL) from exc
-    session.refresh(user)
-    return _auth_session_payload(user)
-
-
-@router.post("/auth/login", response_model=AuthSessionResponse)
-def login_user(
-    payload: LoginRequest,
-    http_request: Request,
-    response: Response,
-    session: Session = Depends(get_session),
-) -> AuthSessionResponse:
-    """Trang /login dùng chung: email trùng ADMIN_EMAIL cấp phiên admin, còn lại là người dùng."""
-    if auth.is_admin_email(payload.email):
-        # Chỉ gắn cookie admin: không cấp phiên người dùng, không chuyển hội thoại ẩn danh.
-        expires_at = _admin_sign_in(http_request, response, payload.email, payload.password)
-        session_payload = _auth_session_payload(None)
-        session_payload.admin = True
-        session_payload.admin_expires_at = auth.iso_expires_at(expires_at)
-        return session_payload
-
-    throttle_key = auth.user_login_key(http_request, payload.email)
-    if auth.user_login_limiter.is_blocked(throttle_key):
-        raise HTTPException(status_code=429, detail=USER_THROTTLED_DETAIL)
-
-    user = get_user_by_email(session, payload.email)
-    if user is None:
-        # Vẫn băm một lần để thời gian phản hồi không lộ email nào đã đăng ký.
-        user_auth.burn_password_check(payload.password)
-        verified = False
-    else:
-        verified = user_auth.verify_password(payload.password, user.password_hash)
-    if not verified:
-        auth.user_login_limiter.record_failure(throttle_key)
-        raise HTTPException(status_code=401, detail=USER_LOGIN_FAILED_DETAIL)
-
-    auth.user_login_limiter.clear(throttle_key)
-    user.last_login_at = datetime.now(timezone.utc)
-    _sign_in(session, http_request, response, user)
-    session.commit()
-    return _auth_session_payload(user)
 
 
 @router.post("/auth/logout", response_model=AuthSessionResponse)
 def logout_user(response: Response) -> AuthSessionResponse:
-    # Không lưu phiên phía server: xoá cookie và luôn thành công. Cấp ptit_sid mới để
-    # trình duyệt bắt đầu phiên ẩn danh khác, không gắn với phiên trước khi đăng nhập.
+    # Không lưu phiên phía server: xoá cookie và luôn thành công.
     user_auth.clear_user_cookie(response)
-    auth.issue_fresh_anon_session(response)
     return _auth_session_payload(None)
 
 
@@ -900,7 +803,9 @@ def test_retrieval(request: RetrievalTestRequest) -> dict:
         raise HTTPException(status_code=400, detail="Query must not be empty.")
     try:
         result = rag_chain.retrieve_context(
-            request.query, top_k=request.top_k, dataset_ids=request.dataset_ids
+            request.query,
+            top_k=request.top_k or settings.retrieval_default_top_k,
+            dataset_ids=request.dataset_ids,
         )
     except EmbeddingUnavailableError as exc:
         raise _embedding_unavailable(exc) from exc
@@ -1145,9 +1050,14 @@ def store_document(
     is_official: bool = Form(default=True),
     expiry_date: date | None = Form(default=None),
     audiences: str = Form(default="[]"),
+    supersedes_id: str | None = Form(default=None),
     session: Session = Depends(get_session),
 ) -> DocumentItem:
-    """Lưu tệp và thông tin văn bản mà chưa trích xuất. Parse là bước riêng."""
+    """Lưu tệp và thông tin văn bản mà chưa trích xuất.
+
+    Có `supersedes_id` thì bản mới trỏ bản cũ (version + 1) và ở trạng thái đang xử lý;
+    bản cũ chỉ bị thay khi bản mới được chia đoạn xong.
+    """
     from app.db.models import Dataset as _Dataset
 
     if expiry_date is not None and expiry_date < issued_date:
@@ -1155,11 +1065,15 @@ def store_document(
     if session.get(_Dataset, dataset_id) is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy nhóm tri thức.")
     audience_items = _store_audiences(audiences)
+    filename = file.filename or ""
+    new_version = _check_version_upload(session, supersedes_id, dataset_id, audience_items) if supersedes_id else None
+    if new_version is not None and filename.strip():
+        filename = _unique_upload_name(session, dataset_id, filename, new_version)
     user_id = admin_user_id(session)
     session.commit()
     try:
         result = ingestion_pipeline.store_upload(
-            file.filename or "",
+            filename,
             file.file.read(),
             dataset_id=dataset_id,
             title=title,
@@ -1176,7 +1090,74 @@ def store_document(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except DocumentStateError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if supersedes_id and new_version is not None:
+        _link_new_version(session, result["id"], supersedes_id, new_version)
+        result["version"] = new_version
+        result["supersedes_id"] = supersedes_id
     return DocumentItem(**result)
+
+
+PENDING_VERSION_DETAIL = "Văn bản này đã có một bản thay đang xử lý. Mỗi lần chỉ một bản thay."
+VERSION_AUDIENCE_DETAIL = (
+    "Đối tượng áp dụng khác bản cũ. Chỉ thay được văn bản cùng đối tượng áp dụng; "
+    "hãy nạp văn bản này như tài liệu mới."
+)
+
+
+def _check_version_upload(session: Session, supersedes_id: str, dataset_id: str, audiences: list[dict]) -> int:
+    """Kiểm bản cũ có thể được thay; trả số phiên bản của bản mới."""
+    from app.db.models import Audience, Document
+
+    old = session.get(Document, supersedes_id)
+    if old is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy văn bản cần thay.")
+    if old.status != "active":
+        raise HTTPException(status_code=409, detail="Chỉ thay được văn bản đang hiệu lực.")
+    if old.dataset_id != dataset_id:
+        raise HTTPException(status_code=422, detail="Bản mới phải cùng nhóm tri thức với bản cũ.")
+    if session.scalar(select(Document.id).where(Document.supersedes_id == old.id).limit(1)) is not None:
+        raise HTTPException(status_code=409, detail=PENDING_VERSION_DETAIL)
+    old_audiences = {
+        ((row.cohort or "").upper(), (row.major or "").upper())
+        for row in session.scalars(
+            select(Audience).where(Audience.document_id == old.id, Audience.chunk_id.is_(None))
+        )
+    }
+    new_audiences = {((item.get("cohort") or "").upper(), (item.get("major") or "").upper()) for item in audiences}
+    if old_audiences != new_audiences:
+        raise HTTPException(status_code=422, detail=VERSION_AUDIENCE_DETAIL)
+    return old.version + 1
+
+
+def _unique_upload_name(session: Session, dataset_id: str, filename: str, version: int) -> str:
+    """Tên tệp trùng tài liệu khác trong nhóm thì thêm hậu tố `-v<phiên bản>`."""
+    from app.db.repositories import list_dataset_filenames
+    from app.ingestion.uploads import sanitize_filename
+
+    name = sanitize_filename(filename)
+    if name.casefold() not in list_dataset_filenames(session, dataset_id):
+        return name
+    path = Path(name)
+    return f"{path.stem}-v{version}{path.suffix}"
+
+
+def _link_new_version(session: Session, document_id: str, supersedes_id: str, version: int) -> None:
+    from app.db.models import Document
+    from app.db.repositories import delete_document
+    from app.ingestion.uploads import delete_source_file
+
+    document = session.get(Document, document_id)
+    document.supersedes_id = supersedes_id
+    document.version = version
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        removed = delete_document(session, document_id)
+        session.commit()
+        if removed is not None:
+            delete_source_file(removed.source_path)
+        raise HTTPException(status_code=409, detail=PENDING_VERSION_DETAIL) from exc
 
 
 @router.post("/documents", response_model=ParseJobItem, status_code=202, dependencies=[Depends(require_admin)])
@@ -1350,7 +1331,24 @@ def remove_document(document_id: str) -> DocumentDeleteResponse:
 
 
 @router.post("/documents/move", response_model=MoveDocumentsResponse, dependencies=[Depends(require_admin)])
-def move_documents(request: MoveDocumentsRequest) -> MoveDocumentsResponse:
+def move_documents(request: MoveDocumentsRequest, session: Session = Depends(get_session)) -> MoveDocumentsResponse:
+    from sqlalchemy.orm import aliased
+
+    from app.db.models import Document
+
+    Replaced = aliased(Document)
+    pending = session.scalar(
+        select(Document.id)
+        .join(Replaced, Replaced.id == Document.supersedes_id)
+        .where(
+            Document.id.in_(request.document_ids),
+            Document.dataset_id != request.dataset_id,
+            Replaced.status == "active",
+        )
+        .limit(1)
+    )
+    if pending is not None:
+        raise HTTPException(status_code=409, detail="Bản thay đang xử lý không chuyển nhóm được.")
     try:
         result = ingestion_pipeline.move_documents(request.document_ids, request.dataset_id)
     except (PipelineDatasetNotFound, DatasetNotFound) as exc:
@@ -1733,6 +1731,13 @@ def _document_payload(document, chunk_count: int, stale_chunk_count: int = 0) ->
 # Admin đã đăng nhập không bị hạn mức phút/ngày nhưng vẫn chỉ một lượt mỗi lần.
 CHAT_RATE_LIMIT_DETAIL = "Bạn đã gửi quá nhiều câu hỏi. Vui lòng thử lại sau {seconds} giây."
 CHAT_LOGIN_REQUIRED_DETAIL = "Vui lòng đăng nhập bằng mã sinh viên để đặt câu hỏi."
+
+
+def _require_student_session(http_request: Request | None, session: Session) -> auth.ClientSession:
+    client = auth.get_client_session(http_request, session)
+    if client is None:
+        raise HTTPException(status_code=401, detail=CHAT_LOGIN_REQUIRED_DETAIL)
+    return client
 CHAT_BUSY_DETAIL = "Câu trả lời trước vẫn đang được tạo. Vui lòng đợi hoặc bấm Dừng rồi gửi lại."
 CHAT_BUSY_RETRY_AFTER_SECONDS = 1
 
@@ -1891,10 +1896,10 @@ def _open_chat_turn(
     slot: rate_limit.ChatSlot | None = None
     try:
         with session_factory() as session:
-            # Phiên (tài khoản hoặc ẩn danh) quyết định owner; user_id client gửi bị bỏ qua.
+            # Phiên sinh viên quyết định owner; user_id client gửi bị bỏ qua.
+            # CN01: chỉ sinh viên đã đăng nhập được hỏi; cookie admin không thay phiên SV.
             client = auth.get_client_session(http_request, session)
-            # CN01: chỉ sinh viên đã đăng nhập được hỏi; cookie admin không còn miễn phiên SV.
-            if http_request is not None and client.user_id is None:
+            if client is None:
                 raise HTTPException(status_code=401, detail=CHAT_LOGIN_REQUIRED_DETAIL)
             user_context = _user_context(session, client.user_id)
             slot = _acquire_chat_slot(http_request, client)
@@ -2024,7 +2029,6 @@ def chat(
     _enforce_chat_ip_limit(http_request)
     turn = _open_chat_turn(session_factory, request, http_request)
     try:
-        turn.client.apply(response)
         if response is not None:
             response.headers[CHAT_REQUEST_ID_HEADER] = turn.request_id
         try:
@@ -2234,12 +2238,11 @@ def _iter_chat_stream_events(
     raw_answer = "".join(state.deltas)
     related_questions: list[str] = []
     if stream_error is not None:
-        # Phần text nửa vời không phải câu trả lời hoàn chỉnh: bỏ qua chuẩn hóa trích dẫn.
-        answer = raw_answer.strip()
+        # Phần text nửa vời chưa qua kiểm tra trích dẫn nên không được lưu.
+        answer = ""
         answer_status = ERROR
-        if not answer:
-            sources = []
-            state.sources = sources
+        sources = []
+        state.sources = sources
     else:
         answer = _normalize_answer_citations(raw_answer, contexts) if contexts else raw_answer
         if contexts:
@@ -2449,8 +2452,9 @@ def _finish_chat_stream(
     if state.saved:
         return
     state.saved = True
+    state.sources = []
     assistant_metadata: dict[str, Any] = {
-        "sources": _serialize_sources(state.sources),
+        "sources": [],
         "steps": state.steps_log,
     }
     reasoning_text = "".join(state.reasoning_parts)
@@ -2463,8 +2467,8 @@ def _finish_chat_stream(
     _save_chat_answer_logged(
         session_factory,
         turn,
-        # Phần đã sinh dở dang: không chuẩn hóa trích dẫn.
-        answer="".join(state.deltas).strip(),
+        # Phần đã sinh dở dang chưa qua kiểm tra trích dẫn nên không được lưu.
+        answer="",
         assistant_metadata=assistant_metadata,
         contexts=state.contexts,
         retrieval_debug=state.retrieval_debug,
@@ -2485,8 +2489,8 @@ def chat_stream(
     ``reasoning`` (thinking của model, khi bật cờ và model hỗ trợ), ``delta``
     (text câu trả lời), ``error`` (event kết thúc), ``done``.
 
-    Câu hỏi được lưu trước khi stream; khi client ngắt giữa chừng, phần trả lời đã
-    sinh được lưu với ``metadata.interrupted = true``.
+    Câu hỏi được lưu trước khi stream; khi client ngắt giữa chừng, câu trả lời chưa
+    qua kiểm tra trích dẫn không được lưu: tin nhắn trợ lý rỗng, ``metadata.interrupted = true``.
     """
     if not request.message.strip():
         raise HTTPException(status_code=400, detail="Message must not be empty.")
@@ -2529,15 +2533,11 @@ def chat_stream(
                     _finish_chat_stream, producer, session_factory, turn, state, failure, limiter=limiter
                 )
 
-    # Route tự trả StreamingResponse nên FastAPI không gộp cookie của response
-    # inject: gắn Set-Cookie trực tiếp lên headers của stream cho phiên mới.
     stream_headers = {
         "X-Accel-Buffering": "no",
         "Cache-Control": "no-cache",
         CHAT_REQUEST_ID_HEADER: turn.request_id,
     }
-    if turn.client.cookie_header is not None:
-        stream_headers["Set-Cookie"] = turn.client.cookie_header
 
     # Nhả khóa lượt chat khi response kết thúc: sau `finally` của event_stream (đã lưu
     # câu trả lời) nên lượt kế tiếp đọc được câu trả lời này trong history.
@@ -2569,20 +2569,18 @@ def _serialize_conversation(conversation, message_count: int, owner: str | None 
 
 @router.get("/conversations", response_model=ConversationListResponse)
 def list_conversation_history(
-    response: Response = None,
     http_request: Request = None,
     limit: int = 50,
     offset: int = 0,
     session: Session = Depends(get_session),
 ) -> ConversationListResponse:
-    """Danh sách hội thoại của phiên hiện tại: tài khoản (ptit_user) hoặc ẩn danh (ptit_sid).
+    """Danh sách hội thoại của sinh viên đang đăng nhập (cookie ptit_user).
 
     Luôn lọc theo owner của phiên — kể cả khi trình duyệt đang có cookie admin.
     """
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
-    client = auth.get_client_session(http_request, session)
-    client.apply(response)
+    client = _require_student_session(http_request, session)
     rows, total = list_conversations(session, limit=limit, offset=offset, user_id=client.owner_key)
     return ConversationListResponse(
         total=total,
@@ -2654,12 +2652,10 @@ def _related_list(raw: str | None) -> list[str]:
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
 def get_conversation_detail(
     conversation_id: str,
-    response: Response = None,
     http_request: Request = None,
     session: Session = Depends(get_session),
 ) -> ConversationDetail:
-    client = auth.get_client_session(http_request, session)
-    client.apply(response)
+    client = _require_student_session(http_request, session)
     conversation = get_owned_conversation(session, conversation_id, client.owner_key)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hội thoại.")
@@ -2686,12 +2682,10 @@ def get_conversation_detail(
 def rename_conversation_title(
     conversation_id: str,
     request: RenameConversationRequest,
-    response: Response = None,
     http_request: Request = None,
     session: Session = Depends(get_session),
 ) -> ConversationItem:
-    client = auth.get_client_session(http_request, session)
-    client.apply(response)
+    client = _require_student_session(http_request, session)
     conversation = get_owned_conversation(session, conversation_id, client.owner_key)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hội thoại.")
@@ -2705,17 +2699,14 @@ def rename_conversation_title(
 
 @router.delete("/conversations")
 def remove_all_conversations(
-    response: Response = None,
     http_request: Request = None,
     session: Session = Depends(get_session),
 ) -> dict[str, int]:
-    """Xoá toàn bộ hội thoại của phiên hiện tại (tài khoản hoặc ẩn danh).
+    """Xoá toàn bộ hội thoại của sinh viên đang đăng nhập.
 
-    Owner lấy như ``GET /conversations``: cookie admin không đổi owner, nên admin
-    chỉ xoá được hội thoại của chính trình duyệt đó.
+    Owner lấy như ``GET /conversations``: cookie admin không đổi owner.
     """
-    client = auth.get_client_session(http_request, session)
-    client.apply(response)
+    client = _require_student_session(http_request, session)
     deleted = delete_conversations_for_owner(session, client.owner_key)
     session.commit()
     return {"deleted": deleted}
@@ -2724,12 +2715,10 @@ def remove_all_conversations(
 @router.delete("/conversations/{conversation_id}")
 def remove_conversation(
     conversation_id: str,
-    response: Response = None,
     http_request: Request = None,
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    client = auth.get_client_session(http_request, session)
-    client.apply(response)
+    client = _require_student_session(http_request, session)
     conversation = get_owned_conversation(session, conversation_id, client.owner_key)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hội thoại.")

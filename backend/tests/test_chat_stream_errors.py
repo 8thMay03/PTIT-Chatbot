@@ -156,8 +156,8 @@ async def test_stream_providers_error_after_tokens_emits_error_event_without_fal
 
     assistant = stored_messages[-1]
     assert assistant["role"] == "assistant"
-    # Không nối thêm câu trả lời dự phòng: chỉ phần text đã stream được lưu.
-    assert assistant["content"] == "Học phí"
+    # Không nối thêm câu trả lời dự phòng và không lưu phần text dở dang.
+    assert assistant["content"] == ""
     assert assistant["metadata"]["error"] == {
         "type": "llm_stream",
         "request_id": error_event["request_id"],

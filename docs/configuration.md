@@ -228,7 +228,7 @@ Chỉ dùng khi chạy `evaluation.ragas_eval`.
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` |  | Origin frontend được gọi API, phân tách bằng dấu phẩy. |
-| `COOKIE_SECURE` | `false` |  | Đặt `true` khi chạy HTTPS (áp dụng cookie `ptit_admin`, `ptit_user`, `ptit_sid`). |
+| `COOKIE_SECURE` | `false` |  | Đặt `true` khi chạy HTTPS (áp dụng cookie `ptit_admin`, `ptit_user`). |
 | `TRUSTED_PROXY_IPS` | (trống) |  | Reverse proxy (IP/CIDR, phân tách bằng dấu phẩy) được tin `X-Forwarded-For` để lấy IP thật cho giới hạn đăng nhập/chat. Trống = IP kết nối trực tiếp (sau proxy thì mọi người dùng chung IP proxy). `docker-compose.yml` mặc định các dải private. |
 | `LLM_BASE_URL_ALLOWLIST` | (trống) |  | Origin (`scheme://host[:port]`, phân tách bằng dấu phẩy, cho phép host wildcard như `https://*.openai.azure.com`) được dùng làm base URL LLM/embedding/reranker đặt từ giao diện. Trống = `https://api.openai.com`, các rerank API công khai (Cohere, Jina, các vùng Qwen/DashScope) và origin của `OPENAI_BASE_URL`, `OPENAI_COMPATIBLE_BASE_URL`, `AZURE_OPENAI_ENDPOINT`, `RERANKER_BASE_URL`. Giá trị khác rỗng thay toàn bộ danh sách này. |
 | `CONFIG_ENCRYPTION_KEY` | (trống) |  | Khoá Fernet mã hoá API key admin lưu từ giao diện. Trống/sai thì từ chối lưu API key (cài đặt khác vẫn lưu). Xoay khoá: đặt khoá mới trước, phân tách bằng dấu phẩy với khoá cũ; lần lưu sau mã hoá lại. Mất khoá thì không đọc được key đã lưu (backend quay về key trong `.env`). |
@@ -248,12 +248,10 @@ Chỉ dùng khi chạy `evaluation.ragas_eval`.
 |---|---|---|---|
 | `USER_SESSION_SECRET` | (trống) |  | Khoá ký cookie `ptit_user`, phải khác `ADMIN_SESSION_SECRET`. Trống = sinh khoá tạm, mọi người dùng bị đăng xuất khi restart. |
 | `USER_SESSION_TTL_DAYS` | `30.0` |  | Thời hạn phiên sinh viên (ngày). |
-| `USER_REGISTRATION_ENABLED` | `true` |  | `false` thì `POST /api/auth/register` trả 503 (tài khoản cũ vẫn đăng nhập được). |
-| `USER_EMAIL_DOMAINS` | (trống) |  | Domain email được đăng ký, phân tách bằng dấu phẩy (ví dụ `stu.ptit.edu.vn,ptit.edu.vn`); trống = mọi domain. |
-| `USER_AUTH_MAX_FAILURES` | `5` |  | Quá N lần thất bại trong cửa sổ thì trả 429 (đăng nhập: theo IP + email; đăng ký: email trùng theo IP). |
+| `USER_AUTH_MAX_FAILURES` | `5` |  | Quá N lần thất bại trong cửa sổ thì trả 429 (đăng nhập theo IP + mã sinh viên). |
 | `USER_AUTH_WINDOW_SECONDS` | `300.0` |  | Cửa sổ đếm thất bại (giây). |
 | `SHELL_SHARED_SECRET` | (trống) |  | Khoá HMAC chung với ứng dụng vỏ (WebView), ký `student_code\|full_name\|timestamp`. Trống = `POST /api/auth/shell` trả 503. |
-| `SHELL_TOKEN_MAX_AGE_SECONDS` | `300` |  | Danh tính đã ký cũ hơn số giây này bị từ chối. |
+| `SHELL_TOKEN_MAX_AGE_SECONDS` | `60` |  | Danh tính đã ký cũ hơn số giây này bị từ chối; mỗi danh tính kèm nonce chỉ dùng được một lần. |
 
 Các biến chỉ máy chủ giả lập app trường (`shell/school-server`) đọc, dùng khi demo:
 
@@ -271,7 +269,7 @@ Bộ đếm nằm trong bộ nhớ tiến trình backend (một worker uvicorn) 
 |---|---|---|---|
 | `CHAT_MESSAGE_MAX_CHARS` | `2000` |  | Độ dài câu hỏi tối đa (ký tự, tính cả khoảng trắng); dài hơn trả 422. |
 | `CHAT_RATE_LIMIT_ENABLED` | `true` |  | `false` thì bỏ hạn mức theo người dùng/IP và khoá một-lượt-một-lúc (vẫn kiểm tra độ dài). |
-| `CHAT_RATE_OWNER_PER_MINUTE` | `10` |  | Số câu mỗi phút cho một người dùng (tài khoản hoặc phiên `ptit_sid`); vượt trả 429 + `Retry-After`. Giá trị ≤ 0 tắt riêng hạn mức này. Admin đã đăng nhập bỏ qua hạn mức. |
+| `CHAT_RATE_OWNER_PER_MINUTE` | `10` |  | Số câu mỗi phút cho một người dùng (tài khoản sinh viên); vượt trả 429 + `Retry-After`. Giá trị ≤ 0 tắt riêng hạn mức này. Admin đã đăng nhập bỏ qua hạn mức. |
 | `CHAT_RATE_OWNER_PER_DAY` | `200` |  | Số câu mỗi ngày cho một người dùng. |
 | `CHAT_RATE_IP_PER_MINUTE` | `60` |  | Số câu mỗi phút cho một IP (chặn xoá cookie để reset). Đặt cao hơn hạn mức người dùng vì nhiều sinh viên có thể chung IP (wifi trường, NAT). IP lấy theo `TRUSTED_PROXY_IPS`. |
 | `CHAT_RATE_IP_PER_DAY` | `2000` |  | Số câu mỗi ngày cho một IP. |

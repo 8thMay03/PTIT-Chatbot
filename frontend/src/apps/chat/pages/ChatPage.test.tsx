@@ -14,6 +14,7 @@ const mockConvList = vi.fn();
 const mockConvGet = vi.fn();
 const mockConvRename = vi.fn();
 const mockSuggestionsPopular = vi.fn();
+const mockStreamChat = vi.fn();
 
 vi.mock("@/lib/notify", () => ({
   notify: {
@@ -25,6 +26,8 @@ vi.mock("@/lib/notify", () => ({
     promise: vi.fn(),
   },
 }));
+
+vi.mock("@/apps/chat/hooks/useServerHealth", () => ({ useServerHealth: () => "ok" }));
 
 vi.mock("@/api/student", () => ({
   auth: { logout: vi.fn().mockResolvedValue({}) },
@@ -38,6 +41,7 @@ vi.mock("@/api/student", () => ({
     popular: mockSuggestionsPopular,
     countAsk: vi.fn().mockResolvedValue(undefined),
   },
+  streamChat: (...args: unknown[]) => mockStreamChat(...args),
   feedback: {
     submit: vi.fn().mockResolvedValue({ id: "f1", message_id: "m1", rating: "not_helpful", comment: null }),
   },
@@ -444,5 +448,118 @@ describe("C7 & C8 trạng thái trả lời, góp ý và lịch sử hội tho�
       MotionGlobalConfig.skipAnimations = prevSkip;
       window.localStorage.removeItem("ptit.chat.sidebar");
     }
+  });
+
+  it("?q= điền sẵn câu hỏi vào ô nhập, giữ embed=1, không tự gửi", async () => {
+    window.history.replaceState(null, "", "/chat?q=h%E1%BB%8Dc%20ph%C3%AD&embed=1");
+    try {
+      await act(async () => {
+        root.render(<ChatPage user={STUDENT} embed={true} onSignedOut={vi.fn()} />);
+      });
+
+      expect(container.querySelector<HTMLTextAreaElement>("#q")!.value).toBe("học phí");
+      expect(window.location.search).toBe("?embed=1");
+      expect(mockStreamChat).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("Ctrl+B thu gọn/mở thanh bên; có link bỏ qua tới vùng nội dung chính", async () => {
+    const prevSkip = MotionGlobalConfig.skipAnimations;
+    MotionGlobalConfig.skipAnimations = true;
+    window.localStorage.removeItem("ptit.chat.sidebar");
+    try {
+      await act(async () => {
+        root.render(<ChatPage user={STUDENT} embed={false} onSignedOut={vi.fn()} />);
+      });
+      const skip = container.querySelector<HTMLAnchorElement>('a[href="#noi-dung-chinh"]')!;
+      expect(skip.textContent).toBe("Tới nội dung chính");
+      expect(container.querySelectorAll("#noi-dung-chinh")).toHaveLength(1);
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }));
+        await vi.runAllTimersAsync();
+      });
+      expect(container.querySelector('aside[aria-label="Lịch sử hội thoại"]')).toBeNull();
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "B", ctrlKey: true, bubbles: true }));
+      });
+      expect(container.querySelector('aside[aria-label="Lịch sử hội thoại"]')).not.toBeNull();
+    } finally {
+      MotionGlobalConfig.skipAnimations = prevSkip;
+      window.localStorage.removeItem("ptit.chat.sidebar");
+    }
+  });
+
+  it("nút Dừng thay nút Gửi khi đang trả lời, bấm hoặc nhấn Esc gọi onStop", () => {
+    const onStop = vi.fn();
+    act(() => {
+      root.render(<Composer busy placeholder="Hỏi tiếp…" onSend={vi.fn()} onStop={onStop} />);
+    });
+
+    expect(container.querySelector('button[aria-label="Gửi"]')).toBeNull();
+    const stopBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Dừng"]')!;
+    expect(stopBtn.disabled).toBe(false);
+    act(() => stopBtn.click());
+    expect(onStop).toHaveBeenCalledTimes(1);
+
+    const textarea = container.querySelector<HTMLTextAreaElement>("#q")!;
+    act(() => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onStop).toHaveBeenCalledTimes(2);
+  });
+
+  it("AnswerCard đã dừng: không chữ hiện thẻ Đã dừng + Hỏi lại, có chữ giữ phần đã hiện không có đánh giá", () => {
+    const onRetry = vi.fn();
+    act(() => {
+      root.render(
+        <div>
+          <AnswerCard turn={makeTurn({ phase: "stopped" })} latest onCite={vi.fn()} onRate={vi.fn()} onRetry={onRetry} />
+          <AnswerCard
+            turn={makeTurn({ key: "t2", phase: "stopped", answer: "Học phí là 650.000", messageId: "m1" })}
+            latest
+            onCite={vi.fn()}
+            onRate={vi.fn()}
+            onRetry={vi.fn()}
+          />
+        </div>
+      );
+    });
+
+    expect(container.textContent).toContain("Đã dừng");
+    expect(container.textContent).toContain("Câu trả lời chưa hoàn tất nên không được lưu.");
+    expect(container.textContent).toContain("Học phí là 650.000");
+    expect(container.textContent).toContain("chưa được kiểm tra nguồn nên không được lưu vào lịch sử");
+    expect(container.querySelector('button[aria-label="Hữu ích"]')).toBeNull();
+    const askAgain = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("Hỏi lại"))!;
+    act(() => askAgain.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("AnswerCard có nút Sao chép khi câu trả lời xong và chép nguyên văn", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+    await act(async () => {
+      root.render(
+        <AnswerCard
+          turn={makeTurn({ answer: "Học phí là **650.000** [1]", answerStatus: "answered" })}
+          onCite={vi.fn()}
+          onRate={vi.fn()}
+          onRetry={vi.fn()}
+        />
+      );
+    });
+
+    const copyBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Sao chép câu trả lời"]')!;
+    await act(async () => {
+      copyBtn.click();
+    });
+
+    expect(writeText).toHaveBeenCalledWith("Học phí là **650.000** [1]");
+    expect(copyBtn.querySelector("svg")).not.toBeNull();
   });
 });

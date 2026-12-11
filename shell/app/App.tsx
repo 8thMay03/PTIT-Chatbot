@@ -12,6 +12,7 @@ interface Identity {
   student_code: string;
   full_name: string;
   timestamp: number;
+  nonce: string;
   signature: string;
 }
 

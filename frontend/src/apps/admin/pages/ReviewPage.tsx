@@ -17,14 +17,13 @@ import { OriginalDocumentViewer } from "@/apps/admin/components/OriginalDocument
 import { StatusTag } from "@/apps/admin/components/StatusTag";
 
 /** A5: kiểm tra, sửa và xác nhận nội dung trích xuất trước khi chia đoạn (UC07 3a, bước C). */
-export function ReviewPage({ id, replaces }: { id: string; replaces: string | null }) {
+export function ReviewPage({ id }: { id: string }) {
   const presets = useMotionPresets();
   const [meta, setMeta] = useState<DocumentMetadata | null>(null);
   const [markdown, setMarkdown] = useState<DocumentMarkdown | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [confirmFailed, setConfirmFailed] = useState(false);
-  const [chunkDone, setChunkDone] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -32,7 +31,6 @@ export function ReviewPage({ id, replaces }: { id: string; replaces: string | nu
     Promise.all([documentsApi.metadata(id, controller.signal), documentsApi.markdown(id, controller.signal)])
       .then(([m, md]) => {
         setMeta(m);
-        if (m.status === "active") setChunkDone(true);
         setMarkdown(md);
         setText(md.text);
       })
@@ -42,24 +40,17 @@ export function ReviewPage({ id, replaces }: { id: string; replaces: string | nu
     return () => controller.abort();
   }, [id]);
 
-  const isAlreadyChunked = chunkDone || meta?.status === "active";
-
   const confirm = async () => {
     if (!markdown) return;
     setBusy(true);
     setError("");
     try {
-      if (!isAlreadyChunked) {
-        if (text !== markdown.text) {
-          const saved = await documentsApi.saveMarkdown(id, text, markdown.content_hash);
-          if (saved) setMarkdown(saved);
-        }
-        const chunked = await documentsApi.chunk(id);
-        setChunkDone(true);
-        setMeta((prev) => (prev ? { ...prev, status: chunked?.status ?? "active" } : prev));
+      if (text !== markdown.text) {
+        const saved = await documentsApi.saveMarkdown(id, text, markdown.content_hash);
+        if (saved) setMarkdown(saved);
       }
-      // Bản mới của UC08 cần kiểm tra: xác nhận xong mới thay bản cũ (bước 6).
-      if (replaces) await documentsApi.supersede(replaces, id);
+      // Chia đoạn kích hoạt tài liệu; bản mới của UC08 thay bản cũ trong cùng giao dịch.
+      await documentsApi.chunk(id);
       notify.success("Đã xác nhận và lập chỉ mục tài liệu");
       navigate(paths.document(id));
     } catch (err) {
@@ -73,7 +64,7 @@ export function ReviewPage({ id, replaces }: { id: string; replaces: string | nu
   };
 
   const title = meta?.title || meta?.file_name || "";
-  const canConfirm = Boolean(markdown) && (meta?.status === "needs_review" || (Boolean(replaces) && isAlreadyChunked));
+  const canConfirm = Boolean(markdown) && meta?.status === "needs_review";
   return (
     <motion.div {...presets.fade} className="space-y-5">
       <div className="space-y-2">
@@ -85,13 +76,7 @@ export function ReviewPage({ id, replaces }: { id: string; replaces: string | nu
           </div>
           <Button type="button" onClick={confirm} disabled={busy || !canConfirm}>
             {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
-            {busy
-              ? isAlreadyChunked
-                ? "Đang thay thế bản cũ…"
-                : "Đang chia đoạn và lập chỉ mục…"
-              : confirmFailed
-                ? "Thử lại"
-                : "Xác nhận nội dung"}
+            {busy ? "Đang chia đoạn và lập chỉ mục…" : confirmFailed ? "Thử lại" : "Xác nhận nội dung"}
           </Button>
         </div>
       </div>
@@ -112,13 +97,7 @@ export function ReviewPage({ id, replaces }: { id: string; replaces: string | nu
           role="alert"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>
-            {confirmFailed
-              ? isAlreadyChunked
-                ? `${error} Tài liệu đã ở trạng thái Đang hiệu lực, chưa hoàn tất thay thế bản cũ.`
-                : formatIndexFailure(error)
-              : error}
-          </span>
+          <span>{confirmFailed ? formatIndexFailure(error) : error}</span>
         </div>
       ) : null}
 
@@ -146,7 +125,7 @@ export function ReviewPage({ id, replaces }: { id: string; replaces: string | nu
               className="min-h-[460px] flex-1 resize-y font-mono text-[13px] leading-relaxed"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              disabled={busy || isAlreadyChunked}
+              disabled={busy}
               spellCheck={false}
             />
           </CardContent>

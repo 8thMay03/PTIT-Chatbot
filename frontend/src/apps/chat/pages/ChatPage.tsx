@@ -10,6 +10,7 @@ import { useChat, type Turn } from "@/apps/chat/hooks/useChat";
 import { useDesktop } from "@/apps/chat/hooks/useDesktop";
 import { useHistory } from "@/apps/chat/hooks/useHistory";
 import { useOnlineStatus } from "@/apps/chat/hooks/useOnlineStatus";
+import { useServerHealth } from "@/apps/chat/hooks/useServerHealth";
 import { useSidebarOpen } from "@/apps/chat/hooks/useSidebarOpen";
 import { cohortLine } from "@/apps/chat/lib/format";
 import { ChatEmptyState } from "@/apps/chat/components/ChatEmptyState";
@@ -28,12 +29,25 @@ interface Props {
   onSignedOut: () => void;
 }
 
+const QUESTION_MAX_CHARS = 2000;
+
+/** Câu hỏi điền sẵn từ `?q=`; chỉ điền vào ô nhập, không tự gửi. */
+function readPrefilledQuestion(): string {
+  const raw = new URLSearchParams(window.location.search).get("q");
+  return raw ? raw.slice(0, QUESTION_MAX_CHARS) : "";
+}
+
+const SKIP_LINK_CLASS =
+  "sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--v2-radius)] focus:bg-[var(--card)] focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-[var(--v2-shadow-md)]";
+
 export function ChatPage({ user, embed, onSignedOut }: Props) {
   const desktop = useDesktop(embed);
   const presets = useMotionPresets();
   const [popular, setPopular] = useState<SuggestedQuestion[]>([]);
   const { markOffline } = useOnlineStatus();
+  const health = useServerHealth();
   const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
+  const [prefill, setPrefill] = useState(readPrefilledQuestion);
   const [drawer, setDrawer] = useState(false);
   const [sheetTurn, setSheetTurn] = useState<{ key: string; citation: number } | null>(null);
   const [asideTurn, setAsideTurn] = useState<{ key: string; citation: number } | null>(null);
@@ -76,6 +90,35 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
     threadEnd.current?.scrollIntoView?.({ block: "end" });
   }, [chat.turns.length]);
 
+  // Bỏ `q` khỏi địa chỉ sau khi đã điền vào ô nhập, giữ các tham số khác (embed=1).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("q")) return;
+    params.delete("q");
+    const rest = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!desktop) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.key.toLowerCase() !== "b" || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      setSidebarOpen(!sidebarOpen);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [desktop, sidebarOpen, setSidebarOpen]);
+
+  const ask = (question: string, options?: { layoutId?: string }) => {
+    setPrefill("");
+    chat.ask(question, options);
+  };
+
   const startNew = () => {
     chat.reset();
     setDrawer(false);
@@ -92,7 +135,7 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
 
   const pickPopular = (item: SuggestedQuestion) => {
     void suggestions.countAsk(item.id).catch(() => undefined);
-    chat.ask(item.question, { layoutId: presets.reduced ? undefined : `bento-${item.id}` });
+    ask(item.question, { layoutId: presets.reduced ? undefined : `bento-${item.id}` });
   };
 
   const logout = async () => {
@@ -136,6 +179,7 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
     onRename: rename,
     onDelete: remove,
     onLogout: logout,
+    health,
   };
 
   const thread = (
@@ -149,7 +193,7 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
       onCite={openCitation}
       onOpenSource={setPage}
       onRate={rate}
-      onAskRelated={(question) => chat.ask(question)}
+      onAskRelated={(question) => ask(question)}
       onRetry={chat.retry}
     />
   );
@@ -190,8 +234,11 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
     return (
       <LayoutGroup>
         <div className="flex h-dvh w-full bg-[var(--background)] text-[var(--foreground)]">
+          <a href="#noi-dung-chinh" className={SKIP_LINK_CLASS}>
+            Tới nội dung chính
+          </a>
           <DesktopSidebar open={sidebarOpen} onCollapse={() => setSidebarOpen(false)} panel={historyPanel} />
-          <main className="relative flex min-w-0 flex-1 flex-col">
+          <main id="noi-dung-chinh" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col outline-none">
             {sidebarOpen ? null : <SidebarRail onExpand={() => setSidebarOpen(true)} onNew={startNew} />}
             {hasTurns ? (
               <>
@@ -213,7 +260,8 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
                     <Composer
                       busy={chat.busy}
                       placeholder="Hỏi tiếp…"
-                      onSend={chat.ask}
+                      onSend={ask}
+                      onStop={chat.stop}
                       footerText="Trả lời dựa trên văn bản của Học viện. Enter gửi · Shift + Enter xuống dòng"
                     />
                   </div>
@@ -225,7 +273,9 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
                 user={user}
                 popular={popular}
                 busy={chat.busy}
-                onAsk={chat.ask}
+                initialText={prefill}
+                onAsk={ask}
+                onStop={chat.stop}
                 onPickPopular={pickPopular}
               />
             )}
@@ -255,15 +305,24 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
   return (
     <LayoutGroup>
       <div className="flex h-dvh flex-col bg-[var(--background)] text-[var(--foreground)]">
+        <a href="#noi-dung-chinh" className={SKIP_LINK_CLASS}>
+          Tới nội dung chính
+        </a>
         <MobileChatHeader
           title={hasTurns ? chat.title || chat.turns[0].question : "Trợ lý PTIT"}
           subtitle={cohortLine(user)}
           onOpenHistory={() => setDrawer(true)}
           onNew={startNew}
+          health={health}
         />
 
         {hasTurns ? (
-          <main ref={threadScrollRef} className="flex-1 overflow-y-auto px-4 py-5">
+          <main
+            id="noi-dung-chinh"
+            tabIndex={-1}
+            ref={threadScrollRef}
+            className="flex-1 overflow-y-auto px-4 py-5 outline-none"
+          >
             {thread}
           </main>
         ) : (
@@ -272,7 +331,7 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
             user={user}
             popular={popular}
             busy={chat.busy}
-            onAsk={chat.ask}
+            onAsk={ask}
             onPickPopular={pickPopular}
           />
         )}
@@ -281,7 +340,9 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
           <Composer
             busy={chat.busy}
             placeholder={hasTurns ? "Hỏi tiếp…" : "Nhập câu hỏi…"}
-            onSend={chat.ask}
+            initialText={prefill}
+            onSend={ask}
+            onStop={chat.stop}
             footerText={
               hasTurns
                 ? undefined

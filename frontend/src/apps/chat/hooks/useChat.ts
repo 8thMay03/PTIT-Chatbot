@@ -21,6 +21,7 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
   const [title, setTitle] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const stoppedRef = useRef(false);
   const busy = turns.some((turn) => turn.phase === "loading" || turn.phase === "streaming");
 
   const patch = useCallback((key: string, change: Partial<Turn> | ((turn: Turn) => Partial<Turn>)) => {
@@ -88,7 +89,19 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
               }
         );
       } catch (err) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          // Chỉ nút Dừng đánh dấu "đã dừng"; reset/mở hội thoại khác hủy lặng lẽ.
+          if (stoppedRef.current) {
+            stoppedRef.current = false;
+            patch(key, (turn) => ({
+              phase: "stopped",
+              sources: [],
+              related: [],
+              steps: turn.steps.map((s) => ({ ...s, status: "done" as const })),
+            }));
+          }
+          return;
+        }
         if (errorStatus(err) === 401) {
           onUnauthorized();
           return;
@@ -161,7 +174,14 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
     [busy, conversationId, patch, run, turns]
   );
 
+  const stop = useCallback(() => {
+    if (!abortRef.current) return;
+    stoppedRef.current = true;
+    abortRef.current.abort();
+  }, []);
+
   const reset = useCallback(() => {
+    stoppedRef.current = false;
     abortRef.current?.abort();
     setConversationId(null);
     setTurns([]);
@@ -171,6 +191,7 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
 
   const open = useCallback(
     async (id: string) => {
+      stoppedRef.current = false;
       abortRef.current?.abort();
       try {
         const detail = await conversations.get(id);
@@ -188,5 +209,5 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
 
   const setRating = useCallback((key: string, rating: Rating) => patch(key, { rating }), [patch]);
 
-  return { conversationId, turns, title, startedAt, busy, ask, retry, reset, open, setRating, setTitle };
+  return { conversationId, turns, title, startedAt, busy, ask, stop, retry, reset, open, setRating, setTitle };
 }

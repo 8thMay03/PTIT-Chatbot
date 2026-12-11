@@ -3,7 +3,7 @@
 - AC-01: trong lúc retrieval/LLM chạy, route chat (stream và non-stream) không giữ
   connection nào của engine.
 - AC-02 (thu nhỏ): pool 2 + 0, ``pool_timeout`` 1s, 10 stream đồng thời không cạn pool.
-- AC-03: client ngắt giữa stream -> câu hỏi + phần đã sinh được lưu, ``interrupted``.
+- AC-03: client ngắt giữa stream -> câu hỏi được lưu, câu trả lời dở không lưu, ``interrupted``.
 - AC-04: ngắt trước delta / retrieval lỗi -> câu hỏi vẫn được lưu.
 - AC-05: ``/api/chat`` lỗi khi trả lời -> câu hỏi vẫn được lưu, mã lỗi HTTP giữ nguyên.
 - Q-01: câu trả lời bị ngắt không vào history của lượt sau.
@@ -254,8 +254,7 @@ def test_chat_sync_holds_no_connection_while_answering(chat_db, monkeypatch) -> 
     assert response.status_code == 200
     assert observed == [0]
     assert counter.checked_out == 0
-    # Phiên mới vẫn được cấp cookie như trước.
-    assert "ptit_sid" in response.cookies
+    assert "ptit_sid" not in response.cookies
     user, assistant = _messages(factory, response.json()["conversation_id"])
     assert user.message_metadata == {"retrieval_debug": {"rewritten_query": "Học phí?"}}
     assert assistant.content == "Trả lời [1]"
@@ -358,14 +357,15 @@ async def test_interrupted_stream_saves_partial_answer(chat_db, fake_retrieval, 
     messages = detail.json()["messages"]
     assert [m["role"] for m in messages] == ["user", "assistant"]
     assert messages[0]["content"] == "Học phí?"
-    assert messages[1]["content"].startswith("Học phí")
+    assert messages[1]["content"] == ""
     # FE-15: chi tiết hội thoại cho biết câu trả lời bị dừng.
     assert (messages[0]["interrupted"], messages[0]["error"]) == (False, None)
     assert (messages[1]["interrupted"], messages[1]["error"]) == (True, None)
 
     user, assistant = _messages(factory, conversation_id)
     assert assistant.message_metadata["interrupted"] is True
-    assert assistant.content == "".join(produced).strip()
+    assert assistant.content == ""
+    assert assistant.message_metadata["sources"] == []
     assert user.message_metadata == {"retrieval_debug": RETRIEVAL_RESULT["retrieval_debug"]}
 
 
@@ -403,7 +403,7 @@ async def test_disconnect_during_send_saves_without_gc(chat_db, fake_retrieval, 
 
     assert user.content == "Học phí?"
     assert assistant.message_metadata["interrupted"] is True
-    assert assistant.content.startswith("Học phí")
+    assert assistant.content == ""
 
 
 async def test_llm_stream_error_is_saved_before_error_event(chat_db, fake_retrieval, monkeypatch) -> None:
@@ -430,7 +430,7 @@ async def test_llm_stream_error_is_saved_before_error_event(chat_db, fake_retrie
         "request_id": request_id,
     }
     _, assistant = _messages(factory, events[0]["conversation_id"])
-    assert assistant.content == "Học phí"
+    assert assistant.content == ""
     assert assistant.message_metadata["error"] == {
         "type": "llm_stream",
         "request_id": request_id,

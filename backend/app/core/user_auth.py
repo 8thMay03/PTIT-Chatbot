@@ -42,7 +42,6 @@ SCRYPT_SALT_BYTES = 16
 _SCRYPT_MAX_N = 2**20
 _SCRYPT_MAX_MEM = 256 * 1024 * 1024
 
-PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_LENGTH = 128
 FULL_NAME_MAX_LENGTH = 100
 EMAIL_MAX_LENGTH = 254
@@ -68,7 +67,7 @@ _random_user_session_secret()
 
 
 # ==========================================
-# Chuẩn hoá và kiểm tra dữ liệu đăng ký
+# Chuẩn hoá và kiểm tra email (ADMIN_EMAIL)
 # ==========================================
 def normalize_email(value: str) -> str:
     return value.strip().lower()
@@ -76,13 +75,6 @@ def normalize_email(value: str) -> str:
 
 def is_valid_email(value: str) -> bool:
     return len(value) <= EMAIL_MAX_LENGTH and _EMAIL_RE.match(value) is not None
-
-
-def is_allowed_email_domain(email: str) -> bool:
-    domains = settings.allowed_email_domains
-    if not domains:
-        return True
-    return email.rsplit("@", 1)[-1] in domains
 
 
 # ==========================================

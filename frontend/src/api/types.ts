@@ -18,7 +18,6 @@ export interface StudentProfile {
 export interface MeResponse {
   authenticated: boolean;
   user: StudentProfile | null;
-  admin?: boolean;
 }
 
 export interface StudentSessionResponse {
@@ -30,6 +29,7 @@ export interface ShellIdentity {
   student_code: string;
   full_name: string;
   timestamp: number;
+  nonce: string;
   signature: string;
 }
 
@@ -88,6 +88,7 @@ export interface ConversationMessage {
   sources: Source[];
   steps?: Array<Record<string, unknown>>;
   error: { type: string; request_id: string | null } | null;
+  interrupted?: boolean;
   answer_status: AnswerStatus | null;
   from_cache: boolean;
   related_questions: string[];
@@ -206,6 +207,42 @@ export interface ParseJob {
   result: DocumentItem | null;
   progress: number;
   progress_message: string | null;
+}
+
+/** Đoạn được chọn của `POST /retrieval/test` (chỉ các trường màn Thử câu hỏi dùng). */
+export interface RetrievalTestChunk {
+  rank: number;
+  document_id?: string;
+  source_name?: string;
+  section_path?: string;
+  evidence_text?: string;
+  text?: string;
+  vector_score?: number;
+  bm25_norm_score?: number;
+  rerank_score?: number;
+}
+
+export interface RetrievalGateThresholds {
+  min_bm25_norm_score: number | null;
+  min_bm25_folded_norm_score: number | null;
+  min_vector_score: number | null;
+  min_rerank_score: number | null;
+}
+
+export interface RetrievalTestResult {
+  query: string;
+  strong_context: boolean;
+  retrieval_debug: {
+    rewritten_query?: string;
+    retrieval_queries?: string[];
+    selected_chunks?: RetrievalTestChunk[];
+    confidence?: {
+      reason: string;
+      signals: Record<string, number | null>;
+      thresholds: RetrievalGateThresholds;
+    };
+    guardrail?: { allowed: boolean; reason?: string };
+  };
 }
 
 /** Tài liệu bị bỏ qua trong một thao tác hàng loạt, kèm lý do hiển thị cho admin. */
