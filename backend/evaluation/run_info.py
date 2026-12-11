@@ -51,6 +51,10 @@ CONFIG_FIELDS = (
     "retrieval_default_top_k",
     # QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (eval chạy không có hồ sơ nên chỉ ghi cờ).
     "audience_priority_enabled",
+    # A1: tách từ cho BM25, ưu tiên văn bản chính thức, khuyến cáo đối chiếu (Bảng 3.5.3).
+    "bm25_segmentation_enabled",
+    "official_priority_enabled",
+    "advisory_enabled",
 )
 # Khóa suy ra (không phải trường Settings) mà snapshot_config ghi thêm.
 DERIVED_CONFIG_FIELDS = ("retrieval_min_vector_score_source",)

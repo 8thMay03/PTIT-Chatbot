@@ -251,10 +251,13 @@ class Chunk(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True)
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Cột CSDL theo mục 2.6 (content, tokenized_text); thuộc tính giữ tên cũ cho lõi RAG.
+    # Cột CSDL theo mục 2.6: ``content`` là thân đoạn, ``search_text`` là bản có tiêu đề ngữ
+    # cảnh dùng cho embedding và BM25, ``tokenized_text`` là kết quả tách từ tiếng Việt cho BM25.
     text: Mapped[str] = mapped_column("content", Text, nullable=False)
     # Contextual-header copy used by embedding and BM25; falls back to `text`.
-    search_text: Mapped[str] = mapped_column("tokenized_text", Text, nullable=False, server_default="")
+    search_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    # Kết quả tách từ của ``search_text`` (rỗng với đoạn nạp trước A1: BM25 tách tại chỗ).
+    tokenized_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     chunk_strategy: Mapped[str] = mapped_column(String(10), nullable=False, default="legal", server_default="legal")
     start_offset: Mapped[int | None] = mapped_column(Integer, nullable=True)
     end_offset: Mapped[int | None] = mapped_column(Integer, nullable=True)

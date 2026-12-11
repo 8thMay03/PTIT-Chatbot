@@ -269,6 +269,14 @@ class Settings(BaseSettings):
     # QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (không lọc cứng). Tắt để so với RAG
     # cơ bản; kho không có dòng `audiences` thì cờ không đổi kết quả truy xuất.
     audience_priority_enabled: bool = Field(default=True, alias="AUDIENCE_PRIORITY_ENABLED")
+    # A1: tách từ tiếng Việt cho chỉ mục từ khóa (BM25). Tắt thì tách theo khoảng trắng như
+    # RAG cơ bản, để bảng 3.5.3 đo được từng cải tiến một.
+    bm25_segmentation_enabled: bool = Field(default=True, alias="BM25_SEGMENTATION_ENABLED")
+    # A1: đưa đoạn từ văn bản chính thức lên trước đoạn không chính thức (sắp xếp ổn định,
+    # không lọc). Tắt để so với RAG cơ bản.
+    official_priority_enabled: bool = Field(default=True, alias="OFFICIAL_PRIORITY_ENABLED")
+    # A1 (QT5): nối câu khuyến cáo đối chiếu văn bản gốc cho chủ đề quan trọng.
+    advisory_enabled: bool = Field(default=True, alias="ADVISORY_ENABLED")
     retrieval_mode: Literal["vector", "bm25", "hybrid"] = Field(default="hybrid", alias="RETRIEVAL_MODE")
     chunk_strategy: Literal["fixed", "legal"] = Field(default="legal", alias="CHUNK_STRATEGY")
     cache_enabled: bool = Field(default=True, alias="CACHE_ENABLED")
@@ -685,6 +693,9 @@ def get_runtime_config_dict() -> dict:
             "hybrid_folded_vector_weight": settings.hybrid_folded_vector_weight,
             "hybrid_candidate_multiplier": settings.hybrid_candidate_multiplier,
             "hybrid_rrf_k": settings.hybrid_rrf_k,
+            # A1: tách từ tiếng Việt cho BM25 và ưu tiên văn bản chính thức (tab Tham số).
+            "bm25_segmentation_enabled": settings.bm25_segmentation_enabled,
+            "official_priority_enabled": settings.official_priority_enabled,
         },
         "reranker": {
             "enabled": settings.reranker_enabled,
@@ -737,6 +748,8 @@ def get_runtime_config_dict() -> dict:
             "reasoning_stream_enabled": settings.llm_reasoning_stream_enabled,
             "related_questions_count": settings.related_questions_count,
             "cache_ttl_days": settings.cache_ttl_days,
+            # A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc (tab Tham số).
+            "advisory_enabled": settings.advisory_enabled,
         },
         # Chỉ đọc: đặt trong `.env`, có hiệu lực ở lần chia đoạn sau (POST /api/ingest/chunk).
         "chunking": {
@@ -790,6 +803,11 @@ class TunableRange(NamedTuple):
 # Trường thêm vào PUT /config cùng tab Tham số. Sai kiểu/miền thì từ chối cả request (422);
 # các trường cũ (top_k, multi_query_count, ...) vẫn kẹp về biên như trước.
 TUNABLE_RANGES: dict[tuple[str, str], TunableRange] = {
+    # A1: ba cờ cải tiến của lõi RAG, cùng kiểu với cờ ưu tiên đối tượng áp dụng nhưng đặt ở
+    # tab Tham số để nhóm đo bật/tắt từng bước của bảng 3.5.3.
+    ("retrieval", "bm25_segmentation_enabled"): TunableRange("bm25_segmentation_enabled", bool),
+    ("retrieval", "official_priority_enabled"): TunableRange("official_priority_enabled", bool),
+    ("answer", "advisory_enabled"): TunableRange("advisory_enabled", bool),
     ("retrieval", "hybrid_folded_vector_weight"): TunableRange(
         "hybrid_folded_vector_weight", float, 0.0, 1.0, nullable=True
     ),

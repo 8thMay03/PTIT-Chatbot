@@ -587,3 +587,48 @@ def test_reset_clears_tuning_overrides(admin_client, config_store_db) -> None:
     assert response.status_code == 200
     assert _rows(config_store_db) == {}
     assert settings.llm_turn_deadline_seconds == Settings().llm_turn_deadline_seconds
+
+
+# ==========================================
+# A1: cờ cải tiến lõi RAG (tab Tham số)
+# ==========================================
+def test_a1_flags_persist_and_survive_restart(admin_client, config_store_db) -> None:
+    expected = {
+        "bm25_segmentation_enabled": not _INITIAL_SETTINGS["bm25_segmentation_enabled"],
+        "official_priority_enabled": not _INITIAL_SETTINGS["official_priority_enabled"],
+        "advisory_enabled": not _INITIAL_SETTINGS["advisory_enabled"],
+    }
+    response = admin_client.put(
+        "/api/config",
+        json={
+            "retrieval": {
+                "bm25_segmentation_enabled": expected["bm25_segmentation_enabled"],
+                "official_priority_enabled": expected["official_priority_enabled"],
+            },
+            "answer": {"advisory_enabled": expected["advisory_enabled"]},
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    rows = _rows(config_store_db)
+    assert {field: rows[field].value for field in expected} == expected
+
+    applied = _simulate_restart()
+    assert set(applied) == set(expected)
+    assert {field: getattr(settings, field) for field in expected} == expected
+    assert response.json()["retrieval"]["bm25_segmentation_enabled"] is expected["bm25_segmentation_enabled"]
+    assert response.json()["answer"]["advisory_enabled"] is expected["advisory_enabled"]
+
+
+def test_a1_flags_reset_to_defaults(admin_client, config_store_db) -> None:
+    admin_client.put(
+        "/api/config",
+        json={"retrieval": {"bm25_segmentation_enabled": not _INITIAL_SETTINGS["bm25_segmentation_enabled"]}},
+    )
+    assert "bm25_segmentation_enabled" in _rows(config_store_db)
+
+    response = admin_client.post("/api/config/reset")
+
+    assert response.status_code == 200
+    assert _rows(config_store_db) == {}
+    assert settings.bm25_segmentation_enabled is _INITIAL_SETTINGS["bm25_segmentation_enabled"]

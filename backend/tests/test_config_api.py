@@ -553,6 +553,7 @@ def test_get_config_exposes_tuning_blocks() -> None:
         "reasoning_stream_enabled": settings.llm_reasoning_stream_enabled,
         "related_questions_count": settings.related_questions_count,
         "cache_ttl_days": settings.cache_ttl_days,
+        "advisory_enabled": settings.advisory_enabled,
     }
     assert data["chunking"] == {
         "chunk_size": settings.chunk_size,

@@ -467,6 +467,9 @@ class RetrievalConfigPayload(BaseModel):
     hybrid_folded_vector_weight: float | None = 0.3
     hybrid_candidate_multiplier: int = 4
     hybrid_rrf_k: int = 60
+    # A1: tách từ tiếng Việt cho BM25; ưu tiên đoạn từ văn bản chính thức.
+    bm25_segmentation_enabled: bool = True
+    official_priority_enabled: bool = True
 
 
 class RerankerConfigPayload(BaseModel):
@@ -506,6 +509,8 @@ class AnswerConfigPayload(BaseModel):
     reasoning_stream_enabled: bool = True
     related_questions_count: int = 3
     cache_ttl_days: int = 7
+    # A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc cho chủ đề quan trọng.
+    advisory_enabled: bool = True
 
 
 class ChunkingConfigPayload(BaseModel):
@@ -639,6 +644,9 @@ class UpdateRetrievalConfig(BaseModel):
     hybrid_folded_vector_weight: StrictFloat | None = None
     hybrid_candidate_multiplier: StrictInt | None = None
     hybrid_rrf_k: StrictInt | None = None
+    # A1: cờ cải tiến (tab Tham số), kiểu chặt để `1` không lọt thành `true`.
+    bm25_segmentation_enabled: StrictBool | None = None
+    official_priority_enabled: StrictBool | None = None
 
 
 class UpdateRerankerConfig(BaseModel):
@@ -663,6 +671,8 @@ class UpdateAnswerConfig(BaseModel):
     reasoning_stream_enabled: StrictBool | None = None
     related_questions_count: StrictInt | None = None
     cache_ttl_days: StrictInt | None = None
+    # A1 (QT5): cờ nối khuyến cáo đối chiếu văn bản gốc.
+    advisory_enabled: StrictBool | None = None
 
 
 class UpdateGuardrailsConfig(BaseModel):
