@@ -45,6 +45,14 @@ PASSING_QUESTIONS = [
     "Điểm chuẩn ngành Công nghệ thông tin năm ngoái là bao nhiêu?",
     "Chuẩn đầu ra tiếng Anh của sinh viên là bao nhiêu điểm TOEIC?",
     "mã sinh viên dùng để đăng nhập cổng đào tạo như thế nào",
+    # "cho em xin quy trình/mẫu đơn" là hỏi thông tin, không phải nhờ làm giao dịch.
+    "cho em xin quy trình đăng ký học phần",
+    "cho em xin mẫu đơn xin miễn giảm học phí",
+    # "học phí của em" là chủ đề chung; chỉ "còn nợ học phí" mới là dữ liệu cá nhân.
+    "học phí của em đóng theo kỳ hay theo tín chỉ",
+    "em hỏi về công nợ học phí của trường xử lý sao",
+    "học phần của em có bị hủy không",
+    "mã sinh viên của em là gì",
 ]
 
 

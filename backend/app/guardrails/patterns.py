@@ -25,11 +25,15 @@ TASK_PATTERNS = (
 
 # QT7: điểm neo ngôi thứ nhất/sở hữu. Một mình nó không chặn câu ("mã sinh viên dùng để
 # đăng nhập thế nào"): luật chặn là phép hội với đối tượng cá nhân hoặc động từ giao dịch.
-# "cho em hỏi/xem/biết/hiểu…" là lời dẫn hội thoại, không phải điểm neo.
+# "cho em hỏi/xem/biết/hiểu/tìm/tra" và "cho em xin quy trình/thủ tục/quy định…" là lời dẫn
+# hỏi thông tin, không phải nhờ vả, nên không phải điểm neo.
+_INFO_REQUEST_TAIL = r"(?:hỏi|xem|biết|hiểu|tìm|tra)"
+_INFO_NOUN_TAIL = r"(?:quy\s+trình|thủ\s+tục|quy\s+định|thông\s+tin|hướng\s+dẫn|mẫu|bảng|danh\s+sách)"
 PERSONAL_ANCHORS = (
     r"\bcủa\s+(?:em|tôi|mình|tớ|con)\b",
     r"\b(?:em|tôi|mình|tớ)\s+(?:còn\s+)?nợ\b",
-    r"\b(?:cho|hộ|giúp|giùm)\s+(?:em|tôi|mình|tớ)\b(?!\s+(?:hỏi|xem|biết|hiểu|tìm|tra)\b)",
+    rf"\b(?:cho|hộ|giúp|giùm)\s+(?:em|tôi|mình|tớ)\b"
+    rf"(?!\s+{_INFO_REQUEST_TAIL}\b)(?!\s+xin\s+{_INFO_NOUN_TAIL}\b)",
     r"\bmã\s+(?:sinh\s+viên|sv|học\s+sinh)\b",
 )
 
@@ -38,8 +42,12 @@ PERSONAL_DATA_OBJECTS = (
     r"\bđiểm\b",
     r"\blịch\s+thi\b",
     r"\bcông\s+nợ\b",
-    r"\bhọc\s+phí\b",
 )
+
+# "học phí" một mình là chủ đề chung ("học phí của em đóng theo kỳ hay theo tín chỉ"), chỉ
+# thành dữ liệu cá nhân khi câu nói tới công nợ ("em còn nợ bao nhiêu học phí").
+DEBT_SUBJECT_ANCHORS = (r"\b(?:em|tôi|mình|tớ)\s+(?:còn\s+)?nợ\b",)
+DEBT_OBJECTS = (r"\bhọc\s+phí\b",)
 
 # Động từ giao dịch: chỉ bị chặn khi đi cùng một điểm neo ở trên.
 TRANSACTION_VERBS = (
@@ -71,12 +79,15 @@ def _conjunction_patterns(
     )
 
 
-# Giao dịch đứng trước: "thanh toán học phí cho em" khớp cả hai nhóm và phải trả
-# ``transaction`` (yêu cầu thực hiện việc), còn "em còn nợ bao nhiêu học phí" chỉ khớp
-# nhóm dữ liệu cá nhân. ``PatternSet`` trả nhãn của mẫu khớp đầu tiên.
+# Thứ tự quyết định lý do trả về khi một câu khớp nhiều nhóm (``PatternSet`` trả nhãn của
+# mẫu khớp đầu tiên):
+# 1. yêu cầu giao dịch ("đăng ký học phần giúp em", "thanh toán học phí cho em"),
+# 2. công nợ học phí ("em còn nợ bao nhiêu học phí"),
+# 3. các đối tượng cá nhân còn lại ("điểm của em", "lịch thi của mình").
 BLOCKED_PATTERNS = (
     *TASK_PATTERNS,
     *_conjunction_patterns("transaction", PERSONAL_ANCHORS, TRANSACTION_VERBS),
+    *_conjunction_patterns("personal_data", DEBT_SUBJECT_ANCHORS, DEBT_OBJECTS),
     *_conjunction_patterns("personal_data", PERSONAL_ANCHORS, PERSONAL_DATA_OBJECTS),
 )
 
