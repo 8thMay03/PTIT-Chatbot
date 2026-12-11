@@ -166,16 +166,18 @@ class Document(Base):
         # ix_documents_group_status phủ luôn tra cứu theo group_id (2.6-csdl-chi-muc.sql).
         Index("ix_documents_group_status", "group_id", "status"),
         CheckConstraint(
-            "status IN ('processing', 'needs_review', 'active', 'superseded')", name="ck_documents_status"
+            "status IN ('processing', 'needs_review', 'active', 'superseded', 'deleted')",
+            name="ck_documents_status",
         ),
         CheckConstraint("expiry_date IS NULL OR expiry_date >= issued_date", name="ck_documents_dates"),
         Index("ix_documents_expiry", "expiry_date", **_partial("expiry_date IS NOT NULL")),
-        # Một bản cũ chỉ có một bản thay (CN08). Xóa là xóa hẳn nên không cần loại trừ trạng thái.
+        # Một bản cũ chỉ có một bản thay đang hiệu lực (CN08). Bản thay đã xóa mềm không
+        # chặn việc tạo bản thay mới, nên trạng thái ``deleted`` nằm ngoài chỉ mục.
         Index(
             "uq_documents_supersedes",
             "supersedes_id",
             unique=True,
-            **_partial("supersedes_id IS NOT NULL"),
+            **_partial("supersedes_id IS NOT NULL AND status <> 'deleted'"),
         ),
         Index("ix_documents_uploaded_by", "uploaded_by"),
     )
