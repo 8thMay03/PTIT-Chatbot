@@ -156,7 +156,6 @@ from app.generation.answer_control import classify_answer, generate_related_ques
 from app.generation.citations import public_citations
 from app.generation.llm import (
     _normalize_answer_citations,
-    is_extractive_fallback,
     stream_answer_deltas_with_llm,
 )
 from app.generation.rag_chain import ANSWERED, ERROR, NO_CONTEXT, OUT_OF_SCOPE, UserContext, rag_chain
@@ -2290,7 +2289,7 @@ def _iter_chat_stream_events(
         related_questions=related_questions,
         ttft_ms=ttft_ms,
     )
-    if cache_epochs is not None and answer_status == ANSWERED and sources and not is_extractive_fallback(answer):
+    if cache_epochs is not None and answer_status == ANSWERED and sources:
         _store_cached_answer(
             session_factory, turn, request.message, retrieval.get("rewritten_query") or "", answer, sources,
             related_questions, cache_epochs,
