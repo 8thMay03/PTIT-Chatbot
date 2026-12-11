@@ -1,3 +1,5 @@
+from app.guardrails.matching import Conjunction
+
 OUT_OF_SCOPE_ANSWER = (
     "Mình chỉ hỗ trợ các câu hỏi liên quan đến PTIT và nội dung trong sổ tay sinh viên. "
     "Bạn có thể hỏi về học phí, học phần, thi cử, học bổng, rèn luyện, thủ tục sinh viên "
@@ -34,7 +36,12 @@ PERSONAL_ANCHORS = (
     r"\b(?:em|tôi|mình|tớ)\s+(?:còn\s+)?nợ\b",
     rf"\b(?:cho|hộ|giúp|giùm)\s+(?:em|tôi|mình|tớ)\b"
     rf"(?!\s+{_INFO_REQUEST_TAIL}\b)(?!\s+xin\s+{_INFO_NOUN_TAIL}\b)",
-    r"\bmã\s+(?:sinh\s+viên|sv|học\s+sinh)\b",
+    # "mã sinh viên" chỉ là điểm neo khi đi kèm một mã cụ thể (có chữ số, từ 6 ký tự) hoặc
+    # "của …": bỏ dấu thì "mà sinh viên" và "mã sinh viên" trùng hẳn, nên câu quy chế gõ không
+    # dấu "diem ma sinh vien can dat" từng bị chặn. "Tra điểm theo mã sinh viên" không kèm mã
+    # vẫn qua, nhưng trợ lý không có dữ liệu cá nhân nên câu đó chỉ rơi vào không đủ căn cứ.
+    r"\bmã\s+(?:sinh\s+viên|sv|học\s+sinh)\s*(?:là\s+|số\s+|:\s*)?(?=[a-z]*\d)[a-z0-9]{6,}\b",
+    r"\bmã\s+(?:sinh\s+viên|sv|học\s+sinh)\s+của\b",
 )
 
 # Đối tượng cá nhân: chỉ bị chặn khi đi cùng một điểm neo ở trên.
@@ -58,37 +65,78 @@ TRANSACTION_VERBS = (
 )
 
 
-def _conjunction_patterns(
+def _conjunction(
     label: str,
     anchors: tuple[str, ...],
     items: tuple[str, ...],
     *,
     gap: int = 80,
-) -> tuple[tuple[str, str], ...]:
-    """Tích chéo điểm neo × đối tượng/động từ, cả hai thứ tự trong câu.
-
-    Tách thành tích chéo thay vì một regex khổng lồ để đọc/sửa từng vế độc lập; mỗi mẫu
-    vẫn là chuỗi thường nên ``PatternSet`` sinh được bản bỏ dấu như các nhóm khác.
-    Câu "điểm của em" đặt đối tượng trước điểm neo, câu "em còn nợ bao nhiêu học phí"
-    đặt điểm neo trước, nên mẫu phải khớp cả hai chiều.
-    """
-    return tuple(
-        (label, f"(?:{anchor}.{{0,{gap}}}{item}|{item}.{{0,{gap}}}{anchor})")
-        for anchor in anchors
-        for item in items
+    info_intent_escape: bool = False,
+) -> Conjunction:
+    """Một luật chặn dạng phép hội, để ``ConjunctionSet`` khớp từng vế riêng."""
+    return Conjunction(
+        label=label,
+        anchors=anchors,
+        items=items,
+        gap=gap,
+        info_intent_escape=info_intent_escape,
     )
 
 
-# Thứ tự quyết định lý do trả về khi một câu khớp nhiều nhóm (``PatternSet`` trả nhãn của
-# mẫu khớp đầu tiên):
+# Lối thoát theo **ý định hỏi thông tin**: câu hỏi về cách tính, nơi công bố, quy định… là câu
+# hỏi quy chế, không phải đòi dữ liệu của mình. Chỉ áp cho nhóm `personal_data`; nhóm
+# `transaction` giữ nguyên vì "nhờ làm việc" luôn là giao dịch dù câu có chữ "quy định".
+#
+# Không đưa "bao nhiêu" vào đây: "điểm của em kỳ này bao nhiêu" là tra cứu điểm thật.
+INFO_INTENT_PATTERNS = (
+    # "máy tính" là tên môn/ngành ("điểm thi môn mạng máy tính"), không phải "cách tính".
+    r"\b(?:(?<!máy\s)tính|công\s+bố|thông\s+báo|xét|cập\s+nhật|ghi\s+nhận|tra\s+cứu\s+ở)\b",
+    r"\bcách\s+(?:tính|tính\s+điểm|xét|công\s+bố|đăng\s+ký)\b",
+    r"\bcông\s+thức\b",
+    r"\b(?:ở|tại)\s+đâu\b",
+    r"\bnơi\s+(?:công\s+bố|xem|tra)\b",
+    r"\b(?:quy\s+định|quy\s+chế|thủ\s+tục|quy\s+trình|điều\s+kiện|hình\s+thức)\b",
+    r"\b(?:áp\s+dụng|hiệu\s+lực)\b",
+    # Thủ tục sau khi trượt: "điểm của em chưa đạt thì học lại thế nào".
+    r"\b(?:học\s+lại|thi\s+lại|học\s+cải\s+thiện|phúc\s+khảo)\b",
+    # Câu điều kiện là hỏi quy chế: "điểm của em không đạt thì phải làm gì", "nếu … thì sao".
+    r"\b(?:chưa|không)\s+(?:đạt|qua)\b[^?.!]{0,40}\bthì\b",
+    r"\bnếu\b[^?.!]{0,60}\bthì\b",
+    # "điểm của em được bảo lưu không nếu chưa hoàn thành học phần": điều kiện không có "thì".
+    r"\b(?:nếu|khi)\s+(?:chưa|không)\b",
+)
+
+# Câu đòi **một giá trị cụ thể** của hồ sơ mình: đây mới là tra cứu dữ liệu cá nhân, nên nó
+# thắng lối thoát ý định hỏi thông tin ở trên. "Điểm rèn luyện của em được tính như thế nào"
+# là hỏi quy chế; "điểm của em kỳ này bao nhiêu" và "lịch thi của mình tuần sau" là tra cứu.
+LOOKUP_QUESTION_PATTERNS = (
+    r"\b(?:bao\s+nhiêu|mấy)\b",
+    r"\b(?:còn\s+nợ|còn\s+thiếu|còn\s+bao)\b",
+    r"\b(?:tuần|tháng|học\s+kỳ|kỳ)\s+(?:này|sau|tới|trước)\b",
+    r"\b(?:hôm\s+nay|ngày\s+mai|tuần\s+sau)\b",
+    r"\b(?:khi\s+nào|bao\s+giờ|thứ\s+mấy|ngày\s+nào|lúc\s+nào)\b",
+    r"\blà\s+(?:gì|bao\s+nhiêu)\b",
+    # Câu hỏi có/không về trạng thái hồ sơ: "điểm của em đã được cập nhật chưa", "… được công
+    # bố chưa ạ". Chỉ lấy "chưa" cuối câu (có thể kèm tiểu từ): "chưa" giữa câu là điều kiện —
+    # "điểm của em chưa đạt thì học lại thế nào", "điểm của em được xét thế nào nếu chưa nộp
+    # minh chứng" — kể cả khi trước nó có "đã/được".
+    r"\bchưa(?:\s+(?:ạ|vậy|nhỉ|nhé|hả))?\s*[?.!]*$",
+    # Nhờ xem/tra hộ: "xem giúp em điểm thi…", "cho em xem điểm của em theo quy định".
+    r"\b(?:xem|tra|tra\s+cứu|kiểm\s+tra)\s+(?:giúp|hộ|giùm)\s+(?:em|tôi|mình|tớ)\b",
+    r"\bcho\s+(?:em|tôi|mình|tớ)\s+(?:xem|tra|tra\s+cứu|kiểm\s+tra)\s+(?:điểm|lịch\s+thi|công\s+nợ)\b",
+)
+
+
+# Thứ tự quyết định lý do trả về khi một câu khớp nhiều nhóm:
 # 1. yêu cầu giao dịch ("đăng ký học phần giúp em", "thanh toán học phí cho em"),
 # 2. công nợ học phí ("em còn nợ bao nhiêu học phí"),
 # 3. các đối tượng cá nhân còn lại ("điểm của em", "lịch thi của mình").
-BLOCKED_PATTERNS = (
-    *TASK_PATTERNS,
-    *_conjunction_patterns("transaction", PERSONAL_ANCHORS, TRANSACTION_VERBS),
-    *_conjunction_patterns("personal_data", DEBT_SUBJECT_ANCHORS, DEBT_OBJECTS),
-    *_conjunction_patterns("personal_data", PERSONAL_ANCHORS, PERSONAL_DATA_OBJECTS),
+BLOCKED_CONJUNCTIONS = (
+    _conjunction("transaction", PERSONAL_ANCHORS, TRANSACTION_VERBS),
+    _conjunction("personal_data", DEBT_SUBJECT_ANCHORS, DEBT_OBJECTS),
+    # Lối thoát ý định hỏi thông tin chỉ cho nhóm này: "lịch thi của mình được công bố ở đâu"
+    # là hỏi quy chế, còn "lịch thi của mình tuần sau" mới là tra cứu dữ liệu cá nhân.
+    _conjunction("personal_data", PERSONAL_ANCHORS, PERSONAL_DATA_OBJECTS, info_intent_escape=True),
 )
 
 PROMPT_INJECTION_PATTERNS = (
