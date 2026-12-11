@@ -267,9 +267,12 @@ def test_missing_segmenter_warns_once_and_falls_back(monkeypatch, caplog) -> Non
     tokenization.reset_segmenter_cache()
 
     with caplog.at_level(logging.WARNING, logger="app.retrieval.tokenization"):
-        assert accented_terms("học phần tự chọn") == ["học", "phần", "tự", "chọn"]
-        # Lần sau không cảnh báo lại, và vẫn tách theo khoảng trắng.
-        assert accented_terms("học phần") == ["học", "phần"]
+        # Thiếu thư viện vẫn gộp cụm miền PTIT: FIXED_WORDS là hằng số, không cần underthesea.
+        # Mất "học phần" ở đây sẽ âm thầm làm hỏng đúng cải tiến mà tách từ muốn có.
+        assert accented_terms("học phần tự chọn") == [
+            "học_phần", "học", "phần", "tự_chọn", "tự", "chọn",
+        ]
+        assert accented_terms("học phần")[0] == "học_phần"
 
     warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
     assert len(warnings) == 1
@@ -304,6 +307,7 @@ def test_segmenter_failure_at_call_time_falls_back(monkeypatch, caplog) -> None:
     monkeypatch.setattr(tokenization, "_segmenter", _boom)
 
     with caplog.at_level(logging.WARNING, logger="app.retrieval.tokenization"):
-        assert accented_terms("học phần") == ["học", "phần"]
+        # Tách lỗi lúc gọi vẫn giữ cụm miền PTIT: chỉ mất phần gộp của thư viện.
+        assert accented_terms("học phần")[0] == "học_phần"
 
     assert any("underthesea" in record.getMessage() for record in caplog.records)

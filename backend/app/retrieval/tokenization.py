@@ -97,6 +97,16 @@ def _legacy_terms(text: str) -> list[str]:
     return _WORD.findall(text.casefold())
 
 
+def _whitespace_terms_with_phrases(text: str) -> list[str]:
+    """Tách theo khoảng trắng rồi **vẫn gộp** cụm miền PTIT.
+
+    Dùng khi thiếu ``underthesea``: danh sách ``FIXED_WORDS`` là hằng số tất định, không cần
+    thư viện, nên mất thư viện không được kéo theo mất luôn từ ghép miền PTIT ("học phần",
+    "tín chỉ"). Chỉ cờ ``BM25_SEGMENTATION_ENABLED`` tắt mới trả về cách tách cũ thuần.
+    """
+    return _merge_fixed_phrases(_legacy_terms(text))
+
+
 def _load_segmenter():
     """Nạp ``underthesea.word_tokenize`` một lần, có hâm nóng mô hình dưới khoá.
 
@@ -170,7 +180,9 @@ def _segment(text: str) -> list[str]:
 def segment_tokens(text: str) -> list[str]:
     """Token của văn bản: từ ghép nối bằng ``_``, âm tiết rời giữ nguyên.
 
-    Cờ tắt, thiếu ``underthesea`` hoặc tách lỗi thì trả đúng token theo khoảng trắng cũ.
+    Tắt cờ thì trả đúng token theo khoảng trắng cũ. Thiếu ``underthesea`` hoặc tách lỗi vẫn
+    **gộp cụm miền PTIT** từ ``FIXED_WORDS``: danh sách đó là hằng số tất định, nên mất thư
+    viện không được kéo theo mất "học phần" / "tín chỉ".
     """
     if not text or not text.strip():
         return []
@@ -178,7 +190,7 @@ def segment_tokens(text: str) -> list[str]:
         return _legacy_terms(text)
     raw = _segment(text)
     if not raw:
-        return _legacy_terms(text)
+        raw = _whitespace_terms_with_phrases(text)
     tokens: list[str] = []
     for item in raw:
         parts = _WORD.findall(item)
