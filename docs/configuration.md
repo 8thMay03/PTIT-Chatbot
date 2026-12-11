@@ -174,7 +174,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
 | `RERANKER_ENABLED` | `true` | Chatbot | Bật bước xếp hạng lại. |
-| `RERANKER_PROVIDER` | `heuristic` | Mô hình | `heuristic` \| `cross-encoder` \| `rerank_api` (chuẩn Cohere, `POST {RERANKER_BASE_URL}/rerank`) \| `cohere` \| `jina` \| `voyage` \| `pinecone` (URL cố định, cần `RERANKER_API_KEY`) \| `tei` (Hugging Face TEI) \| `qwen` (DashScope). Thường chọn qua kho mô hình. Cross-encoder là thứ giúp gate từ chối > 80% câu không có đáp án (RAG-18). |
+| `RERANKER_PROVIDER` | `cross-encoder` | Mô hình | `cross-encoder` (mặc định, đúng CN12) \| `heuristic` \| `rerank_api` (chuẩn Cohere, `POST {RERANKER_BASE_URL}/rerank`) \| `cohere` \| `jina` \| `voyage` \| `pinecone` (URL cố định, cần `RERANKER_API_KEY`) \| `tei` (Hugging Face TEI) \| `qwen` (DashScope). Thường chọn qua kho mô hình. Cross-encoder là thứ giúp gate từ chối > 80% câu không có đáp án (RAG-18). |
 | `RERANKER_MODEL` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | Mô hình | Model reranker. |
 | `RERANKER_BASE_URL` | (trống) | Mô hình | `rerank_api`/`tei`: URL tới trước `/rerank`; `qwen`: URL tới `/api/v1`. Origin phải nằm trong `LLM_BASE_URL_ALLOWLIST`. |
 | `RERANKER_API_KEY` | (trống) | Mô hình | Khoá reranker API (gửi dạng `Authorization: Bearer`); bắt buộc với `cohere`/`jina`/`voyage`/`pinecone`/`qwen`. Khoá `qwen` chỉ dùng được ở vùng tạo ra nó. |
