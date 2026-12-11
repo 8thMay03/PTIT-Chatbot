@@ -25,6 +25,9 @@ _GPU_BATCH_SIZE = 32
 
 _converter: Any | None = None
 _converter_options: tuple[bool, str] | None = None
+# Converter theo (ocr, device): bản scan bật OCR cho riêng nó trong khi PDF có lớp chữ thì không,
+# nên cùng một tiến trình cần cả hai chế độ mà không dựng lại model mỗi lần đổi.
+_converters: dict[tuple[bool, str], Any] = {}
 _converter_lock = Lock()
 _conversion_lock = Lock()
 
@@ -47,9 +50,16 @@ class DoclingParser:
         *,
         convert: bool = True,
         on_progress: ProgressCallback | None = None,
+        ocr: bool | None = None,
     ) -> str | None:
+        """``ocr``: OCR cho riêng lượt parse này (None = theo ``DOCLING_OCR_ENABLED``).
+
+        Bản scan cần OCR dù công tắc chung đang tắt, còn PDF có lớp chữ không nên tốn thời
+        gian OCR chỉ vì công tắc chung đang bật.
+        """
+        use_ocr = settings.docling_ocr_enabled if ocr is None else bool(ocr)
         # Raw exports are post-processed on every read, including cached previews.
-        cache_path = _cache_path(path)
+        cache_path = _cache_path(path, use_ocr)
         if cache_path.is_file():
             if on_progress is not None:
                 on_progress(80, "Đã có bản parse trong cache")
@@ -58,9 +68,9 @@ class DoclingParser:
             return None
 
         exported = (
-            convert_with_docling(path, on_progress=on_progress)
+            convert_with_docling(path, on_progress=on_progress, **_ocr_option(use_ocr))
             if on_progress is not None
-            else convert_with_docling(path)
+            else convert_with_docling(path, **_ocr_option(use_ocr))
         )
         if on_progress is not None:
             on_progress(94, "Đang xử lý Markdown")
@@ -74,14 +84,55 @@ class DoclingParser:
         return markdown
 
 
-def convert_with_docling(path: Path, *, on_progress: ProgressCallback | None = None) -> str:
-    """Return Docling's raw Markdown export for a PDF/DOCX file."""
+def _ocr_option(ocr: bool | None) -> dict:
+    """Tham số ``ocr`` chỉ thêm khi hàm chuyển đổi nhận nó (stub trong test giữ chữ ký cũ)."""
+    if ocr is None:
+        return {}
+    try:
+        accepts = "ocr" in inspect.signature(convert_with_docling).parameters
+    except (TypeError, ValueError):
+        accepts = False
+    return {"ocr": ocr} if accepts else {}
+
+
+def _resolved_ocr(ocr: bool | None) -> bool:
+    return settings.docling_ocr_enabled if ocr is None else bool(ocr)
+
+
+def _ocr_override(ocr: bool | None) -> bool | None:
+    """Chỉ trả chế độ OCR khi nó khác công tắc chung, để đường mặc định giữ nguyên chữ ký cũ.
+
+    Nhờ vậy stub chuyển đổi trong test cũ (nhận một tham số đường dẫn) vẫn dùng được, còn lượt
+    parse cần chế độ khác công tắc chung (bản scan) thì truyền tường minh.
+    """
+    if ocr is None:
+        return None
+    resolved = bool(ocr)
+    return None if resolved == settings.docling_ocr_enabled else resolved
+
+
+def _converter_for(ocr: bool | None):
+    """Converter cho chế độ của lượt này; gọi không tham số ở đường mặc định."""
+    override = _ocr_override(ocr)
+    return _get_converter() if override is None else _get_converter(override)
+
+
+def convert_with_docling(
+    path: Path,
+    *,
+    on_progress: ProgressCallback | None = None,
+    ocr: bool | None = None,
+) -> str:
+    """Return Docling's raw Markdown export for a PDF/DOCX file.
+
+    ``ocr``: bật/tắt OCR cho riêng lượt này (None = theo ``DOCLING_OCR_ENABLED``).
+    """
     logger.info("Converting %s with Docling...", path.name)
     worker_id = get_ident()
     stop = Event()
     monitor: Thread | None = None
     try:
-        converter = _get_converter()
+        converter = _converter_for(ocr)
         # Serialize runs: concurrent conversions on one converter compete for the same models.
         with _conversion_lock:
             try:
@@ -210,13 +261,20 @@ def _instrument_pipeline(pipeline: Any) -> None:
         _instrumented_pipelines.add(key)
 
 
-def _get_converter() -> Any:
-    """Build one shared DocumentConverter; its layout/table models are expensive to load."""
+def _get_converter(ocr: bool | None = None) -> Any:
+    """Build a shared DocumentConverter per (OCR, device); models are expensive to load.
+
+    Hai chế độ OCR trong cùng tiến trình là chuyện bình thường từ A1 (bản scan bật OCR cho
+    riêng nó), nên phải giữ một converter cho mỗi chế độ thay vì dựng lại mỗi lần đổi chế độ.
+    """
     global _converter, _converter_options
-    options = (settings.docling_ocr_enabled, settings.docling_device)
+    use_ocr = settings.docling_ocr_enabled if ocr is None else bool(ocr)
+    options = (use_ocr, settings.docling_device)
     with _converter_lock:
-        if _converter is not None and _converter_options == options:
-            return _converter
+        cached = _converters.get(options)
+        if cached is not None:
+            _converter, _converter_options = cached, options
+            return cached
 
         try:
             from docling.datamodel.accelerator_options import AcceleratorOptions
@@ -230,7 +288,7 @@ def _get_converter() -> Any:
 
         use_gpu = _resolve_cuda(settings.docling_device)
         pdf_options = PdfPipelineOptions()
-        pdf_options.do_ocr = settings.docling_ocr_enabled
+        pdf_options.do_ocr = use_ocr
         pdf_options.do_table_structure = True
         pdf_options.accelerator_options = AcceleratorOptions(device=settings.docling_device)
         if use_gpu:
@@ -238,7 +296,7 @@ def _get_converter() -> Any:
             pdf_options.ocr_batch_size = _GPU_BATCH_SIZE
             pdf_options.layout_batch_size = _GPU_BATCH_SIZE
             pdf_options.table_batch_size = _GPU_BATCH_SIZE
-        logger.info("Docling device: %s", "cuda" if use_gpu else "cpu")
+        logger.info("Docling device: %s (OCR %s)", "cuda" if use_gpu else "cpu", "bật" if use_ocr else "tắt")
 
         class _ProgressDocumentConverter(DocumentConverter):
             """Expose the running pipeline so progress can read assembled pages."""
@@ -255,12 +313,13 @@ def _get_converter() -> Any:
                     in_doc, raises_on_error=raises_on_error, **kwargs
                 )
 
-        _converter = _ProgressDocumentConverter(
+        converter = _ProgressDocumentConverter(
             allowed_formats=[InputFormat.PDF, InputFormat.DOCX],
             format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=pdf_options)},
         )
-        _converter_options = options
-        return _converter
+        _converters[options] = converter
+        _converter, _converter_options = converter, options
+        return converter
 
 
 def _resolve_cuda(device: str) -> bool:
@@ -307,10 +366,12 @@ def _compact_table_line(match: re.Match[str]) -> str:
     return re.sub(r"[ \t]{2,}", " ", line)
 
 
-def _cache_path(path: Path) -> Path:
+def _cache_path(path: Path, ocr: bool | None = None) -> Path:
+    """Đệm kết quả parse, phân biệt có/không OCR để hai chế độ không trả nhầm nhau."""
+    use_ocr = settings.docling_ocr_enabled if ocr is None else bool(ocr)
     digest = sha256()
     digest.update(_CONVERTER_VERSION.encode())
-    digest.update(b"ocr" if settings.docling_ocr_enabled else b"no-ocr")
+    digest.update(b"ocr" if use_ocr else b"no-ocr")
     with path.open("rb") as handle:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(block)

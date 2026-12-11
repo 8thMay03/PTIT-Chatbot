@@ -79,6 +79,7 @@ from app.parsers import (
     read_document_text,
     resolve_parser_name,
 )
+from app.parsers.scanned import detect_scanned_pdf
 from app.retrieval.bm25 import invalidate_bm25_cache
 from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
 from app.vectordb import VectorStore, create_vector_store
@@ -256,14 +257,22 @@ class IngestionPipeline:
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Parse a validated upload staged outside the document tree, then publish it."""
-        options = {"parser_name": parser_name} if parser_name is not None else {}
+        scanned = detect_scanned_pdf(staged_path)
+        options: dict = {"parser_name": parser_name} if parser_name is not None else {}
+        if scanned:
+            options["ocr"] = True
         text = read_document_text(staged_path, on_progress=on_progress, **options) or ""
         if not text.strip():
             raise DocumentParseError(f"{staged_path.name} không có nội dung văn bản.")
         if on_progress is not None:
             on_progress(96, "Đang lưu kết quả parse")
         path = dataset_dir(dataset_id) / staged_path.name
-        document = SourceDocument(path=path, text=text, parser_name=get_parser_name(staged_path, parser_name))
+        document = SourceDocument(
+            path=path,
+            text=text,
+            parser_name=get_parser_name(staged_path, parser_name),
+            is_scanned=scanned,
+        )
         return self._save_parsed(document, staged_path=staged_path, dataset_id=dataset_id)
 
     def store_upload(
@@ -279,8 +288,12 @@ class IngestionPipeline:
         expiry_date: date | None = None,
         audiences: list[dict] | None = None,
         uploaded_by: str | None = None,
+        is_scanned: bool | None = None,
     ) -> dict:
-        """Lưu tệp và thông tin văn bản, chưa trích xuất. Admin bấm Parse sau."""
+        """Lưu tệp và thông tin văn bản, chưa trích xuất. Admin bấm Parse sau.
+
+        ``is_scanned``: cờ đặt tay từ form tải lên; None = để bước parse tự nhận diện.
+        """
         init_db()
         cleaned_title = title.strip()
         if not cleaned_title:
@@ -321,9 +334,11 @@ class IngestionPipeline:
                         "source": source_path,
                         "file_name": staged_path.name,
                         "size_bytes": size,
+                        **({"is_scanned_source": "manual"} if is_scanned is not None else {}),
                     },
                     source=cleaned_source,
                     is_official=is_official,
+                    is_scanned=bool(is_scanned),
                     issued_date=issued_date,
                     expiry_date=expiry_date,
                     uploaded_by=uploaded_by,
@@ -370,13 +385,22 @@ class IngestionPipeline:
         on_progress: ProgressCallback | None = None,
     ) -> dict:
         """Parse a file on disk; a new document needs ``dataset_id``, an existing one keeps its dataset."""
-        options = {"parser_name": parser_name} if parser_name is not None else {}
+        scanned = detect_scanned_pdf(path)
+        options: dict = {"parser_name": parser_name} if parser_name is not None else {}
+        if scanned:
+            # Bản scan: OCR cho riêng lượt này dù công tắc chung đang tắt.
+            options["ocr"] = True
         text = read_document_text(path, on_progress=on_progress, **options) or ""
         if not text.strip():
             raise DocumentParseError(f"{path.name} không có nội dung văn bản.")
         if on_progress is not None:
             on_progress(96, "Đang lưu kết quả parse")
-        document = SourceDocument(path=path, text=text, parser_name=get_parser_name(path, parser_name))
+        document = SourceDocument(
+            path=path,
+            text=text,
+            parser_name=get_parser_name(path, parser_name),
+            is_scanned=scanned,
+        )
         return self._save_parsed(document, document_id=document_id, dataset_id=dataset_id)
 
     def save_markdown(self, document_id: str, text: str, *, base_hash: str | None = None) -> dict | None:
@@ -1188,6 +1212,7 @@ def _document_record(
         content_hash=_content_hash(document.text),
         metadata=metadata,
         parsed_text=document.text,
+        is_scanned=document.is_scanned,
     )
 
 

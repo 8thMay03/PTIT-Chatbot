@@ -22,6 +22,8 @@ class SourceDocument:
     parser_name: str | None = None
     # text is a manual edit of the parser output rather than the output itself.
     markdown_edited: bool = False
+    # Bản scan do bước parse tự nhận diện (None = không kết luận được, giữ nguyên cờ tài liệu).
+    is_scanned: bool | None = None
 
 
 def load_documents(
