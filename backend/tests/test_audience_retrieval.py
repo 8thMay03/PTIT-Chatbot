@@ -104,11 +104,37 @@ def test_classify_follows_audience_conventions() -> None:
     # Nhiều dòng: mức tốt nhất thắng.
     assert classify(context, [_row("D22", None), _row(None, None)], student) == "general"
     assert classify(context, [_row("D22", None), _row("D21", "CN")], student) == "match"
+    # Dòng chung đứng TRƯỚC dòng khớp không được che mất "match" (bậc classify khác bậc sắp xếp).
+    assert classify(context, [_row(None, None), _row("D21", "CN")], student) == "match"
+    assert classify(context, [_row(None, None), _row("D21", None)], student) == "match"
+    assert classify(context, [_row(None, None), _row(None, "CN")], student) == "match"
     # Đích rỗng hẳn một trường: trường đó luôn qua nhưng không tạo "match".
     major_only = AudienceTarget(cohorts=frozenset(), major="CN")
     assert classify(context, [_row("D21", None)], major_only) == "general"
     assert classify(context, [_row(None, "CN")], major_only) == "match"
     assert classify(context, [_row(None, "AT")], major_only) == "mismatch"
+
+
+def test_classify_match_wins_over_general_regardless_of_row_order() -> None:
+    """AC-02 (match > general > mismatch) phải đúng với cả hai thứ tự dòng trong bảng."""
+    context = {"chunk_id": "c1", "document_id": "d1"}
+    student = AudienceTarget(cohorts=frozenset({"D21"}), major="CN")
+    general_row = _row(None, None)
+    matching_row = _row("D21", "CN")
+
+    assert classify(context, [general_row, matching_row], student) == "match"
+    assert classify(context, [matching_row, general_row], student) == "match"
+    # Dòng qua nhờ trường rỗng ("general") rồi mới tới dòng khớp: vẫn là "match".
+    cohort_only = AudienceTarget(cohorts=frozenset({"D21"}), major=None)
+    general_row = _row(None, "CN")  # trường đích rỗng (ngành) nên chỉ là "general"
+    assert classify(context, [general_row, _row("D21", None)], cohort_only) == "match"
+    assert classify(context, [_row("D21", None), general_row], cohort_only) == "match"
+    # Không có dòng khớp nào thì thứ tự không đổi kết quả.
+    assert classify(context, [_row(None, None), _row("D22", None)], student) == "general"
+    assert classify(context, [_row("D22", None), _row(None, None)], student) == "general"
+    # Chỉ có mismatch thì vẫn là mismatch, không phụ thuộc thứ tự.
+    assert classify(context, [_row("D22", None), _row("D21", "AT")], student) == "mismatch"
+    assert classify(context, [_row("D21", "AT"), _row("D22", None)], student) == "mismatch"
 
 
 def test_classify_uses_effective_rows_level() -> None:
@@ -325,20 +351,56 @@ def test_retriever_flag_off_ignores_target_and_loader(monkeypatch) -> None:
 
 def test_retriever_without_session_or_loader_does_not_touch_db(monkeypatch) -> None:
     monkeypatch.setattr(settings, "audience_priority_enabled", True)
+    calls: list[int] = []
 
-    def broken_factory():
+    def counting_factory():
+        calls.append(1)
         raise AssertionError("Không được mở session khi không có session factory")
 
-    retriever = Retriever(
-        embedding_model=FakeEmbedding(),
-        vector_store=FakeVectorStore([_chunk("c-1")]),
-        keyword_search=EmptyKeyword(),
-        session_factory=broken_factory,
-    )
-    # Không có document_id nào → bộ nạp mặc định không truy vấn gì.
+    # Không truyền session_factory, vector store cũng không có → không có bộ nạp nào.
+    retriever = _retriever([_chunk("c-1")])
     selected = retriever.retrieve("học phí", top_k=1, audience=STUDENT)
     assert [context["chunk_id"] for context in selected] == ["c-1"]
     assert selected[0]["audience_match"] == "general"
+
+    # Có session_factory nhưng không đoạn nào có document_id → vẫn không mở session.
+    # (Đếm lời gọi thay vì để ngoại lệ ném ra: `_annotate_audience` nuốt lỗi DB nên một
+    # AssertionError từ factory sẽ bị coi là "bảng audiences lỗi" và test thành dương tính giả.)
+    orphan_store = FakeVectorStore([_chunk("c-1", document_id="")], session_factory=counting_factory)
+    retriever = Retriever(
+        embedding_model=FakeEmbedding(),
+        vector_store=orphan_store,
+        keyword_search=EmptyKeyword(),
+    )
+    selected = retriever.retrieve("học phí", top_k=1, audience=STUDENT)
+    assert [context["chunk_id"] for context in selected] == ["c-1"]
+    assert selected[0]["audience_match"] == "general"
+    assert calls == [], "Không đoạn nào có document_id thì không được mượn kết nối DB"
+
+
+def test_make_audience_loader_skips_session_when_no_document_id() -> None:
+    from app.retrieval.audience import make_audience_loader
+
+    calls: list[int] = []
+
+    def counting_factory():
+        calls.append(1)
+        raise AssertionError("Không được mở session khi không có document_id")
+
+    loader = make_audience_loader(counting_factory)
+
+    assert loader([]) == {}
+    assert loader([{"chunk_id": "c-1"}, {"chunk_id": "c-2", "document_id": None}]) == {}
+    assert calls == []
+
+
+def test_retriever_with_target_and_no_candidates_never_calls_loader(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "audience_priority_enabled", True)
+    calls: list = []
+    loader = _rows_loader({}, calls)
+
+    assert _retriever([], loader=loader).retrieve("học phí", top_k=4, audience=STUDENT) == []
+    assert calls == [], "Tập ứng viên rỗng thì không cần đọc bảng audiences"
 
 
 def test_retriever_default_loader_uses_vector_store_session_factory(monkeypatch) -> None:

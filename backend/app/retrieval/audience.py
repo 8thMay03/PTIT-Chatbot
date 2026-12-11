@@ -27,6 +27,11 @@ MISMATCH = "mismatch"
 # (RRF/reranker/round-robin); chỉ hạ đoạn của khóa/ngành khác xuống cuối.
 _LEVEL_ORDER = {MATCH: 0, GENERAL: 0, MISMATCH: 1}
 
+# Bậc riêng cho ``classify``: khác ``_LEVEL_ORDER`` ở chỗ ``general`` phải THUA ``match``
+# (AC-02: match > general > mismatch). Dùng chung bảng có ``general == match`` thì dòng
+# ``(None, None)`` đứng trước dòng khớp sẽ giữ ``best = general`` và che mất ``match``.
+_CLASSIFY_RANK = {MATCH: 0, GENERAL: 1, MISMATCH: 2}
+
 # Khóa trong miền năm của dữ liệu (2015..2035): D20, K2021, "khóa 22". Biên ``(?!\w)`` chặn
 # ``D21x``; ``(?!-[a-z]{2})`` chặn hậu tố chữ của mã biểu mẫu như ``D21-TS``/``D20-LT`` nhưng
 # vẫn nhận ``D21-D22`` (``-D`` rồi tới chữ số nên không khớp hai chữ cái).
@@ -162,13 +167,18 @@ def build_target(user_context: object | None, query: str) -> AudienceTarget | No
     return AudienceTarget(cohorts=cohorts, major=major, cohort_source="profile")
 
 
+def _document_ids(contexts: Iterable[dict]) -> list[str]:
+    """``document_id`` phân biệt của tập ứng viên; rỗng khi không đoạn nào có ``document_id``."""
+    return sorted({str(context["document_id"]) for context in contexts if context.get("document_id")})
+
+
 def load_audiences(session: object, contexts: Iterable[dict]) -> dict[str, list[dict]]:
     """Nạp mọi dòng ``audiences`` của các tài liệu trong tập ứng viên, gom theo ``document_id``.
 
     Một truy vấn cho cả lượt truy xuất (dùng chỉ mục ``ix_audiences_document``). Đoạn không có
     ``document_id`` bị bỏ qua; không đoạn nào có ``document_id`` thì không truy vấn.
     """
-    document_ids = sorted({str(context["document_id"]) for context in contexts if context.get("document_id")})
+    document_ids = _document_ids(contexts)
     if not document_ids:
         return {}
 
@@ -190,9 +200,15 @@ def load_audiences(session: object, contexts: Iterable[dict]) -> dict[str, list[
 
 
 def make_audience_loader(session_factory: Callable[[], object]) -> Callable[[list[dict]], dict[str, list[dict]]]:
-    """Bộ nạp ``audiences`` mặc định của ``Retriever``: mở một session cho mỗi lượt truy xuất."""
+    """Bộ nạp ``audiences`` mặc định của ``Retriever``: mở một session cho mỗi lượt truy xuất.
+
+    Không đoạn nào có ``document_id`` (hoặc tập ứng viên rỗng) thì trả rỗng luôn, không mượn kết
+    nối DB vô ích.
+    """
 
     def loader(contexts: list[dict]) -> dict[str, list[dict]]:
+        if not _document_ids(contexts):
+            return {}
         with session_factory() as session:  # type: ignore[union-attr]
             return load_audiences(session, contexts)
 
@@ -242,7 +258,9 @@ def classify(context: dict, rows: Iterable[dict], target: AudienceTarget) -> str
     best = MISMATCH
     for row in effective:
         level = _row_level(row, target)
-        if _LEVEL_ORDER[level] < _LEVEL_ORDER[best]:
+        # Bậc của classify, KHÔNG dùng _LEVEL_ORDER (ở đó general == match nên dòng chung
+        # đứng trước sẽ che mất dòng khớp).
+        if _CLASSIFY_RANK[level] < _CLASSIFY_RANK[best]:
             best = level
         if best == MATCH:
             break
