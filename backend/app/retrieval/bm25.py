@@ -116,15 +116,21 @@ class BM25Search:
     def _inactive_document_ids(self) -> set[str]:
         """Tài liệu đã bị thay, đã xóa mềm hoặc đã quá hạn tính tới hôm nay.
 
-        Đọc lại từ DB mỗi lượt tìm (một truy vấn id, có chỉ mục) vì chỉ mục BM25 dựng từ ảnh
-        chụp trong bộ nhớ: nếu chỉ lọc lúc dựng, tài liệu vừa xóa mềm vẫn được trích dẫn cho tới
-        lần hủy chỉ mục kế tiếp. Bỏ qua lỗi DB thì chỉ mục tự xử lý theo ảnh chụp (như trước).
+        Đọc lại từ DB mỗi lượt tìm vì chỉ mục BM25 dựng từ ảnh chụp trong bộ nhớ: nếu chỉ lọc lúc
+        dựng, tài liệu vừa xóa mềm vẫn được trích dẫn cho tới lần hủy chỉ mục kế tiếp. Chỉ hỏi trạng
+        thái của tài liệu **có trong chỉ mục** (không quét cả bảng): tài liệu ngoài chỉ mục vốn
+        không trả về được nên không cần biết trạng thái. Bỏ qua lỗi DB thì dùng ảnh chụp lúc dựng.
         """
+        document_ids = {str(chunk["document_id"]) for chunk in self._chunks if chunk.get("document_id")}
+        if not document_ids:
+            return set()
         today = today_vn()
         try:
             with SessionLocal() as session:
                 rows = session.execute(
-                    select(Document.id, Document.status, Document.expiry_date)
+                    select(Document.id, Document.status, Document.expiry_date).where(
+                        Document.id.in_(document_ids)
+                    )
                 ).all()
         except Exception:  # noqa: BLE001 - truy xuất vẫn phải chạy khi DB không đọc được
             logger.warning("Không đọc được trạng thái tài liệu; chỉ mục dùng ảnh chụp lúc dựng.")
