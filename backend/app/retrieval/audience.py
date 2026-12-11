@@ -19,17 +19,17 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from app.core.config import settings
+from app.retrieval.priority import order_contexts
+
 MATCH = "match"
 GENERAL = "general"
 MISMATCH = "mismatch"
 
-# Thứ hạng khi sắp xếp: đoạn khớp và đoạn áp dụng chung giữ nguyên thứ tự liên quan gốc
-# (RRF/reranker/round-robin); chỉ hạ đoạn của khóa/ngành khác xuống cuối.
-_LEVEL_ORDER = {MATCH: 0, GENERAL: 0, MISMATCH: 1}
-
-# Bậc riêng cho ``classify``: khác ``_LEVEL_ORDER`` ở chỗ ``general`` phải THUA ``match``
-# (AC-02: match > general > mismatch). Dùng chung bảng có ``general == match`` thì dòng
-# ``(None, None)`` đứng trước dòng khớp sẽ giữ ``best = general`` và che mất ``match``.
+# Bậc riêng cho ``classify``: ``general`` phải THUA ``match`` (AC-02: match > general > mismatch).
+# Bảng bậc dùng khi sắp xếp nằm ở ``app.retrieval.priority`` (ở đó general == match để không đè thứ
+# tự liên quan gốc); dùng chung bảng đó thì dòng ``(None, None)`` đứng trước dòng khớp sẽ giữ
+# ``best = general`` và che mất ``match``.
 _CLASSIFY_RANK = {MATCH: 0, GENERAL: 1, MISMATCH: 2}
 
 # Khóa trong miền năm của dữ liệu (2015..2035): D20, K2021, "khóa 22". Biên ``(?!\w)`` chặn
@@ -290,13 +290,18 @@ def annotate(contexts: list[dict], rows_by_document: dict[str, list[dict]], targ
 
 
 def prioritize(contexts: list[dict]) -> list[dict]:
-    """Đưa đoạn ``mismatch`` xuống sau đoạn ``match``/``general``, sắp xếp ổn định.
+    """Ưu tiên đối tượng áp dụng (khóa chính) và văn bản chính thức (khóa phụ).
 
-    Không đẩy ``match`` lên trên ``general`` để không đè thứ tự liên quan của RRF/reranker.
-    Đoạn thiếu nhãn (không có đích so khớp) coi như ``general`` nên gọi trên tập không có
-    ``mismatch`` là no-op.
+    Chỉ là một lời gọi ``priority.order_contexts`` để mọi đường ưu tiên của lượt dùng chung một
+    quy tắc: đoạn khớp/áp dụng chung đứng trước đoạn của khóa, ngành khác, và trong mỗi nhóm thì
+    đoạn từ văn bản chính thức đứng trước. Không đẩy ``match`` lên trên ``general`` để không đè thứ
+    tự liên quan của RRF/reranker; tắt ``OFFICIAL_PRIORITY_ENABLED`` thì chỉ còn bước đối tượng.
     """
-    return sorted(contexts, key=lambda context: _LEVEL_ORDER.get(context.get("audience_match"), 0))
+    return order_contexts(
+        contexts,
+        official=settings.official_priority_enabled,
+        audience=True,
+    )
 
 
 def has_mismatch(contexts: Iterable[dict]) -> bool:
