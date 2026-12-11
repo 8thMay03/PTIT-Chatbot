@@ -7,6 +7,8 @@ giá trị mặc định, và ``heuristic``/provider API vẫn chọn được t
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -85,11 +87,16 @@ def test_switching_to_uncalibrated_cross_encoder_drops_the_signal(monkeypatch, r
     monkeypatch.setattr(settings, "reranker_model", "unit-test/missing-model")
     monkeypatch.setattr(settings, "retrieval_min_rerank_score", None)
     monkeypatch.setattr(settings, "embedding_model", "text-embedding-3-small")
+    # `_warn_once` nhớ khoá đã cảnh báo; xoá để lần gọi này thật sự phát cảnh báo.
+    monkeypatch.setattr(confidence, "_warned", set())
 
-    gate = confidence.thresholds_from_settings()
+    with caplog.at_level(logging.WARNING, logger="app.generation.confidence"):
+        gate = confidence.thresholds_from_settings()
 
     assert gate.rerank_source == "uncalibrated"
     assert gate.min_rerank_score is None
+    messages = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert any("unit-test/missing-model" in message for message in messages), messages
 
 
 def test_stored_heuristic_override_wins_the_new_default(config_store_db, restore_settings) -> None:

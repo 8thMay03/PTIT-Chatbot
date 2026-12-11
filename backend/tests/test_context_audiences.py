@@ -139,13 +139,18 @@ def test_chain_annotates_contexts_with_document_info_and_effective_rows(monkeypa
 
 def test_chain_prompt_keeps_working_when_document_info_read_fails(monkeypatch) -> None:
     _quiet(monkeypatch)
+    calls: list[list[dict]] = []
 
     def failing_loader(contexts):
+        calls.append(list(contexts))
         raise RuntimeError("bảng audiences hỏng")
 
     result = _chain([STRONG_CONTEXT], failing_loader).retrieve_context("Học phí?")
 
     prompt = build_context_prompt("Học phí?", result["contexts"])
+    # Lỗi đọc bị nuốt có chủ ý, nhưng bộ nạp **phải được gọi**: nếu `_annotate_context_info`
+    # biến mất thì test cũ vẫn xanh vì nó chỉ khẳng định dòng đối tượng không có.
+    assert calls and calls[0][0]["chunk_id"] == STRONG_CONTEXT["chunk_id"]
     # Không có dòng đối tượng áp dụng (không đọc được), nhưng prompt vẫn dựng được.
     assert "Nội dung: Học phí thu theo số tín chỉ đăng ký." in prompt
     assert "Đối tượng áp dụng" not in prompt

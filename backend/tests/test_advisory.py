@@ -81,10 +81,11 @@ def test_advisory_respects_the_flag(monkeypatch) -> None:
     assert build_advisory("Học phí bao nhiêu?", [CONTEXT], ANSWERED) is None
 
 
-def test_advisory_does_not_depend_on_the_flag_value_being_truthy_string(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "advisory_enabled", True)
+def test_advisory_is_on_by_default(monkeypatch) -> None:
+    """Mặc định trong code là bật, để bảng 3.5.3 đo được "tắt khuyến cáo" như một thí nghiệm."""
+    from app.core.config import Settings
 
-    assert build_advisory("Học phí bao nhiêu?", [CONTEXT], ANSWERED) == ADVISORY
+    assert Settings.model_fields["advisory_enabled"].default is True
 
 
 # ==========================================

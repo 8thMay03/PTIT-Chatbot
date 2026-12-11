@@ -7,8 +7,10 @@ chi tiết truy vấn hay danh sách trạng thái nội bộ.
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
-from sqlalchemy import create_engine, select
+import pytest
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -42,6 +44,68 @@ def test_supersedes_index_excludes_deleted_replacements() -> None:
     """Bản thay đã xóa mềm không chiếm suất của chỉ mục duy nhất `supersedes_id` (migration 0016)."""
     index = next(item for item in Document.__table__.indexes if item.name == "uq_documents_supersedes")
     assert str(index.dialect_options["postgresql"]["where"]) == "supersedes_id IS NOT NULL AND status <> 'deleted'"
+
+
+def test_migration_0016_actually_allows_deleted_rows_and_shared_supersedes(tmp_path: Path) -> None:
+    """Kiểm **CSDL sau migration**, không phải model: nếu 0016 sai thì test này phải đỏ.
+
+    Hai điều 0016 hứa: ``deleted`` lại là trạng thái hợp lệ, và một bản đã xóa mềm không chiếm
+    suất duy nhất của ``supersedes_id`` (để bản cũ nhận được bản thay mới).
+    """
+    from alembic import command
+    from alembic.config import Config
+
+    db_url = f"sqlite:///{(tmp_path / 'mig0016.db').as_posix()}"
+    cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    cfg.attributes["configure_logger"] = False
+    command.upgrade(cfg, "0016_khoi_phuc_xoa_mem")
+
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO knowledge_groups (id, name, is_enabled, department, is_default, cache_epoch) "
+                "VALUES ('g1', 'Nhom', 1, '', 0, 0)"
+            )
+        )
+
+        def insert(document_id: str, status: str, supersedes: str | None = None) -> None:
+            conn.execute(
+                text(
+                    "INSERT INTO documents "
+                    "(id, group_id, storage_path, file_name, content_hash, status, is_official, "
+                    "is_scanned, version, issued_date, supersedes_id) "
+                    "VALUES (:id, 'g1', :path, :name, :hash, :status, 1, 0, 1, '2026-01-01', :supersedes)"
+                ),
+                {
+                    "id": document_id,
+                    "path": f"data/{document_id}.md",
+                    "name": f"{document_id}.md",
+                    "hash": f"hash-{document_id}",
+                    "status": status,
+                    "supersedes": supersedes,
+                },
+            )
+
+        insert("old", "active")
+        # 1) `deleted` phải lọt qua ck_documents_status.
+        insert("gone", "deleted", supersedes="old")
+        # 2) Bản thay đã xóa mềm không chặn bản thay mới cùng supersedes_id.
+        insert("new", "processing", supersedes="old")
+
+    # Bản còn hiệu lực thứ hai cho cùng `old` thì vẫn bị chặn (chỉ mục vẫn duy nhất).
+    with pytest.raises(IntegrityError):
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO documents "
+                    "(id, group_id, storage_path, file_name, content_hash, status, is_official, "
+                    "is_scanned, version, issued_date, supersedes_id) "
+                    "VALUES ('new2', 'g1', 'data/new2.md', 'new2.md', 'h2', 'processing', 1, 0, 1, "
+                    "'2026-01-01', 'old')"
+                )
+            )
 
 
 def _factory():
