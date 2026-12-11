@@ -26,7 +26,7 @@ export function ExperimentFlagsCard({ config, onChange }: Props) {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[14px] font-medium leading-snug text-foreground">{row.label}</div>
-                    <div className="mt-0.5 font-mono text-[11.5px] text-muted-foreground">{row.name}</div>
+                    <div className="mt-0.5 text-[11.5px] text-muted-foreground">{row.name}</div>
                   </div>
                   {row.kind === "flag" ? (
                     <Switch

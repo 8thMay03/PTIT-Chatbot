@@ -253,7 +253,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
 
     const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
     expect(sheet.textContent).toContain("Sửa thông tin tài liệu");
-    expect(sheet.querySelector<HTMLSelectElement>("select")!.value).toBe("Phòng Giáo vụ");
+    expect(sheet.querySelector('button[aria-label="Nguồn ban hành"]')?.textContent).toContain("Phòng Giáo vụ");
   });
 
   it("chuyển tài liệu sang nhóm khác gọi POST /documents/move", async () => {
@@ -267,12 +267,17 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
 
     const dialog = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
     expect(dialog.textContent).toContain("Chuyển sang nhóm khác");
-    const select = dialog.querySelector<HTMLSelectElement>("select")!;
-    // Nhóm hiện tại không nằm trong danh sách đích.
-    expect([...select.options].map((option) => option.value)).not.toContain("g1");
+    const trigger = dialog.querySelector<HTMLButtonElement>('button[aria-label="Nhóm đích"]')!;
     await act(async () => {
-      select.value = "g2";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    const options = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')];
+    // Nhóm hiện tại không nằm trong danh sách đích.
+    expect(options.map((option) => option.textContent?.trim())).not.toContain("Đào tạo");
+    const targetOption = options.find((option) => option.textContent?.includes("Học phí"))!;
+    await act(async () => {
+      targetOption.click();
     });
     await act(async () => {
       buttonByText(dialog, "Chuyển nhóm")!.click();

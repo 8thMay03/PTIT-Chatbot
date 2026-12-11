@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import type { DocumentItem, KnowledgeGroup } from "@/api/types";
@@ -69,23 +70,19 @@ export function MoveDocumentDialog({
         </DialogHeader>
         <div className="space-y-1.5">
           <Label htmlFor={selectId}>Nhóm đích</Label>
-          <select
-            id={selectId}
-            value={target}
-            onChange={(event) => setTarget(event.target.value)}
-            disabled={busy}
-            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <option value="" disabled>
-              Chọn nhóm đích
-            </option>
-            {options.map((group) => (
-              <option key={group.id} value={group.id}>
-                {group.name}
-                {group.is_enabled ? "" : " (đang tắt)"}
-              </option>
-            ))}
-          </select>
+          <Select value={target} onValueChange={setTarget} disabled={busy}>
+            <SelectTrigger id={selectId} aria-label="Nhóm đích" className="w-full">
+              <SelectValue placeholder="Chọn nhóm đích" />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((group) => (
+                <SelectItem key={group.id} value={group.id}>
+                  {group.name}
+                  {group.is_enabled ? "" : " (đang tắt)"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         {error ? <ErrorAlert message={error} /> : null}
         <DialogFooter>

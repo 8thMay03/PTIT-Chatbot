@@ -2,11 +2,12 @@ import { useId } from "react";
 import { Loader2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ModelRegistry, QueryReasoningEffort } from "@/api/types";
 import { runningModel } from "@/apps/admin/lib/modelCatalog";
 
-// Giá trị rỗng của <select>: profile → dùng model trả lời; mức suy luận → không gửi.
-const NONE_VALUE = "";
+// Giá trị mặc định cho Radix Select (không cho SelectItem value rỗng).
+const NONE_VALUE = "__default__";
 
 const EFFORT_OPTIONS: { value: QueryReasoningEffort | typeof NONE_VALUE; label: string }[] = [
   { value: "none", label: "Tắt suy luận (khuyến nghị)" },
@@ -15,9 +16,6 @@ const EFFORT_OPTIONS: { value: QueryReasoningEffort | typeof NONE_VALUE; label: 
   { value: "high", label: "Cao" },
   { value: NONE_VALUE, label: "Để mô hình tự quyết" },
 ];
-
-const SELECT_CLASS =
-  "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60";
 
 /**
  * Thẻ "Mô hình xử lý truy vấn": hồ sơ LLM và mức suy luận cho sửa câu, viết lại truy vấn, phân rã câu
@@ -54,37 +52,49 @@ export function QueryLlmCard({
       <CardContent className="grid gap-4 sm:grid-cols-2">
         <div className="grid content-start gap-1.5">
           <Label htmlFor={`${uid}-profile`}>Hồ sơ LLM</Label>
-          <select
-            id={`${uid}-profile`}
-            className={SELECT_CLASS}
+          <Select
             value={selection.profile_id ?? NONE_VALUE}
             disabled={saving}
-            onChange={(e) => onChange(e.target.value || null, selection.reasoning_effort)}
+            onValueChange={(value) => onChange(value === NONE_VALUE ? null : value, selection.reasoning_effort)}
           >
-            <option value={NONE_VALUE}>{chatLabel}</option>
-            {profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.model ? `${profile.name} · ${profile.model}` : profile.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id={`${uid}-profile`} aria-label="Hồ sơ LLM" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE_VALUE}>{chatLabel}</SelectItem>
+              {profiles.map((profile) => (
+                <SelectItem key={profile.id} value={profile.id}>
+                  {profile.model ? `${profile.name} · ${profile.model}` : profile.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="grid content-start gap-1.5">
           <Label htmlFor={`${uid}-effort`}>Mức suy luận</Label>
-          <select
-            id={`${uid}-effort`}
-            className={SELECT_CLASS}
+          <Select
             value={selection.reasoning_effort ?? NONE_VALUE}
             disabled={saving}
-            aria-describedby={`${uid}-effort-hint`}
-            onChange={(e) => onChange(selection.profile_id, (e.target.value || null) as QueryReasoningEffort | null)}
+            onValueChange={(value) =>
+              onChange(selection.profile_id, (value === NONE_VALUE ? null : value) as QueryReasoningEffort | null)
+            }
           >
-            {EFFORT_OPTIONS.map((option) => (
-              <option key={option.value || "auto"} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              id={`${uid}-effort`}
+              aria-label="Mức suy luận"
+              aria-describedby={`${uid}-effort-hint`}
+              className="w-full"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {EFFORT_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <p id={`${uid}-effort-hint`} className="text-xs text-muted-foreground">
             Mô hình không hỗ trợ tham số này thì tự gọi lại không kèm nó.
           </p>

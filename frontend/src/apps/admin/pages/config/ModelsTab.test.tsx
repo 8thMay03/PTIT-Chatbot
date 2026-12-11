@@ -315,11 +315,8 @@ describe("ModelsTab", () => {
     });
     expect(editor.textContent).not.toContain("Ô khoá trống nên dùng khoá đã lưu.");
 
-    const providerSelect = editor.querySelector("select")!;
-    await act(async () => {
-      providerSelect.value = "sentence-transformers";
-      providerSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    const providerSelect = editor.querySelector<HTMLButtonElement>('button[aria-label="Nhà cung cấp"]')!;
+    await choose(providerSelect, "Sentence-Transformers");
     expect(buttonByText(editor, "Kiểm tra kết nối")).toBeUndefined();
     expect(editor.textContent).toContain("không kiểm tra kết nối qua API được");
   });
@@ -335,11 +332,8 @@ describe("ModelsTab", () => {
     });
     const editor = await dialog();
     expect(mockModels.listProviderModels).not.toHaveBeenCalled();
-    const providerSelect = editor.querySelector("select")!;
-    await act(async () => {
-      providerSelect.value = "ollama";
-      providerSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    const providerSelect = editor.querySelector<HTMLButtonElement>('button[aria-label="Nhà cung cấp"]')!;
+    await choose(providerSelect, "Ollama");
 
     expect(mockModels.listProviderModels).toHaveBeenCalledTimes(1);
     expect(mockModels.listProviderModels.mock.calls[0][0]).toEqual({
@@ -411,11 +405,8 @@ describe("ModelsTab", () => {
     });
     const editor = await dialog();
     expect(editor.querySelector('[data-provider-logo="openai"]')).not.toBeNull();
-    const providerSelect = editor.querySelector("select")!;
-    await act(async () => {
-      providerSelect.value = "gemini";
-      providerSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    const providerSelect = editor.querySelector<HTMLButtonElement>('button[aria-label="Nhà cung cấp"]')!;
+    await choose(providerSelect, "Google Gemini");
     expect(editor.querySelector('[data-provider-logo="gemini"]')).not.toBeNull();
     expect(buttonByText(editor, "Thêm hồ sơ")!.disabled).toBe(false);
     await act(async () => {
@@ -432,25 +423,43 @@ describe("ModelsTab", () => {
     return container.querySelector<HTMLElement>(`[aria-labelledby="${title.id}"]`)!;
   }
 
-  async function choose(select: HTMLSelectElement, value: string) {
+  async function openSelect(trigger: HTMLElement): Promise<HTMLElement[]> {
     await act(async () => {
-      select.value = value;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    return [...document.body.querySelectorAll<HTMLElement>('[role="option"]')];
+  }
+
+  async function choose(trigger: HTMLElement, label: string) {
+    const options = await openSelect(trigger);
+    const item = options.find((el) => el.textContent?.includes(label));
+    if (!item) throw new Error(`Không thấy lựa chọn "${label}"`);
+    await act(async () => {
+      item.click();
     });
   }
 
   it("thẻ xử lý truy vấn: mặc định dùng mô hình trả lời, chọn hồ sơ thì lưu ngay và khoá nút xóa", async () => {
     await renderTab(makeRegistry({ query_llm: { profile_id: null, reasoning_effort: "none" } }));
     const card = queryCard();
-    const [profileSelect, effortSelect] = [...card.querySelectorAll("select")];
-    expect(profileSelect.value).toBe("");
-    expect(profileSelect.options[0].textContent).toBe("Dùng mô hình trả lời (qwen3:8b)");
-    expect([...profileSelect.options].map((option) => option.value)).toEqual(["", "llm-qwen", "llm-gpt"]);
-    expect(effortSelect.value).toBe("none");
+    const profileSelect = card.querySelector<HTMLButtonElement>('button[aria-label="Hồ sơ LLM"]')!;
+    const effortSelect = card.querySelector<HTMLButtonElement>('button[aria-label="Mức suy luận"]')!;
+    expect(profileSelect.textContent).toContain("Dùng mô hình trả lời (qwen3:8b)");
+    const profileOptions = (await openSelect(profileSelect)).map((el) => el.textContent?.trim());
+    expect(profileOptions).toEqual([
+      "Dùng mô hình trả lời (qwen3:8b)",
+      "Qwen3 8B · qwen3:8b",
+      "GPT-4o mini · gpt-4o-mini",
+    ]);
+    await act(async () => {
+      profileSelect.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(effortSelect.textContent).toContain("Tắt suy luận (khuyến nghị)");
     expect(rowOf(container, "GPT-4o mini").textContent).not.toContain("Xử lý truy vấn");
 
     mockModels.setQueryLlm.mockResolvedValue(makeRegistry({ query_llm: { profile_id: "llm-gpt", reasoning_effort: "none" } }));
-    await choose(profileSelect, "llm-gpt");
+    await choose(profileSelect, "GPT-4o mini");
 
     expect(mockModels.setQueryLlm).toHaveBeenCalledWith("llm-gpt", "none");
     await vi.waitFor(() => expect(rowOf(container, "GPT-4o mini").textContent).toContain("Xử lý truy vấn"));
@@ -461,19 +470,19 @@ describe("ModelsTab", () => {
 
   it("thẻ xử lý truy vấn: đổi mức suy luận giữ hồ sơ; lỗi lưu thì báo và giữ lựa chọn cũ", async () => {
     await renderTab(makeRegistry({ query_llm: { profile_id: "llm-gpt", reasoning_effort: "none" } }));
-    const effortSelect = queryCard().querySelectorAll("select")[1];
+    const effortSelect = () => queryCard().querySelector<HTMLButtonElement>('button[aria-label="Mức suy luận"]')!;
 
     mockModels.setQueryLlm.mockResolvedValue(makeRegistry({ query_llm: { profile_id: "llm-gpt", reasoning_effort: null } }));
-    await choose(effortSelect, "");
+    await choose(effortSelect(), "Để mô hình tự quyết");
     expect(mockModels.setQueryLlm).toHaveBeenCalledWith("llm-gpt", null);
-    await vi.waitFor(() => expect(queryCard().querySelectorAll("select")[1].value).toBe(""));
+    await vi.waitFor(() => expect(effortSelect().textContent).toContain("Để mô hình tự quyết"));
 
     mockModels.setQueryLlm.mockRejectedValue(new ApiError({ status: 422, detail: "Mức suy luận không hợp lệ." }));
-    await choose(queryCard().querySelectorAll("select")[1], "low");
+    await choose(effortSelect(), "Thấp");
     await vi.waitFor(() =>
       expect(mockNotify.error).toHaveBeenCalledWith("Không đổi được mô hình xử lý truy vấn", "Mức suy luận không hợp lệ.")
     );
-    expect(queryCard().querySelectorAll("select")[1].value).toBe("");
+    expect(effortSelect().textContent).toContain("Để mô hình tự quyết");
   });
 });
 

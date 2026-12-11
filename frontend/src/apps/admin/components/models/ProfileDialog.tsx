@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { notify } from "@/lib/notify";
 import { models as modelsApi } from "@/api/admin";
@@ -214,19 +215,23 @@ export function ProfileDialog({
             <Label htmlFor={`${uid}-provider`}>Nhà cung cấp</Label>
             <div className="flex items-center gap-2">
             <ProviderLogo provider={form.provider} size={36} />
-            <select
-              id={`${uid}-provider`}
-              value={form.provider}
-              onChange={(e) => changeProvider(e.target.value)}
-              aria-describedby={`${uid}-provider-hint`}
-              className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              {PROVIDERS[kind].map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+            <Select value={form.provider} onValueChange={changeProvider}>
+              <SelectTrigger
+                id={`${uid}-provider`}
+                aria-label="Nhà cung cấp"
+                aria-describedby={`${uid}-provider-hint`}
+                className="w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PROVIDERS[kind].map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             </div>
             <p id={`${uid}-provider-hint`} className="text-xs text-muted-foreground">
               Đổi nhà cung cấp sẽ bỏ giá trị của các trường không còn dùng.
@@ -264,7 +269,7 @@ export function ProfileDialog({
                     min={field === "dimension" ? 1 : undefined}
                     inputMode={field === "dimension" ? "numeric" : undefined}
                     placeholder={spec?.placeholders?.[field] ?? PLACEHOLDERS[field]}
-                    className={cn(isModel || field === "base_url" ? "font-mono text-[13px]" : undefined)}
+                    className={cn(isModel || field === "base_url" ? "text-[13px]" : undefined)}
                   />
                   {canList ? (
                     <Button
@@ -323,7 +328,7 @@ export function ProfileDialog({
                 <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-amber-300/70 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-950">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" />
                   <span>
-                    Máy chủ chưa đặt <code className="font-mono">CONFIG_ENCRYPTION_KEY</code> nên không lưu được khoá. Khoá vừa nhập chỉ dùng để kiểm tra kết
+                    Máy chủ chưa đặt <code>CONFIG_ENCRYPTION_KEY</code> nên không lưu được khoá. Khoá vừa nhập chỉ dùng để kiểm tra kết
                     nối; xóa khoá hoặc đặt biến này trước khi lưu.
                   </span>
                 </div>
@@ -412,7 +417,7 @@ function ModelChoices({ list, value, onPick }: { list: ModelList; value: string;
                 aria-pressed={picked}
                 onClick={() => onPick(model)}
                 className={cn(
-                  "min-h-8 rounded-md border px-2.5 font-mono text-xs transition-colors",
+                  "min-h-8 rounded-md border px-2.5 text-xs transition-colors",
                   picked
                     ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]"
                     : "border-input bg-background hover:bg-muted"
@@ -447,7 +452,7 @@ function TestResult({ result }: { result: ConnectionTestResult }) {
         </p>
         {result.message ? <p>{result.message}</p> : null}
         {result.sample_output ? (
-          <p className="break-words font-mono text-xs opacity-80">Mẫu: {result.sample_output}</p>
+          <p className="break-words text-xs opacity-80">Mẫu: {result.sample_output}</p>
         ) : null}
       </div>
     </div>

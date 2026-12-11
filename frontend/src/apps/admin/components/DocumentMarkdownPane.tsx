@@ -215,7 +215,7 @@ export function DocumentMarkdownPane({
           onChange={(event) => setDraft(event.target.value)}
           disabled={saving}
           spellCheck={false}
-          className="min-h-[420px] flex-1 resize-y rounded-none border-0 font-mono text-[13px] leading-relaxed shadow-none focus-visible:ring-0"
+          className="min-h-[420px] flex-1 resize-y rounded-none border-0 text-[13px] leading-relaxed shadow-none focus-visible:ring-0"
         />
       ) : (
         <div ref={scrollRef} className="max-h-[70vh] flex-1 overflow-auto px-4 py-3">

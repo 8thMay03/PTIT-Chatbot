@@ -43,10 +43,6 @@ function MetaLine({ children }: { children: ReactNode }) {
   return <p className="text-xs leading-[18px] break-words text-muted-foreground [overflow-wrap:anywhere]">{children}</p>;
 }
 
-function Mono({ children }: { children: ReactNode }) {
-  return <span className="font-mono">{children}</span>;
-}
-
 /** Thẻ một loại mô hình: các hồ sơ, kích hoạt/sửa/xóa tại chỗ. */
 export function KindCard({
   kind,
@@ -105,25 +101,10 @@ export function KindCard({
                 meta={
                   <MetaLine>
                     {providerLabel(kind, profile.provider)}
-                    {profile.model ? (
-                      <>
-                        {" · "}
-                        <Mono>{profile.model}</Mono>
-                      </>
-                    ) : null}
-                    {profile.deployment_name ? (
-                      <>
-                        {" · "}
-                        <Mono>{profile.deployment_name}</Mono>
-                      </>
-                    ) : null}
+                    {profile.model ? <> · {profile.model}</> : null}
+                    {profile.deployment_name ? <> · {profile.deployment_name}</> : null}
                     {profile.dimension != null ? <> · {profile.dimension} chiều</> : null}
-                    {profile.base_url || profile.endpoint ? (
-                      <>
-                        {" · "}
-                        <Mono>{profile.base_url || profile.endpoint}</Mono>
-                      </>
-                    ) : null}
+                    {profile.base_url || profile.endpoint ? <> · {profile.base_url || profile.endpoint}</> : null}
                   </MetaLine>
                 }
                 badges={

@@ -29,6 +29,7 @@
   --shadow-md: var(--v2-shadow-md);
   --shadow-lg: var(--v2-shadow-lg);
   --font-sans: var(--font-v2);
+  --font-mono: var(--font-v2);
 }
 
 @layer base {

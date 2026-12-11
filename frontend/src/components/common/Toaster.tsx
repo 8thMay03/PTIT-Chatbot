@@ -41,6 +41,7 @@ export function Toaster(props: ToasterProps) {
           "--normal-text": "var(--foreground)",
           "--normal-border": "var(--ui-border)",
           "--border-radius": "var(--v2-radius-lg)",
+          fontFamily: "var(--font-v2)",
         } as CSSProperties
       }
       {...props}

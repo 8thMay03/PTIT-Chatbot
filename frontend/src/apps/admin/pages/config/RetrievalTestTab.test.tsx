@@ -49,11 +49,10 @@ function result(overrides: Partial<RetrievalTestResult> = {}): RetrievalTestResu
   };
 }
 
-function setValue(el: HTMLTextAreaElement | HTMLSelectElement, value: string) {
+function setValue(el: HTMLTextAreaElement, value: string) {
   act(() => {
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLSelectElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
-    el.dispatchEvent(new Event(el instanceof HTMLTextAreaElement ? "input" : "change", { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
@@ -80,7 +79,7 @@ describe("RetrievalTestTab", () => {
     await act(async () => {
       root.render(<RetrievalTestTab />);
     });
-    await vi.waitFor(() => expect(container.querySelectorAll("option")).toHaveLength(2));
+    await vi.waitFor(() => expect(mockGroups.list).toHaveBeenCalled());
     setValue(container.querySelector("textarea")!, "học phí");
   });
 
@@ -165,7 +164,21 @@ describe("RetrievalTestTab", () => {
 
   it("chọn một nhóm thì gửi dataset_ids của nhóm đó", async () => {
     mockRetrieval.test.mockResolvedValue(result());
-    setValue(container.querySelector("select")!, "g1");
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Nhóm tri thức"]')!;
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    const option = await vi.waitFor(() => {
+      const found = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (el) => el.textContent?.trim() === "Học phí"
+      );
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await act(async () => {
+      option.click();
+    });
 
     await run();
 
