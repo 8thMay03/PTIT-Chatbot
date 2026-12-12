@@ -13,6 +13,7 @@ from evaluation.benchmark import (
     latency_stats,
     metric_ks,
     percentile,
+    ragas_context_text,
     ragas_sample,
     replay_context,
     summarize_generation,
@@ -58,6 +59,43 @@ def test_replay_context_keeps_prompt_fields_only() -> None:
         "legal_clauses": ["2"],
         "score": 0.123457,
     }
+
+
+def test_replay_context_keeps_document_info_for_prompt() -> None:
+    # Prompt vẫn yêu cầu nêu đối tượng áp dụng; mất các trường này thì LLM tự bịa câu đó.
+    audiences = [{"cohort": None, "major": None, "level": "document"}]
+    context = {
+        "chunk_id": "c1",
+        "text": "Điều 5",
+        "document_title": "Sổ tay sinh viên",
+        "issued_date": "2026-08-01",
+        "audiences": audiences,
+    }
+    snapshot = replay_context(context)
+    assert snapshot["document_title"] == "Sổ tay sinh viên"
+    assert snapshot["issued_date"] == "2026-08-01"
+    assert snapshot["audiences"] == audiences
+    # Có khóa nhưng rỗng vẫn phải giữ: rỗng = đoạn không khai báo đối tượng ("Mọi khóa, ngành").
+    assert replay_context({**context, "audiences": []})["audiences"] == []
+
+
+def test_ragas_context_text_shows_judge_the_prompt_metadata() -> None:
+    context = {
+        "text": "Mỗi học phần từ 2 đến 4 tín chỉ.",
+        "document_title": "Sổ tay sinh viên",
+        "issued_date": "2026-08-01",
+        "audiences": [],
+    }
+    assert ragas_context_text(context) == (
+        "Văn bản: Sổ tay sinh viên\n"
+        "Ngày ban hành: 2026-08-01\n"
+        "Đối tượng áp dụng: Mọi khóa, ngành\n"
+        "Nội dung: Mỗi học phần từ 2 đến 4 tín chỉ."
+    )
+    # AUDIENCE_CONTEXT_ENABLED tắt: prompt không có các dòng này nên judge cũng không thấy.
+    assert ragas_context_text(context, show_audience=False) == "Mỗi học phần từ 2 đến 4 tín chỉ."
+    # Context của báo cáo cũ không có trường nào: giữ nguyên text như trước.
+    assert ragas_context_text({"text": "Điều 5"}) == "Điều 5"
 
 
 def _retrieval_record(**overrides) -> dict:

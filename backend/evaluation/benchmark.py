@@ -103,6 +103,11 @@ REPLAY_FIELDS = (
     "legal_article",
     "legal_clauses",
     "legal_points",
+    # Dòng "Văn bản/Ngày ban hành/Đối tượng áp dụng" của prompt (QT4): thiếu thì LLM vẫn bị yêu
+    # cầu nêu đối tượng áp dụng mà không có dữ liệu, nên tự bịa câu "áp dụng cho mọi sinh viên".
+    "document_title",
+    "issued_date",
+    "audiences",
 )
 CITATION_RE = re.compile(r"\[(\d+)\]")
 # Metric Ragas của từng giai đoạn; định nghĩa và prompt dùng chung với evaluation.ragas_eval.
@@ -271,16 +276,47 @@ def cited_ids(answer: str) -> set[int]:
     return {int(value) for value in CITATION_RE.findall(answer)}
 
 
-def ragas_sample(record: dict, stage: str) -> dict | None:
+def ragas_context_text(context: dict, show_audience: bool = True) -> str:
+    """Nội dung đoạn kèm các dòng văn bản/ngày ban hành/đối tượng áp dụng như khối ngữ cảnh của prompt.
+
+    Judge phải thấy đúng những gì LLM thấy: câu trả lời nêu đối tượng áp dụng lấy từ dòng
+    "Đối tượng áp dụng" sẽ bị tính là bịa nếu judge chỉ nhận ``text``. Context của báo cáo cũ
+    không có các trường này thì chỉ còn ``text`` như trước.
+    """
+
+    from app.generation.prompts import _audience_line
+
+    text = str(context["text"])
+    if not show_audience:
+        return text
+    lines = []
+    if context.get("document_title"):
+        lines.append(f"Văn bản: {context['document_title']}")
+    if context.get("issued_date"):
+        lines.append(f"Ngày ban hành: {context['issued_date']}")
+    audience = _audience_line(context)
+    if audience is not None:
+        lines.append(f"Đối tượng áp dụng: {audience}")
+    if not lines:
+        return text
+    return "\n".join([*lines, f"Nội dung: {text}"])
+
+
+def ragas_sample(record: dict, stage: str, show_audience: bool = True) -> dict | None:
     """Trường SingleTurnSample của một bản ghi; None nếu Ragas không chấm được.
 
     Metric Ragas của cả hai giai đoạn cần ``reference`` nên chỉ chấm câu có đáp án có
     ``ground_truth``; câu không có context (bị guardrail chặn) hoặc lỗi cũng bị bỏ.
+    ``show_audience`` theo ``AUDIENCE_CONTEXT_ENABLED`` của lần chạy (prompt có các dòng đó không).
     """
 
     if not record.get("answerable") or record.get("error") or not record.get("ground_truth"):
         return None
-    contexts = [str(context["text"]) for context in record.get("contexts") or [] if context.get("text")]
+    contexts = [
+        ragas_context_text(context, show_audience)
+        for context in record.get("contexts") or []
+        if context.get("text")
+    ]
     if not contexts:
         return None
     response = str(record.get("answer") or "")
@@ -560,6 +596,26 @@ def oracle_contexts(cases: list[EvalCase], max_contexts: int) -> tuple[dict[str,
     return selected, source
 
 
+def annotate_document_info(contexts_by_id: dict[str, list[dict]]) -> None:
+    """Gắn tên văn bản, ngày ban hành và đối tượng áp dụng lên context như ``/chat`` (QT4).
+
+    Context oracle lấy thẳng từ index và context của báo cáo retrieval cũ thiếu các trường này;
+    không gắn thì prompt mất dòng "Đối tượng áp dụng" trong khi vẫn yêu cầu LLM nêu đối tượng.
+    Đoạn đã có ``audiences`` (báo cáo retrieval mới) giữ nguyên nhãn.
+    """
+
+    from app.db.repositories import load_context_info
+    from app.db.session import SessionLocal
+    from app.generation.rag_chain import _annotate_context_info
+
+    def loader(contexts: list[dict]) -> dict[str, dict]:
+        with SessionLocal() as session:
+            return load_context_info(session, contexts)
+
+    for contexts in contexts_by_id.values():
+        _annotate_context_info(contexts, loader)
+
+
 def generate_case(question: str, contexts: list[dict], *, stream: bool, reasoning_effort: str | None) -> dict:
     """Sinh câu trả lời như ``/chat/stream`` rồi chuẩn hóa citation + phân loại như route."""
 
@@ -701,7 +757,13 @@ def score_with_ragas(report: dict, judge: dict, concurrency: int) -> None:
     for record in report["cases"]:
         record.pop("ragas", None)
         record.pop("ragas_errors", None)
-    jobs = [(record, sample) for record in report["cases"] if (sample := ragas_sample(record, stage))]
+    # Báo cáo cũ không ghi cờ: coi như bật (context cũ không có trường đối tượng nên không đổi gì).
+    show_audience = bool((report.get("config") or {}).get("audience_context_enabled", True))
+    jobs = [
+        (record, sample)
+        for record in report["cases"]
+        if (sample := ragas_sample(record, stage, show_audience))
+    ]
     if not jobs:
         raise SystemExit("Không có câu nào chấm Ragas được (cần câu có đáp án, ground_truth và context)")
 
@@ -937,6 +999,7 @@ def main(argv: list[str] | None = None) -> int:
             contexts_by_id, source = oracle_contexts(cases, args.max_contexts)
         if not contexts_by_id:
             raise SystemExit("Không có câu nào có context để sinh câu trả lời")
+        annotate_document_info(contexts_by_id)
         llm = llm_snapshot()
         if not llm["configured"]:
             raise SystemExit("LLM chưa cấu hình: answer_with_llm sẽ trả đoạn trích dự phòng, không đo được generation")
