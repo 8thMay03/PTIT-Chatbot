@@ -618,20 +618,78 @@ Bộ test chuyên biệt trên Sổ tay D26 (cùng index với `ptit_d26_v2`), d
 
 ## Kết quả metrics
 
-Kết quả Ragas mới nhất được đo trên 50 câu hỏi, sử dụng `top_k=4`:
+Benchmark ngày 2026-12-12 trên `ptit_d26_v2` (152 câu: 117 có đáp án, 35 không có đáp án). Retrieval và generation được đo riêng bằng `evaluation.benchmark`: generation phát lại đúng context của lượt retrieval nên điểm generation không lẫn lỗi truy xuất. Số liệu chỉ có ý nghĩa với cấu hình bên dưới; đổi mô hình, chunk hoặc tham số retrieval thì phải đo lại.
 
-| Metric | Điểm | Ý nghĩa |
-|---|---:|---|
-| Context Precision | **0.90** | Mức độ liên quan và thứ hạng của context được truy xuất |
-| Context Recall | **0.95** | Khả năng truy xuất đủ thông tin cần thiết từ tài liệu |
-| Faithfulness | **0.93** | Mức độ các nhận định trong câu trả lời được context hỗ trợ |
-| Answer Relevancy | **0.85** | Mức độ câu trả lời tập trung vào đúng câu hỏi |
+### Cấu hình đã chạy
 
-Evaluation hoàn thành với `0` lỗi.
+| Thành phần | Giá trị |
+|---|---|
+| Dataset | `backend/tests/fixtures/ptit_d26_v2.json`, sha256 `4e1587cc…2fe6114`, chạy cả `dev` và `test` |
+| Kho tài liệu | Sổ tay sinh viên D26 (1 tài liệu), chunk `legal`, 1017 chunk, fingerprint `246cd917…9bf3b` |
+| Chia đoạn | Parent–child: cha 2048 / overlap 256, con 1024 / overlap 128, con tối thiểu 120 ký tự |
+| Embedding | `qwen3-embedding:0.6b` qua Ollama (1024 chiều, đệm lên cột 1536) |
+| Truy xuất | Hybrid vector + BM25, `HYBRID_VECTOR_WEIGHT=0.5`, `HYBRID_CANDIDATE_MULTIPLIER=4`, `HYBRID_RRF_K=60`; BM25 tách theo khoảng trắng (container không có `underthesea`) |
+| Xử lý câu hỏi | Multi-query theo luật (3 truy vấn); tắt sửa chính tả, rewrite bằng LLM, multi-query bằng LLM và tách câu hỏi |
+| Reranker | `rerank_api` · `qwen/qwen3-reranker-0.6b` qua OpenRouter, `RERANKER_CANDIDATE_MULTIPLIER=3`, `top_k=4`; 0 câu rơi về heuristic |
+| Cờ QT | Ưu tiên đối tượng, ngữ cảnh đối tượng, ưu tiên văn bản chính thức, khuyến cáo đối chiếu: bật |
+| LLM sinh câu trả lời | `openai` · `gpt-4o-mini`, temperature 0, stream; phát lại mọi câu có context (không áp gate) |
+| Ragas | Judge `deepseek/deepseek-v4.1-flash-1017`, embedding `cohere/embed-5-fast` (qua OpenRouter), temperature 0, `max_tokens` 8192, ragas 0.4.3 |
+| Phần cứng | Backend trong Docker Desktop trên Windows 11, Intel i5-13400F, 32 GB RAM; Ollama chạy embedding trên RTX 3060 |
+| Code | `dev` @ `4068b74` |
 
-```text
-context_precision    0.90
-context_recall       0.95
-faithfulness         0.93
-answer_relevancy     0.85
+### Retrieval
+
+Trên 113 câu có nhóm bằng chứng (4 câu `global` không có nhóm bằng chứng nên chỉ được chấm Ragas):
+
+| hit@1 | hit@3 | hit@4 | MRR | coverage@4 | all_groups@4 | Context Precision | Context Recall |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.867 | 0.965 | 0.991 | 0.923 | 0.978 | 0.965 | 0.915 | 0.963 |
+
+`multi_hop` (all_groups@4 0.667) và `global` (Context Recall 0.361) là hai nhóm yếu nhất. Ragas chấm 117 câu có đáp án; 1 câu thiếu `context_recall`.
+
+### Generation
+
+| Faithfulness | Answer Relevancy | Answer Correctness | Trả lời (câu có đáp án) | Citation hợp lệ | Từ chối đúng (câu không có đáp án) |
+|---:|---:|---:|---:|---:|---:|
+| 0.893 | 0.913 | 0.660 | 0.991 | 1.000 | 0.771 |
+
+Ragas chấm 117 câu có đáp án; 1 câu thiếu metric. Answer Correctness bị kéo xuống vì câu trả lời nêu đối tượng áp dụng ("áp dụng cho mọi khóa, ngành") theo QT4, trong khi `ground_truth` không có ý này nên judge tính là ý thừa.
+
+### Độ trễ (ms)
+
+| Bước | mean | p50 | p95 |
+|---|---:|---:|---:|
+| Retrieval (tổng) | 1546 | 1445 | 2101 |
+| · Truy xuất hybrid | 683 | 649 | 1032 |
+| · Rerank (OpenRouter) | 861 | 777 | 1434 |
+| LLM: token đầu tiên | 755 | 726 | 965 |
+| LLM: xong câu trả lời | 1238 | 1218 | 1838 |
+
+Ước lượng một lượt hỏi: khoảng 2.3 s tới token đầu tiên và 2.8 s tới khi xong câu trả lời. Hai giai đoạn đo riêng rồi cộng lại nên chưa gồm HTTP, cache và bước sinh câu hỏi gợi ý.
+
+### Confidence gate
+
+Ngưỡng hiệu chỉnh bằng `evaluation.confidence --sweep` trên split `dev` với cùng embedding và reranker, ràng buộc từ chối nhầm ≤ 5%: `RETRIEVAL_MIN_RERANK_SCORE=0.885`, `RETRIEVAL_MIN_BM25_NORM_SCORE=0.32`, không dùng ngưỡng vector. Đã lưu trong cấu hình admin.
+
+| Split | Từ chối nhầm (câu có đáp án) | Từ chối đúng (câu không có đáp án) |
+|---|---:|---:|
+| `dev` (hiệu chỉnh) | 2.6% (1/38) | 75.0% (9/12) |
+| `test` (kiểm chứng) | 2.7% (2/75) | 69.6% (16/23) |
+
+Các số ở mục Retrieval và Generation đo trước khi có ngưỡng này nên không phản ánh gate.
+
+### Chạy lại
+
+Từ thư mục gốc; dataset phải chép vào container vì `backend/tests/` không được mount. Bước `score` chạy trên host vì container không cài `ragas`.
+
+```powershell
+docker compose cp backend/tests/fixtures/ptit_d26_v2.json backend:/tmp/ptit_d26_v2.json
+docker compose exec backend python -m evaluation.benchmark retrieval --dataset /tmp/ptit_d26_v2.json --output evaluation/reports/retrieval_d26.json
+docker compose exec backend python -m evaluation.benchmark generation --dataset /tmp/ptit_d26_v2.json --contexts evaluation/reports/retrieval_d26.json --output evaluation/reports/generation_d26.json
+cd backend
+python -m evaluation.benchmark score evaluation/reports/generation_d26.json --judge-model deepseek/deepseek-v4.1-flash-1017 --judge-base-url https://openrouter.ai/api/v1 --embedding-model cohere/embed-5-fast --embedding-base-url https://openrouter.ai/api/v1
 ```
+
+Bước `score` cần `RAGAS_JUDGE_API_KEY` và `RAGAS_EMBEDDING_API_KEY` (khóa OpenRouter), `RAGAS_JUDGE_TEMPERATURE=0` và `RAGAS_JUDGE_MAX_TOKENS=8192`, vì judge DeepSeek có sinh token suy luận.
+
+Kết quả Ragas cũ (2026-06-25, 50 câu) không ghi lại cấu hình đã chạy nên đã bỏ khỏi đây; xem lịch sử git (`ab4b980`).
