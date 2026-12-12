@@ -2,7 +2,8 @@
 
 Chỉ đọc, không lưu gì. Gọi bằng ``httpx``, không thêm SDK của từng hãng.
 
-- OpenAI, tương thích OpenAI, Rerank API: ``GET {base_url}/models`` (chuẩn OpenAI, ``data[].id``).
+- OpenAI, tương thích OpenAI: ``GET {base_url}/models`` (chuẩn OpenAI, ``data[].id``).
+- Rerank API: ``GET {base_url}/rerank/models`` (OpenRouter), không có thì ``GET {base_url}/models``.
 - Gemini: ``GET /v1beta/models``, lọc theo ``supportedGenerationMethods``.
 - Cohere: ``GET /v1/models?endpoint=embed|rerank``.
 - Pinecone: ``GET /models?type=rerank``.
@@ -136,6 +137,8 @@ def list_models(kind: str, provider: str, *, api_key: str | None, base_url: str 
         names = _list_pinecone(api_key)
     elif provider == "tei":
         names = _list_tei(base, api_key)
+    elif provider == "rerank_api":
+        names = _list_rerank_api(base, api_key)
     else:
         names = _list_openai_style(base or OPENAI_BASE_URL, api_key)
         names = _filter_openai(kind, provider, names)
@@ -181,10 +184,20 @@ def _list_openai_style(base: str, api_key: str | None) -> list[str]:
     return [item.get("id") for item in items if isinstance(item, dict)]
 
 
+def _list_rerank_api(base: str, api_key: str | None) -> list[str]:
+    """Ưu tiên ``GET {base}/rerank/models``: OpenRouter để mô hình rerank riêng ở đây, còn
+    ``/models`` chỉ gồm mô hình chat (gửi tên đó tới ``/rerank`` bị 404). Máy chủ không có
+    đường dẫn này (vLLM, LiteLLM…) thì quay về ``/models``."""
+    try:
+        return _list_openai_style(f"{base}/rerank", api_key)
+    except ModelListError as exc:
+        if exc.status_code not in (404, 405):
+            raise
+    return _list_openai_style(base, api_key)
+
+
 def _filter_openai(kind: str, provider: str, names: list[Any]) -> list[Any]:
     ids = [name for name in names if isinstance(name, str)]
-    if provider == "rerank_api":
-        return ids
     if kind == "embedding":
         # Máy chủ tương thích (Ollama…) không ghi loại mô hình và tên embedding không theo quy ước.
         return [name for name in ids if "embed" in name.lower()] if provider == "openai" else ids

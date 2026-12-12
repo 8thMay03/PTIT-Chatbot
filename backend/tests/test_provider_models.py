@@ -167,6 +167,32 @@ def test_tei_reads_model_id_from_info(monkeypatch) -> None:
     assert fake.calls[0][0] == "http://tei.local:8080/info"
 
 
+def test_rerank_api_prefers_rerank_models_endpoint(monkeypatch) -> None:
+    # OpenRouter: `/models` chỉ có mô hình chat, mô hình rerank nằm ở `/rerank/models`.
+    fake = _fake(monkeypatch, {"data": [{"id": "cohere/rerank-v3.5"}, {"id": "qwen/qwen3-reranker-8b"}]})
+    models = provider_models.list_models("reranker", "rerank_api", api_key=TEST_API_KEY, base_url=LOCAL_URL)
+    assert models == ["cohere/rerank-v3.5", "qwen/qwen3-reranker-8b"]
+    assert [url for url, _ in fake.calls] == [f"{LOCAL_URL}/rerank/models"]
+    assert fake.calls[0][1]["Authorization"] == f"Bearer {TEST_API_KEY}"
+
+
+@pytest.mark.parametrize("status", [404, 405])
+def test_rerank_api_falls_back_to_models(monkeypatch, status) -> None:
+    fake = _fake(monkeypatch, status, {"data": [{"id": "bge-reranker-v2-m3"}]})
+    assert provider_models.list_models("reranker", "rerank_api", api_key=None, base_url=LOCAL_URL) == [
+        "bge-reranker-v2-m3"
+    ]
+    assert [url for url, _ in fake.calls] == [f"{LOCAL_URL}/rerank/models", f"{LOCAL_URL}/models"]
+
+
+def test_rerank_api_does_not_fall_back_on_auth_error(monkeypatch) -> None:
+    fake = _fake(monkeypatch, 401)
+    with pytest.raises(provider_models.ModelListError) as info:
+        provider_models.list_models("reranker", "rerank_api", api_key=TEST_API_KEY, base_url=LOCAL_URL)
+    assert info.value.status_code == 401
+    assert len(fake.calls) == 1
+
+
 def test_cleans_duplicates_blank_and_overlong_ids(monkeypatch) -> None:
     _fake(monkeypatch, {"data": [{"id": "b"}, {"id": "A"}, {"id": "b"}, {"id": " "}, {"id": "x" * 300}, {}, "junk"]})
     assert provider_models.list_models("reranker", "rerank_api", api_key=None, base_url=LOCAL_URL) == ["A", "b"]
