@@ -1093,6 +1093,8 @@ def _audience_chain(monkeypatch) -> tuple[_RecordingRetriever, object]:
     monkeypatch.setattr(settings, "guardrail_scope_enabled", False)
     monkeypatch.setattr(settings, "reranker_enabled", False)
     monkeypatch.setattr(settings, "query_rewrite_use_llm", False)
+    # Một câu truy vấn mỗi lượt: các test đếm số lần gọi bộ truy xuất.
+    monkeypatch.setattr(settings, "multi_query_enabled", False)
     monkeypatch.setattr(settings, "multi_query_use_llm", False)
     monkeypatch.setattr(settings, "query_decomposition_enabled", False)
     monkeypatch.setattr(settings, "cache_enabled", False)
