@@ -27,8 +27,8 @@ def main(argv: list[str] | None = None) -> None:
 
     code = normalize_student_code(args.student_code)
     password = args.password or getpass.getpass("Mật khẩu: ")
-    if not (user_auth.PASSWORD_MIN_LENGTH <= len(password) <= user_auth.PASSWORD_MAX_LENGTH):
-        raise SystemExit(f"Mật khẩu phải dài {user_auth.PASSWORD_MIN_LENGTH}–{user_auth.PASSWORD_MAX_LENGTH} ký tự.")
+    if not password or len(password) > user_auth.PASSWORD_MAX_LENGTH:
+        raise SystemExit(f"Mật khẩu phải dài 1–{user_auth.PASSWORD_MAX_LENGTH} ký tự.")
     cohort, major = parse_student_code(code)
     with SessionLocal() as session:
         user = session.scalar(select(User).where(User.student_code == code))
