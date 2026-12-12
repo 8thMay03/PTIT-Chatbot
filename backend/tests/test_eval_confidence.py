@@ -183,7 +183,21 @@ def test_load_cases_reads_v2_and_skips_claim_only_cases() -> None:
     assert {case["dataset"] for case in cases} == {"eval_schema_v2_example"}
 
 
-def test_rerank_rules_are_only_swept_for_cross_encoder_reports() -> None:
+def test_rerank_rules_are_swept_for_api_rerankers_on_a_probability_scale() -> None:
+    # Rerank API trả xác suất 0–1: lưới phải đủ mịn để tách 0.97 với 0.93.
+    records = [_record("a", True, 0.6, 0.5), _record("u", False, 0.4, 0.1)]
+    for record, score in zip(records, (0.97, 0.93)):
+        record["signals"]["rerank"] = score
+        record["gate_legacy"] = True
+
+    summary = build_summary({"cases": records, "reranker": {"enabled": True, "provider": "rerank_api"}}, sweep=True)
+
+    best = summary["sweep"]["rerank"]["best"]
+    assert best["refusal_gate"] == 1.0
+    assert 0.93 < best["params"]["rerank"] <= 0.97
+
+
+def test_rerank_rules_are_not_swept_for_heuristic_reports() -> None:
     records = [_record("a", True, 0.6, 0.5), _record("u", False, 0.4, 0.1)]
     for record, score in zip(records, (5.0, -3.0)):
         record["signals"]["rerank"] = score

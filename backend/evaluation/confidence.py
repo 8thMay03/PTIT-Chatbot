@@ -117,6 +117,11 @@ def _frange(start: float, stop: float, step: float) -> list[float]:
     return [round(start + index * step, 4) for index in range(count + 1)]
 
 
+def _rerank_grid(start: float, stop: float, step: float) -> list[float]:
+    """Lưới logit cross-encoder cộng lưới mịn trên [0, 1] cho điểm xác suất của rerank API."""
+    return sorted(set(_frange(start, stop, step)) | set(_frange(0.0, 1.0, 0.005)))
+
+
 RuleFn = Callable[[dict, dict], bool]
 
 RULES: dict[str, tuple[RuleFn, dict[str, list[float]]]] = {
@@ -151,7 +156,7 @@ RULES: dict[str, tuple[RuleFn, dict[str, list[float]]]] = {
     ),
     "rerank": (
         lambda s, p: _value(s, "rerank") >= p["rerank"],
-        {"rerank": _frange(-10.0, 10.0, 0.1)},
+        {"rerank": _rerank_grid(-10.0, 10.0, 0.1)},
     ),
     # Luật gate đang cài khi không có rerank: bm25_folded_norm (chỉ có với câu gõ thiếu dấu)
     # vượt ngưỡng thì đạt, ngược lại cần bm25_norm và sàn cosine (text-embedding-3-small).
@@ -163,7 +168,7 @@ RULES: dict[str, tuple[RuleFn, dict[str, list[float]]]] = {
     # Luật gate đang cài khi reranker là cross-encoder (bỏ sàn cosine vì không đổi kết quả).
     "rerank_and_norm": (
         lambda s, p: _value(s, "rerank") >= p["rerank"] and _value(s, "bm25_norm") >= p["bm25_norm"],
-        {"rerank": _frange(-4.0, 2.0, 0.05), "bm25_norm": _frange(0.0, 0.50, 0.01)},
+        {"rerank": _rerank_grid(-4.0, 2.0, 0.05), "bm25_norm": _frange(0.0, 0.50, 0.01)},
     ),
 }
 
@@ -607,8 +612,14 @@ def build_summary(report: dict, sweep: bool) -> dict:
         summary["correction"] = correction_summary(records)
     if sweep:
         # rerank_score của reranker heuristic là min-max trong danh sách ứng viên: không quét ngưỡng.
+        # Cross-encoder (logit) và rerank API (điểm tuyệt đối, thường 0–1) thì quét được, như gate.
+        from app.retrieval.reranker import API_RERANK_PROVIDERS
+
         reranker = report.get("reranker") or {}
-        absolute_rerank = bool(reranker.get("enabled")) and reranker.get("provider") == "cross-encoder"
+        provider = reranker.get("provider")
+        absolute_rerank = bool(reranker.get("enabled")) and (
+            provider == "cross-encoder" or provider in API_RERANK_PROVIDERS
+        )
         summary["sweep"] = {
             rule: sweep_rule(records, rule, summary["primary_dataset"])
             if absolute_rerank or not rule.startswith("rerank")
@@ -755,7 +766,11 @@ def main(argv: list[str] | None = None) -> int:
         report = json.loads(args.from_report.read_text(encoding="utf-8"))
     else:
         from app.core.config import settings
+        from evaluation.benchmark import load_runtime_like_backend
 
+        # Reranker/embedding đang chạy nằm trong cấu hình admin đã lưu, không phải .env;
+        # --set ghi đè sau để thắng giá trị trong DB.
+        load_runtime_like_backend(embedding=True)
         applied = apply_overrides(args.overrides)
         datasets = args.dataset or list(DEFAULT_DATASETS)
         report = run(
