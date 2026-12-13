@@ -2,9 +2,9 @@ import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import type { AudienceItem, DocumentItem, DocumentMetadataUpdate, ParseJob } from "@/api/types";
 
-// Định dạng backend nhận (parsers: PDF, DOCX qua Docling/LlamaParse); UC07 2a.
-export const ACCEPT = ".pdf,.docx";
-const ACCEPTED_EXT = [".pdf", ".docx"];
+// Định dạng backend nhận (parsers: PDF, DOCX qua Docling/LlamaParse; Markdown/văn bản thuần đọc thẳng); UC07 2a.
+export const ACCEPT = ".pdf,.docx,.md,.txt";
+const ACCEPTED_EXT = [".pdf", ".docx", ".md", ".txt"];
 
 export function isAccepted(file: File): boolean {
   const name = file.name.toLowerCase();

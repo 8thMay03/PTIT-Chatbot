@@ -240,6 +240,25 @@ describe("UploadPage", () => {
     await vi.waitFor(() => expect(mockDocuments.store).toHaveBeenCalledWith(file, "g1", expect.anything(), undefined));
   });
 
+  it("nhận tệp Markdown (.md) và văn bản (.txt), gửi đi như PDF/DOCX", async () => {
+    mockDocuments.store
+      .mockResolvedValueOnce({ id: "doc-md", dataset_id: "g1", status: "processing" })
+      .mockResolvedValueOnce({ id: "doc-txt", dataset_id: "g1", status: "processing" });
+
+    await renderPage();
+    const md = new File(["# Quy chế"], "quy-che.md");
+    const txt = new File(["Ghi chú"], "ghi-chu.txt");
+    await chooseFiles(container, [md, txt]);
+    expect(container.textContent).not.toContain("Không hỗ trợ");
+
+    await pickIssuedDate(container);
+    await submit(container);
+
+    await vi.waitFor(() => expect(mockDocuments.store).toHaveBeenCalledTimes(2));
+    expect(mockDocuments.store).toHaveBeenNthCalledWith(1, md, "g1", expect.anything(), undefined);
+    expect(mockDocuments.store).toHaveBeenNthCalledWith(2, txt, "g1", expect.anything(), undefined);
+  });
+
   it("nhiều tệp: tệp sai định dạng bị đánh dấu và không gửi, mỗi tệp một tài liệu theo tên tệp", async () => {
     mockDocuments.store
       .mockResolvedValueOnce({ id: "doc-a", dataset_id: "g1", status: "processing" })
@@ -247,13 +266,13 @@ describe("UploadPage", () => {
 
     await renderPage();
     const a = new File(["pdf"], "quy-che.pdf");
-    const bad = new File(["txt"], "ghi-chu.txt");
+    const bad = new File(["xlsx"], "bang-diem.xlsx");
     const b = new File(["docx"], "hoc-bong.docx");
     await chooseFiles(container, [a, bad, b]);
 
     expect(container.querySelector('input[placeholder^="Ví dụ"]')).toBeNull();
     expect(container.textContent).toContain("Mỗi tệp lấy tên văn bản theo tên tệp.");
-    expect(container.textContent).toContain("ghi-chu.txt");
+    expect(container.textContent).toContain("bang-diem.xlsx");
     expect(container.textContent).toContain("Không hỗ trợ");
 
     await pickIssuedDate(container);
