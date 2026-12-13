@@ -2,7 +2,7 @@ import { useId } from "react";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ParserOption } from "@/api/types";
-import { defaultSelection, splitSelection } from "@/apps/admin/lib/parsers";
+import { defaultSelection, showsParserChoice, splitSelection } from "@/apps/admin/lib/parsers";
 
 const PARSER_COPY: Record<string, { label: string; hint: string }> = {
   docling: {
@@ -47,8 +47,7 @@ export function ParserPicker({ options, value, disabled, onChange }: Props) {
   const { name, variant } = splitSelection(value);
   const option = options.find((item) => item.name === name);
   const variants = option?.variants ?? [];
-  const soloWithVariants = options.length === 1 && variants.length > 0;
-  if (options.length < 2 && !soloWithVariants) return null;
+  if (!showsParserChoice(options, value)) return null;
 
   const parserHint = copyFor(name).hint;
   const tierHint = variant ? tierCopyFor(variant).hint : "";

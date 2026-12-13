@@ -29,3 +29,11 @@ export function firstSelection(options: ParserOption[]): string {
   const option = options.find((item) => item.is_default) ?? options[0];
   return option ? defaultSelection(option) : "";
 }
+
+/** Hiện ô chọn khi có từ hai bộ, hoặc một bộ nhưng có chế độ (vd. chỉ LlamaParse). */
+export function showsParserChoice(options: ParserOption[], value: string): boolean {
+  const { name } = splitSelection(value);
+  const option = options.find((item) => item.name === name);
+  const variants = option?.variants ?? [];
+  return options.length >= 2 || (options.length === 1 && variants.length > 0);
+}

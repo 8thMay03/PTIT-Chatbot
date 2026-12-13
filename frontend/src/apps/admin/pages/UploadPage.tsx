@@ -5,10 +5,13 @@ import { ErrorAlert, useMotionPresets } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { notify } from "@/lib/notify";
+import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
+import type { ParserOption } from "@/api/types";
 import { AudiencePicker } from "@/apps/admin/components/AudiencePicker";
 import { Crumb } from "@/apps/admin/components/Crumb";
 import { DocumentInfoSection, type DocumentInfoValue } from "@/apps/admin/components/DocumentInfoSection";
+import { ParserPicker } from "@/apps/admin/components/ParserPicker";
 import { UploadDropzone, type UploadRowState } from "@/apps/admin/components/UploadDropzone";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import {
@@ -20,8 +23,25 @@ import {
   type StepState,
 } from "@/apps/admin/lib/ingest";
 import { navigate, paths } from "@/apps/admin/lib/nav";
+import { firstSelection, isParserSelection, showsParserChoice } from "@/apps/admin/lib/parsers";
 
 const stripExtension = (name: string) => name.replace(/\.[^.]+$/, "");
+
+function fileExtension(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 ? name.slice(dot).toLowerCase() : "";
+}
+
+/** Một tên tệp đại diện cho mỗi đuôi, để hỏi danh sách bộ trích xuất đúng một lần. */
+function parserSamples(files: File[]): Record<string, string> {
+  const samples: Record<string, string> = {};
+  for (const file of files) {
+    if (!isAccepted(file)) continue;
+    const ext = fileExtension(file.name);
+    if (!(ext in samples)) samples[ext] = file.name;
+  }
+  return samples;
+}
 
 /** Tải một hoặc nhiều tệp: lưu tệp và thông tin văn bản rồi tự trích xuất từng tệp (UC07). */
 export function UploadPage({ group }: { group?: string | null } = {}) {
@@ -42,9 +62,44 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
   const patchInfo = (patch: Partial<DocumentInfoValue>) => setInfo((prev) => ({ ...prev, ...patch }));
   const { title, groupId, source, issued, expiry, official, scanned } = info;
   const [audience, setAudience] = useState<AudienceValue>({ cohorts: [], majors: [] });
+  const [parsersByExt, setParsersByExt] = useState<Record<string, ParserOption[]>>({});
+  const [selection, setSelection] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const multiple = files.length > 1;
+  const parserQueryKey = JSON.stringify(parserSamples(files));
+  const parserLists = Object.values(parsersByExt);
+  const options = parserLists.find((list) => showsParserChoice(list, firstSelection(list))) ?? parserLists[0] ?? [];
+  const parserName = isParserSelection(selection, options) ? selection : firstSelection(options);
+  const directRead = files.filter((file) => {
+    if (!isAccepted(file) || !showsParserChoice(options, parserName)) return false;
+    const list = parsersByExt[fileExtension(file.name)] ?? [];
+    return list.length > 0 && !isParserSelection(parserName, list);
+  });
+
+  // Danh sách bộ trích xuất phụ thuộc đuôi tệp. PDF/DOCX có thể có LlamaParse; Markdown thì không.
+  useEffect(() => {
+    const samples = JSON.parse(parserQueryKey) as Record<string, string>;
+    const entries = Object.entries(samples);
+    if (!entries.length) {
+      setParsersByExt((prev) => (Object.keys(prev).length ? {} : prev));
+      return;
+    }
+    const controller = new AbortController();
+    Promise.all(
+      entries.map(async ([ext, name]) => {
+        const data = await documentsApi.parsers(name, controller.signal);
+        return [ext, data.parsers] as const;
+      })
+    )
+      .then((rows) => {
+        if (!controller.signal.aborted) setParsersByExt(Object.fromEntries(rows));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setParsersByExt({});
+      });
+    return () => controller.abort();
+  }, [parserQueryKey]);
 
   // Chọn nhóm đầu tiên khi chưa chọn, hoặc khi `?group=` trỏ tới nhóm không còn (đã xóa).
   useEffect(() => {
@@ -73,6 +128,13 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
 
   const setRow = (index: number, state: UploadRowState) =>
     setRows((prev) => prev.map((row, i) => (i === index ? state : row)));
+
+  const parserForFile = (file: File): string | undefined => {
+    const list = parsersByExt[fileExtension(file.name)] ?? [];
+    if (!list.length) return undefined;
+    const chosen = isParserSelection(parserName, list) ? parserName : firstSelection(list);
+    return chosen || undefined;
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -113,7 +175,9 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
             expiry_date: expiry || undefined,
             audiences: toAudienceItems(audience),
           },
-          onStep
+          onStep,
+          undefined,
+          parserForFile(file)
         );
         setRow(index, { phase: result.needsReview ? "review" : "done" });
         succeeded.push(index);
@@ -177,6 +241,17 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
               onDrop={drop}
               onRemoveFile={removeFile}
             />
+
+            {showsParserChoice(options, parserName) ? (
+              <section className="space-y-3 p-6">
+                <ParserPicker options={options} value={parserName} disabled={submitting} onChange={setSelection} />
+                {directRead.length ? (
+                  <p className="text-xs text-muted-foreground">
+                    {directRead.map((file) => `“${file.name}”`).join(", ")} đọc trực tiếp, không dùng bộ trích xuất đang chọn.
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
 
             <DocumentInfoSection value={info} groups={groups} onChange={patchInfo} hideTitle={multiple} />
 

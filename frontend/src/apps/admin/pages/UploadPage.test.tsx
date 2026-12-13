@@ -50,6 +50,11 @@ async function chooseFiles(scope: Element, picked: File[]) {
     Object.defineProperty(fileInput, "files", { value: picked, configurable: true });
     fileInput.dispatchEvent(new Event("change", { bubbles: true }));
   });
+  // Effect hỏi bộ trích xuất rồi setState ở microtask sau.
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 }
 
 async function submit(scope: Element) {
@@ -77,6 +82,13 @@ describe("UploadPage", () => {
     ]);
     mockDocuments.parse.mockResolvedValue({ id: "job-1", status: "succeeded" });
     mockDocuments.metadata.mockResolvedValue({ is_scanned: false });
+    mockDocuments.parsers.mockImplementation(async (fileName: string) => {
+      const lower = fileName.toLowerCase();
+      if (lower.endsWith(".md") || lower.endsWith(".txt")) {
+        return { parsers: [{ name: "text", is_default: true }] };
+      }
+      return { parsers: [{ name: "docling", is_default: true }] };
+    });
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -120,7 +132,7 @@ describe("UploadPage", () => {
       }),
       undefined
     );
-    expect(mockDocuments.parse).toHaveBeenCalledWith("doc-1", undefined);
+    expect(mockDocuments.parse).toHaveBeenCalledWith("doc-1", "docling");
     expect(mockDocuments.upload).not.toHaveBeenCalled();
     expect(mockDocuments.chunk).not.toHaveBeenCalled();
     expect(mockNotify.success).toHaveBeenCalledWith("Đã tải lên tài liệu");
@@ -257,6 +269,99 @@ describe("UploadPage", () => {
     await vi.waitFor(() => expect(mockDocuments.store).toHaveBeenCalledTimes(2));
     expect(mockDocuments.store).toHaveBeenNthCalledWith(1, md, "g1", expect.anything(), undefined);
     expect(mockDocuments.store).toHaveBeenNthCalledWith(2, txt, "g1", expect.anything(), undefined);
+    expect(mockDocuments.parse).toHaveBeenNthCalledWith(1, "doc-md", "text");
+    expect(mockDocuments.parse).toHaveBeenNthCalledWith(2, "doc-txt", "text");
+    expect(container.querySelector('[aria-label="Bộ trích xuất"]')).toBeNull();
+  });
+
+  it("PDF có LlamaParse thì hiện bộ trích xuất và gửi lựa chọn mặc định", async () => {
+    mockDocuments.parsers.mockResolvedValue({
+      parsers: [
+        { name: "docling", is_default: true },
+        {
+          name: "llamaparse",
+          is_default: false,
+          variants: ["fast", "cost_effective", "agentic", "agentic_plus"],
+          default_variant: "cost_effective",
+        },
+      ],
+    });
+    mockDocuments.store.mockResolvedValue({ id: "doc-1", dataset_id: "g1", status: "processing" });
+
+    await renderPage();
+    await chooseFiles(container, [new File(["pdf"], "quy-che.pdf")]);
+
+    const picker = await vi.waitFor(() => container.querySelector('[aria-label="Bộ trích xuất"]'));
+    expect(picker?.textContent).toContain("Docling");
+    expect(mockDocuments.parsers).toHaveBeenCalledWith("quy-che.pdf", expect.anything());
+
+    await pickIssuedDate(container);
+    await submit(container);
+
+    await vi.waitFor(() => expect(mockDocuments.parse).toHaveBeenCalledWith("doc-1", "docling"));
+  });
+
+  it("bộ mặc định là LlamaParse thì tải lên gửi kèm chế độ", async () => {
+    mockDocuments.parsers.mockResolvedValue({
+      parsers: [
+        {
+          name: "llamaparse",
+          is_default: true,
+          variants: ["fast", "cost_effective", "agentic", "agentic_plus"],
+          default_variant: "agentic",
+        },
+        { name: "docling", is_default: false },
+      ],
+    });
+    mockDocuments.store.mockResolvedValue({ id: "doc-1", dataset_id: "g1", status: "processing" });
+
+    await renderPage();
+    await chooseFiles(container, [new File(["pdf"], "quy-che.pdf")]);
+
+    const tier = await vi.waitFor(() => container.querySelector('[aria-label="Chế độ trích xuất"]'));
+    expect(tier?.textContent).toContain("Agentic");
+
+    await pickIssuedDate(container);
+    await submit(container);
+
+    await vi.waitFor(() => expect(mockDocuments.parse).toHaveBeenCalledWith("doc-1", "llamaparse:agentic"));
+  });
+
+  it("cùng lượt có Markdown thì tệp đó vẫn đọc trực tiếp", async () => {
+    mockDocuments.parsers.mockImplementation(async (fileName: string) => {
+      if (fileName.toLowerCase().endsWith(".pdf")) {
+        return {
+          parsers: [
+            {
+              name: "llamaparse",
+              is_default: true,
+              variants: ["fast", "cost_effective"],
+              default_variant: "cost_effective",
+            },
+            { name: "docling", is_default: false },
+          ],
+        };
+      }
+      return { parsers: [{ name: "text", is_default: true }] };
+    });
+    mockDocuments.store
+      .mockResolvedValueOnce({ id: "doc-pdf", dataset_id: "g1", status: "processing" })
+      .mockResolvedValueOnce({ id: "doc-md", dataset_id: "g1", status: "processing" });
+
+    await renderPage();
+    const pdf = new File(["pdf"], "quy-che.pdf");
+    const md = new File(["# Quy chế"], "ghi-chu.md");
+    await chooseFiles(container, [pdf, md]);
+
+    await vi.waitFor(() => expect(container.textContent).toContain("không dùng bộ trích xuất đang chọn"));
+    expect(container.textContent).toContain("ghi-chu.md");
+
+    await pickIssuedDate(container);
+    await submit(container);
+
+    await vi.waitFor(() => expect(mockDocuments.parse).toHaveBeenCalledTimes(2));
+    expect(mockDocuments.parse).toHaveBeenNthCalledWith(1, "doc-pdf", "llamaparse:cost_effective");
+    expect(mockDocuments.parse).toHaveBeenNthCalledWith(2, "doc-md", "text");
   });
 
   it("nhiều tệp: tệp sai định dạng bị đánh dấu và không gửi, mỗi tệp một tài liệu theo tên tệp", async () => {

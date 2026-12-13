@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParserOption } from "@/api/types";
-import { defaultSelection, firstSelection, isParserSelection, splitSelection } from "@/apps/admin/lib/parsers";
+import { defaultSelection, firstSelection, isParserSelection, showsParserChoice, splitSelection } from "@/apps/admin/lib/parsers";
 import { ParserPicker } from "./ParserPicker";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,6 +35,13 @@ describe("lựa chọn bộ trích xuất", () => {
     expect(isParserSelection("docling", OPTIONS)).toBe(true);
     expect(isParserSelection("docling:fast", OPTIONS)).toBe(false);
     expect(isParserSelection("khong-co", OPTIONS)).toBe(false);
+  });
+
+  it("chỉ hiện ô chọn khi có từ hai bộ hoặc một bộ có chế độ", () => {
+    expect(showsParserChoice(OPTIONS, "docling")).toBe(true);
+    expect(showsParserChoice([OPTIONS[1]], "llamaparse:fast")).toBe(true);
+    expect(showsParserChoice([OPTIONS[0]], "docling")).toBe(false);
+    expect(showsParserChoice([], "")).toBe(false);
   });
 });
 
