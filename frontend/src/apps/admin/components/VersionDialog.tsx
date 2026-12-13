@@ -140,7 +140,7 @@ export function VersionDialog({
           ) : error === "3b" ? (
             <ErrorAlert message="Văn bản này đã có một bản thay đang xử lý. Mỗi lần chỉ một bản thay." />
           ) : error === "format" ? (
-            <ErrorAlert message="Định dạng không được hỗ trợ. Chỉ nhận PDF, DOCX hoặc bản scan. Tệp chưa được lưu." />
+            <ErrorAlert message="Định dạng không được hỗ trợ. Chỉ nhận PDF, DOCX, Markdown (.md), văn bản (.txt) hoặc bản scan. Tệp chưa được lưu." />
           ) : error ? (
             <ErrorAlert message={error} />
           ) : null}

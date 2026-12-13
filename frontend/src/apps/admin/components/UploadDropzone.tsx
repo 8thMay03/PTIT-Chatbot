@@ -79,7 +79,7 @@ export function UploadDropzone({
           <Upload size={18} aria-hidden="true" />
         </span>
         <div className="text-sm font-medium text-foreground">Chọn hoặc kéo thả tệp vào đây</div>
-        <div className="text-xs text-muted-foreground">Hỗ trợ tệp PDF, DOCX hoặc bản scan; chọn được nhiều tệp</div>
+        <div className="text-xs text-muted-foreground">Hỗ trợ tệp PDF, DOCX, Markdown (.md), văn bản (.txt) hoặc bản scan; chọn được nhiều tệp</div>
         <input
           ref={inputRef}
           type="file"
@@ -136,7 +136,7 @@ export function UploadDropzone({
         </ul>
       ) : null}
       {files.some((file) => !isAccepted(file)) ? (
-        <ErrorAlert message="Định dạng không được hỗ trợ. Chỉ nhận PDF, DOCX hoặc bản scan. Tệp chưa được lưu." />
+        <ErrorAlert message="Định dạng không được hỗ trợ. Chỉ nhận PDF, DOCX, Markdown (.md), văn bản (.txt) hoặc bản scan. Tệp chưa được lưu." />
       ) : null}
       {rows.some((row) => row.phase === "failed" && row.message) ? (
         <ul className="space-y-1">
