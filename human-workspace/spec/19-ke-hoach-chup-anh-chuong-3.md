@@ -62,14 +62,21 @@ Script còn ra thêm `3-2a-cau-tra-loi.png` (bản chưa cuộn) — gửi kèm,
 ## Tiến độ
 | Bước | Trạng thái | Ghi chú (kết quả thật) |
 |---|---|---|
-| C1–C7 | ⬜ | |
-| 1 Cài | ⬜ | |
-| 2 Chụp | ⬜ | |
-| 3 Kiểm | ⬜ | |
-| 4 Gửi | ⬜ | |
+| C1–C7 | ✅ | C1: đã `up -d` lại với `PTIT_AUTO_INGEST=false`. C2: Sổ tay D26 active, không có `so-tay-thu-nghiem-*`. C3: Theo Điều, Khoản (988), Chia cố định (339). C4: 4 nhóm đều "Phòng Giáo vụ" nhưng **không nhóm nào là mặc định** → đã đặt "Quy chế - Quy định" làm mặc định (xem Kết quả 2). C5: `B22DCCN999` (D22, CN) đăng nhập được. C6: có. C7: Node 24.14, Chrome có. |
+| 1 Cài | ✅ | `npm install` (playwright-core), sinh thêm `package-lock.json` chưa commit |
+| 2 Chụp | ✅ | Lần 4 ra `Đủ ảnh` (3 lần đầu thiếu 3.2a/3.2b, xem Kết quả) |
+| 3 Kiểm | ✅ | 6/6 ảnh đạt bảng kiểm |
+| 4 Gửi | ⬜ | Khánh tự gửi thư mục `documents/quyen/anh-chuong-3/goc-khanh/` (7 PNG) |
 
 ## Kết quả / lệch so với quyển
-(Claude Code của Khánh ghi: dòng bảng kiểm không đạt, nguyên nhân, câu hỏi đã dùng nếu đổi `Q_OK`/`Q_NO`.)
+Ngày chạy 2026-12-14. Đã sửa trên máy Khánh (dữ liệu/cấu hình local, không sửa code sản phẩm):
+
+1. **LLM truy vấn gửi `reasoning_effort` cho gpt-4o-mini** → log `BadRequestError 400 Unrecognized request argument supplied: reasoning_effort`. Đã đặt mức suy luận cho bước xử lý truy vấn về trống (không gửi) qua `POST /api/model-profiles/query-llm`. Code có sẵn bước gọi lại không kèm tham số, nên đây không phải nguyên nhân chính khiến bị từ chối (xem 4), nhưng log đã hết lỗi.
+2. **Không có nhóm tri thức mặc định** → khi không có đoạn nào đạt ngưỡng chọn nhóm, câu không đủ căn cứ không kèm phòng ban (3-2d không đạt). Đã đặt "Quy chế - Quy định" là nhóm mặc định → 3-2d hiện "Phòng Giáo vụ".
+3. **Bảng câu hỏi phổ biến trống** → 3-1b không có câu hỏi phổ biến. Đã nạp 12 câu bằng `python -m scripts.seed_suggested_questions tests/fixtures/ptit_faq.json --limit 12`.
+4. **Đổi `Q_OK`.** Câu mặc định "Mất thẻ sinh viên…" bị từ chối. Nguyên nhân: sinh viên thử là **khóa D22**, QT4 xếp đoạn Sổ tay D26 vào nhóm khác khóa, nên chỉ còn đoạn chung của Quy chế đào tạo có rerank thấp → không qua cổng căn cứ. Cùng câu hỏi khi không có ngữ cảnh sinh viên thì trả lời đúng từ Sổ tay D26 (nội dung "mất thẻ" chỉ có trong Sổ tay D21). Các câu trong bộ 152 câu cũng bị từ chối hoặc chỉ trích Quy chế đào tạo khi hỏi bằng tài khoản D22. **Đã dùng `Q_OK` = "Theo Sổ tay sinh viên khóa D26, sinh viên đến phòng thi muộn bao lâu thì không được dự thi?"** (dựa trên `d26_thi_den_muon`; nêu khóa D26 để QT4 lấy khóa từ câu hỏi). Kết quả: 4/4 nguồn Sổ tay D26, "Áp dụng cho: Khóa D26 · Tất cả ngành". Câu dùng nguồn Điều 22 Khoản 1 vì đoạn này đánh số Khoản đầu dòng nên phần trích được tô màu ở 3-2c. Câu học bổng KKHT thử trước đó có Khoản đánh số giữa dòng (lỗi parse D26), nên không tô màu được. `Q_NO` giữ nguyên.
+   - Lệch so với quyển (Ngọc xem): với sinh viên D22, Sổ tay D26 thực tế gần như không được trích nếu câu hỏi không nêu khóa D26. Nếu quyển mô tả 3.2a là sinh viên hỏi câu chung rồi nhận nguồn Sổ tay D26, thì ảnh này không phản ánh đúng hành vi đó.
+5. Script `chup-chuong-3.mjs` (bước 3.3b): `/d26/i` khớp nhầm thông báo "…khóa D26 – Học kỳ I…" đứng trước Sổ tay trong danh sách. Đã sửa để ưu tiên văn bản có "Sổ tay" + D26 (chưa commit). Ảnh 3-3b chụp đúng Sổ tay D26, nhưng các đoạn đầu tiên trong khung đều là MỤC LỤC; nếu muốn đoạn Điều/Khoản thì phải cuộn thêm.
 
 ---
 ## Phía Ngọc (để đối chiếu, Khánh không cần làm)

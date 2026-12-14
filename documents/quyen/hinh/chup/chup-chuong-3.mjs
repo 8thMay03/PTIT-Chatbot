@@ -122,7 +122,10 @@ async function admin(browser) {
     await shot(page, "3-3a-form-tai-len", main);
   });
   await step("3.3b các đoạn đã chia", async () => {
-    const doc = docs.find((d) => d.status === "active" && /d26/i.test(`${d.title} ${d.file_name}`)) ?? docs.find((d) => d.status === "active");
+    const doc =
+      docs.find((d) => d.status === "active" && /sổ tay/i.test(`${d.title} ${d.file_name}`) && /d26/i.test(`${d.title} ${d.file_name}`)) ??
+      docs.find((d) => d.status === "active" && /d26/i.test(`${d.title} ${d.file_name}`)) ??
+      docs.find((d) => d.status === "active");
     await page.goto(`${BASE}/admin/documents/${encodeURIComponent(doc.id)}`, { waitUntil: "networkidle" });
     await page.waitForTimeout(2500);
     const tab = page.getByRole("tab", { name: /Theo Điều, Khoản/ });
