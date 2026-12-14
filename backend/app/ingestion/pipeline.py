@@ -606,25 +606,22 @@ class IngestionPipeline:
         parser_name: str | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> dict:
-        """Parse a stored document, then chunk and index it unless it is a scan.
+        """Trích xuất tài liệu đã lưu, rồi chia đoạn và lập chỉ mục.
 
-        One background step so the client can follow a single progress bar: parsing
-        covers the first 70% and chunking the rest. A scan stops after parsing and
-        waits in "needs_review" for the admin, like the manual review flow.
+        Một bước nền để client theo một thanh tiến trình: parse chiếm 70% đầu,
+        chia đoạn phần còn lại. Bản scan đi hết bước này như mọi tài liệu khác;
+        cờ bản scan chỉ quyết định OCR của lượt parse.
         """
         def report(value: float, message: str) -> None:
             if on_progress is not None:
                 on_progress(max(0, min(99, int(value))), message)
 
-        parsed = self.parse_path(
+        self.parse_path(
             path,
             document_id=document_id,
             parser_name=parser_name,
             on_progress=lambda p, m: report(p * 0.7, m),
         )
-        if parsed.get("is_scanned"):
-            report(99, "Bản scan đang chờ kiểm tra nội dung")
-            return {**parsed, "indexed": False}
         chunked = self.chunk_document(
             document_id, on_progress=lambda p, m: report(70 + p * 0.3, m)
         )
