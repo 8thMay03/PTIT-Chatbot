@@ -15,9 +15,11 @@ import { navigate, paths } from "@/apps/admin/lib/nav";
 import { Crumb } from "@/apps/admin/components/Crumb";
 import { OriginalDocumentViewer } from "@/apps/admin/components/OriginalDocumentViewer";
 import { StatusTag } from "@/apps/admin/components/StatusTag";
+import { useGroups } from "@/apps/admin/hooks/useGroups";
 
 /** A5: kiểm tra, sửa và xác nhận nội dung trích xuất trước khi chia đoạn (UC07 3a, bước C). */
 export function ReviewPage({ id }: { id: string }) {
+  const { groups } = useGroups();
   const presets = useMotionPresets();
   const [meta, setMeta] = useState<DocumentMetadata | null>(null);
   const [markdown, setMarkdown] = useState<DocumentMarkdown | null>(null);
@@ -64,11 +66,18 @@ export function ReviewPage({ id }: { id: string }) {
   };
 
   const title = meta?.title || meta?.file_name || "";
+  const group = groups.find((g) => g.id === meta?.group_id);
   const canConfirm = Boolean(markdown) && meta?.status === "needs_review";
   return (
     <motion.div {...presets.fade} className="space-y-5">
       <div className="space-y-2">
-        <Crumb items={[{ label: "Tài liệu tri thức", path: paths.documents }, { label: title || "Kiểm tra" }]} />
+        <Crumb
+          items={[
+            { label: "Tài liệu tri thức", path: paths.documents },
+            ...(group ? [{ label: group.name, path: paths.group(group.id) }] : []),
+            { label: title || "Kiểm tra" },
+          ]}
+        />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">Kiểm tra nội dung trích xuất</h1>

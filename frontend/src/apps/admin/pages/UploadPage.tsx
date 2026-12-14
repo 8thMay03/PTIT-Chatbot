@@ -108,6 +108,9 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
     if (fallback !== groupId) setInfo((prev) => ({ ...prev, groupId: fallback }));
   }, [groupId, groups, groupsLoading, groupsError]);
 
+  // Nhóm mở form tải lên (`?group=`), không phải nhóm đang chọn trong form: đường dẫn trỏ về nơi vừa đi tới.
+  const entryGroup = groups.find((item) => item.id === group);
+
   const pick = (picked: File[]) => {
     if (!picked.length) return;
     setFiles((prev) => [...prev, ...picked]);
@@ -213,7 +216,13 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
   return (
     <motion.div {...presets.fade} className="space-y-6">
       <div className="space-y-2">
-        <Crumb items={[{ label: "Tài liệu tri thức", path: paths.documents }, { label: "Tải lên tài liệu" }]} />
+        <Crumb
+          items={[
+            { label: "Tài liệu tri thức", path: paths.documents },
+            ...(entryGroup ? [{ label: entryGroup.name, path: paths.group(entryGroup.id) }] : []),
+            { label: "Tải lên tài liệu" },
+          ]}
+        />
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">Tải lên tài liệu</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -260,7 +269,12 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
             </section>
           </CardContent>
           <CardFooter className="flex items-center justify-end gap-2.5 border-t bg-muted/35 px-6 py-4">
-            <Button type="button" variant="outline" onClick={() => navigate(paths.documents)} disabled={submitting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate(entryGroup ? paths.group(entryGroup.id) : paths.documents)}
+              disabled={submitting}
+            >
               Hủy
             </Button>
             <Button type="submit" disabled={submitting}>
