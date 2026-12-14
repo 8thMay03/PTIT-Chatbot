@@ -420,4 +420,44 @@ describe("DocumentPage", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("Máy chủ không phản hồi"));
     expect(container.querySelector(".meta-grid")).toBeNull();
   });
+
+  it("bản scan hiện ghi chú nội dung do OCR sinh ra, có thể sai chữ hoặc mất dấu, và sửa được tại trang này", async () => {
+    mockDocuments.metadata.mockResolvedValue({
+      id: "doc1",
+      group_id: "g1",
+      title: "Quy chế đào tạo",
+      file_name: "quy-che.pdf",
+      source: "Nguồn ngoài danh mục",
+      is_official: true,
+      is_scanned: true,
+      issued_date: "2025-09-01",
+      expiry_date: null,
+      version: 1,
+      supersedes_id: null,
+      superseded_by_id: null,
+      status: "active",
+      audiences: [{ cohort: "D24", major: "CN" }],
+    });
+
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(
+        "Nội dung do OCR sinh ra, có thể sai chữ hoặc mất dấu, và có thể sửa ngay tại trang này."
+      )
+    );
+    expect(container.textContent).not.toContain("trước khi xác nhận");
+  });
+
+  it("tài liệu không phải bản scan không hiện ghi chú OCR", async () => {
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+    expect(container.textContent).not.toContain("do OCR sinh ra");
+    expect(container.textContent).not.toContain("sai chữ hoặc mất dấu");
+  });
 });

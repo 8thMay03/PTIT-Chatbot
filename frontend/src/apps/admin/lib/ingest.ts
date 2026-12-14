@@ -15,7 +15,6 @@ export type StepState = "todo" | "running" | "done" | "failed";
 
 export interface IngestResult {
   documentId: string;
-  needsReview: boolean;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,7 +30,6 @@ async function waitForJob(job: ParseJob): Promise<ParseJob> {
 
 /**
  * Chạy trích xuất (job nền: trích xuất, chia đoạn, lập chỉ mục) cho tài liệu đã lưu.
- * Bản scan (is_scanned) dừng ở "chờ kiểm tra" để quản trị viên xác nhận (UC07 3a).
  */
 export async function extractStoredDocument(
   documentId: string,
@@ -44,9 +42,8 @@ export async function extractStoredDocument(
     if (finished.status !== "succeeded") {
       throw new Error(finished.error || "Không trích xuất được nội dung.");
     }
-    const docMeta = await documentsApi.metadata(documentId);
     onStep(1, "done");
-    return { documentId, needsReview: Boolean(docMeta?.is_scanned) };
+    return { documentId };
   } catch (err) {
     onStep(1, "failed");
     const cause = err instanceof Error ? err : new Error(errorMessage(err));

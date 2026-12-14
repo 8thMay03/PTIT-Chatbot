@@ -154,7 +154,6 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
     setError("");
     setSubmitting(true);
     const succeeded: number[] = [];
-    let reviewId: string | null = null;
     const extractErrors: string[] = [];
     let failed = 0;
     for (const { file, index } of sendable) {
@@ -162,7 +161,7 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
         if (state === "running") setRow(index, { phase: step === 0 ? "storing" : "extracting" });
       };
       try {
-        const result = await ingestDocument(
+        await ingestDocument(
           file,
           groupId,
           {
@@ -179,9 +178,8 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
           undefined,
           parserForFile(file)
         );
-        setRow(index, { phase: result.needsReview ? "review" : "done" });
+        setRow(index, { phase: "done" });
         succeeded.push(index);
-        if (result.needsReview) reviewId = result.documentId;
       } catch (err) {
         const details = ingestError(err);
         if (details.extract) {
@@ -202,7 +200,7 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
       } else {
         notify.success(total > 1 ? `Đã tải lên ${total}/${total} tệp` : "Đã tải lên tài liệu");
       }
-      navigate(total === 1 && reviewId ? paths.review(reviewId) : paths.group(groupId));
+      navigate(paths.group(groupId));
       return;
     }
     notify.error("Một số tệp chưa tải lên được", `Đã tải lên ${total - failed}/${total} tệp.`);
@@ -219,7 +217,7 @@ export function UploadPage({ group }: { group?: string | null } = {}) {
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">Tải lên tài liệu</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Tải tệp và thông tin văn bản lên, hệ thống tự trích xuất nội dung và lập chỉ mục. Bản scan dừng ở bước kiểm tra nội dung.
+            Tải tệp và thông tin văn bản lên, hệ thống tự trích xuất nội dung và lập chỉ mục.
           </p>
         </div>
       </div>

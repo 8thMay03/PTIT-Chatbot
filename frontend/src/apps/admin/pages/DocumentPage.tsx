@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { FileScan } from "lucide-react";
+import { AlertCircle, FileScan } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { ErrorAlert, GroupBadge, useMotionPresets } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -125,6 +125,18 @@ export function DocumentPage({ id }: { id: string }) {
             <MetaItem label="Phiên bản" value={`v${meta.version}`} />
           </CardContent>
         </Card>
+      ) : null}
+
+      {meta?.is_scanned ? (
+        <div
+          className="flex items-start gap-2.5 rounded-lg border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          role="status"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" />
+          <span>
+            Nội dung do OCR sinh ra, có thể sai chữ hoặc mất dấu, và có thể sửa ngay tại trang này.
+          </span>
+        </div>
       ) : null}
 
       {/* Bản gốc/Markdown bên trái, các đoạn đã chia bên phải: đối chiếu nội dung trích xuất với tệp gốc. */}

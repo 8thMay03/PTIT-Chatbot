@@ -93,6 +93,18 @@ describe("VersionDialog", () => {
     expect(mockNotify.success).toHaveBeenCalledWith("Đã cập nhật phiên bản mới");
   });
 
+  it("bản scan làm phiên bản mới thì báo đã cập nhật và mở trang chi tiết", async () => {
+    mockDocuments.store.mockResolvedValue({ id: "doc-scan", status: "processing" });
+    mockDocuments.metadata.mockResolvedValue({ is_scanned: true });
+
+    await fillAndSubmit(new File(["pdf"], "scan-moi.pdf"));
+
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/admin/documents/doc-scan"));
+    expect(window.location.pathname).not.toContain("/review");
+    expect(mockNotify.success).toHaveBeenCalledWith("Đã cập nhật phiên bản mới");
+    expect(mockNotify.info).not.toHaveBeenCalled();
+  });
+
   it("đã có bản thay đang xử lý (409) hiện đúng thông điệp 3b của máy chủ", async () => {
     mockDocuments.store.mockRejectedValue(
       new ApiError({ status: 409, detail: "Văn bản này đã có một bản thay đang xử lý. Mỗi lần chỉ một bản thay." })
