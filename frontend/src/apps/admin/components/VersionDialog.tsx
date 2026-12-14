@@ -88,11 +88,6 @@ export function VersionDialog({
       const result = pendingDoc
         ? await extractStoredDocument(pendingDoc.id, onStep)
         : await ingestDocument(file!, meta.group_id, buildPayload(), onStep, meta.id);
-      if (result.needsReview) {
-        notify.info("Cần kiểm tra nội dung phiên bản mới");
-        navigate(paths.review(result.documentId));
-        return;
-      }
       setPendingDoc(null);
       notify.success("Đã cập nhật phiên bản mới");
       navigate(paths.document(result.documentId));

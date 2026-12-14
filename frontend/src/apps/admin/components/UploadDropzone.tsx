@@ -10,7 +10,7 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export type UploadPhase = "idle" | "storing" | "extracting" | "done" | "review" | "failed";
+export type UploadPhase = "idle" | "storing" | "extracting" | "done" | "failed";
 
 export interface UploadRowState {
   phase: UploadPhase;
@@ -22,7 +22,6 @@ const PHASE_LABEL: Record<UploadPhase, string> = {
   storing: "Đang tải lên…",
   extracting: "Đang trích xuất…",
   done: "Đã xong",
-  review: "Cần kiểm tra nội dung",
   failed: "Lỗi",
 };
 
@@ -111,7 +110,7 @@ export function UploadDropzone({
                 <span className="ml-auto flex shrink-0 items-center gap-1.5">
                   {row.phase === "storing" || row.phase === "extracting" ? (
                     <Loader2 size={12} className="animate-spin text-muted-foreground" aria-hidden="true" />
-                  ) : row.phase === "done" || row.phase === "review" ? (
+                  ) : row.phase === "done" ? (
                     <Check size={12} className="text-primary" aria-hidden="true" />
                   ) : row.phase === "failed" || invalid ? (
                     <AlertCircle size={12} aria-hidden="true" />

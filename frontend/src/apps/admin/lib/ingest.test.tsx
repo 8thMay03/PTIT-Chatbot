@@ -240,7 +240,6 @@ describe("SourceField", () => {
 describe("ingestDocument", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockDocuments.metadata.mockResolvedValue({ is_scanned: false });
   });
 
   it("lưu tệp rồi tự trích xuất bằng job nền, không gọi chunk riêng", async () => {
@@ -255,7 +254,7 @@ describe("ingestDocument", () => {
 
     expect(mockDocuments.store).toHaveBeenCalledWith(file, "g1", { title: "QĐ" }, undefined);
     expect(mockDocuments.parse).toHaveBeenCalledWith("doc1", undefined);
-    expect(res).toEqual({ documentId: "doc1", needsReview: false });
+    expect(res).toEqual({ documentId: "doc1" });
     expect(current).toEqual(["done", "done"]);
     expect(mockDocuments.chunk).not.toHaveBeenCalled();
     expect(mockDocuments.updateMetadata).not.toHaveBeenCalled();
@@ -280,22 +279,11 @@ describe("ingestDocument", () => {
     try {
       const promise = ingestDocument(new File(["a"], "a.pdf"), "g1", { title: "A" }, () => undefined);
       await vi.advanceTimersByTimeAsync(2000);
-      await expect(promise).resolves.toEqual({ documentId: "doc1", needsReview: false });
+      await expect(promise).resolves.toEqual({ documentId: "doc1" });
     } finally {
       vi.useRealTimers();
     }
     expect(mockDocuments.job).toHaveBeenCalledWith("job1");
-  });
-
-  it("F1: đọc is_scanned từ GET /documents/{id}/metadata để dừng kiểm tra bản scan", async () => {
-    mockDocuments.store.mockResolvedValue({ id: "doc-scan", status: "processing" });
-    mockDocuments.parse.mockResolvedValue({ id: "job-scan", status: "succeeded" });
-    mockDocuments.metadata.mockResolvedValue({ id: "doc-scan", is_scanned: true, status: "needs_review" });
-
-    const res = await ingestDocument(new File(["scan"], "scan.pdf"), "g1", { title: "Bản scan" }, () => undefined);
-
-    expect(mockDocuments.metadata).toHaveBeenCalledWith("doc-scan");
-    expect(res).toEqual({ documentId: "doc-scan", needsReview: true });
   });
 
   it("job lỗi ném kèm documentId và stage extract, bước 1 failed", async () => {
