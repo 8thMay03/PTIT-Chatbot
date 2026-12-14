@@ -1,19 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   Check,
   Download,
-  Eye,
   FileDown,
   FilePen,
   FileScan,
+  FileUp,
   FolderInput,
   Loader2,
   MoreHorizontal,
   Pencil,
-  RefreshCw,
   Trash2,
   Upload,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
@@ -31,12 +31,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { documents as documentsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import type { DocumentItem } from "@/api/types";
 import { audienceText, formatDay, markdownFileName } from "@/apps/admin/lib/format";
 import { navigate, paths } from "@/apps/admin/lib/nav";
 import type { DocumentSelection } from "@/apps/admin/hooks/useDocumentSelection";
+import { useMediaQuery } from "@/apps/admin/hooks/useMediaQuery";
 
 export interface InlineEdit {
   title: string;
@@ -46,8 +48,102 @@ export interface InlineEdit {
 /** Tài liệu còn sửa/xóa được: bản đã bị thay thế và bản chưa trích xuất chỉ xem, parse hoặc xóa. */
 const canEdit = (doc: DocumentItem) => doc.status === "active" || doc.status === "needs_review";
 
-/** Còn parse được: bản đã xóa hoặc đã bị thay thế thì không. */
+/** Còn trích xuất được: bản đã bị thay thế thì không. */
 const canParse = (doc: DocumentItem) => doc.status !== "superseded";
+
+const SUPERSEDED_REASON = "Tài liệu đã bị thay thế; chỉ xem được.";
+
+/** Lý do không sửa được tài liệu (sửa nhanh, sửa thông tin, phiên bản, chuyển nhóm); `null` khi sửa được. */
+const editLock = (doc: DocumentItem) =>
+  canEdit(doc) ? null : doc.status === "superseded" ? SUPERSEDED_REASON : "Tài liệu chưa trích xuất xong; chưa sửa được.";
+
+/**
+ * Có chuột và đủ rộng: thao tác hay dùng nổi đè lên mép phải hàng khi rê chuột. Màn cảm ứng hoặc hẹp
+ * thì gộp vào menu ⋯.
+ */
+const HOVER_QUERY = "(hover: hover) and (min-width: 1024px)";
+
+/** ✎ cạnh tên chỉ hiện khi rê chuột hoặc focus trong hàng; màn cảm ứng (không có hover) luôn hiện. */
+const REVEAL =
+  "opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100";
+
+/**
+ * Dải nút nổi: không chiếm bề rộng cột, đè tạm lên cột Trạng thái khi rê chuột; nền và bóng trùng màu hàng
+ * đang rê. Ẩn thì bỏ cả pointer-events để không chặn bấm vào nội dung bên dưới.
+ */
+const HOVER_BAR =
+  "pointer-events-none absolute top-1/2 right-[52px] flex -translate-y-1/2 items-center rounded-[var(--v2-radius)] bg-[var(--background)] pl-1 opacity-0 shadow-[-20px_0_12px_-6px_var(--background)] transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100";
+
+interface RowAction {
+  /** Nhãn của nút (aria-label, tooltip) và của mục menu. */
+  label: string;
+  icon: LucideIcon;
+  run: () => void;
+  /** Mở hộp thoại: mục menu thêm dấu "…". */
+  dialog?: boolean;
+  /** Lý do không dùng được; có thì nút làm mờ và tooltip nói lý do. */
+  blocked?: string | null;
+  destructive?: boolean;
+}
+
+/** Nút biểu tượng kèm tooltip. Bị chặn thì vẫn focus và rê chuột được để đọc lý do, nhưng bấm không làm gì. */
+function IconAction({ action, className }: { action: RowAction; className?: string }) {
+  const Icon = action.icon;
+  const blocked = Boolean(action.blocked);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={action.label}
+          aria-disabled={blocked || undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (!blocked) action.run();
+          }}
+          className={cn(
+            "grid size-8 shrink-0 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] outline-none hover:bg-[var(--muted)] hover:text-[var(--foreground)] focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            action.destructive && "hover:bg-destructive/10 hover:text-destructive",
+            "aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--muted-foreground)]",
+            className
+          )}
+        >
+          <Icon className="size-4" aria-hidden="true" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{action.blocked ?? action.label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function ActionMenuItem({ action }: { action: RowAction }) {
+  const Icon = action.icon;
+  return (
+    <DropdownMenuItem
+      variant={action.destructive ? "destructive" : "default"}
+      disabled={Boolean(action.blocked)}
+      title={action.blocked ?? undefined}
+      onClick={action.run}
+    >
+      <Icon className="size-4" aria-hidden="true" />
+      {action.dialog ? `${action.label}…` : action.label}
+    </DropdownMenuItem>
+  );
+}
+
+/** Các nhóm mục menu, ngăn bằng vạch kẻ; nhóm rỗng bị bỏ. */
+function ActionMenuGroups({ groups }: { groups: RowAction[][] }) {
+  return groups
+    .filter((group) => group.length > 0)
+    .map((group, index) => (
+      <Fragment key={index}>
+        {index > 0 ? <DropdownMenuSeparator /> : null}
+        {group.map((action) => (
+          <ActionMenuItem key={action.label} action={action} />
+        ))}
+      </Fragment>
+    ));
+}
 
 /** Ô tích của bảng; `mixed` vẽ dấu gạch ngang cho trạng thái chọn một phần. */
 function SelectionCheckbox({
@@ -120,6 +216,7 @@ export function DocumentsTable({
   selection: DocumentSelection;
 }) {
   const presets = useMotionPresets();
+  const hoverBar = useMediaQuery(HOVER_QUERY);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<InlineEdit>({ title: "", issued: "" });
   const [saving, setSaving] = useState(false);
@@ -184,6 +281,51 @@ export function DocumentsTable({
     }
   };
 
+  /** Thao tác của một hàng: hay dùng (dải nút nổi khi rê chuột) và ít dùng (luôn ở menu ⋯). */
+  const rowActions = (doc: DocumentItem) => {
+    const locked = editLock(doc);
+    const edit: RowAction = { label: "Sửa thông tin", icon: FilePen, run: () => onEdit(doc), dialog: true, blocked: locked };
+    const version: RowAction = {
+      label: "Cập nhật phiên bản",
+      icon: FileUp,
+      run: () => onVersion(doc),
+      dialog: true,
+      blocked: locked,
+    };
+    const original: RowAction = { label: "Tải tài liệu gốc", icon: Download, run: () => void downloadFile(doc, "original") };
+    const markdown: RowAction = {
+      label: "Tải Markdown",
+      icon: FileDown,
+      run: () => void downloadFile(doc, "markdown"),
+      blocked: doc.parsed_at ? null : "Chưa có bản Markdown; hãy trích xuất tài liệu trước.",
+    };
+    const remove: RowAction = {
+      label: "Xóa tài liệu",
+      icon: Trash2,
+      run: () => onDelete(doc),
+      dialog: true,
+      blocked: doc.status === "superseded" ? SUPERSEDED_REASON : null,
+      destructive: true,
+    };
+    const move: RowAction | null = onMove
+      ? { label: "Chuyển nhóm", icon: FolderInput, run: () => onMove(doc), dialog: true, blocked: locked }
+      : null;
+    // Bản chưa trích xuất đã có nút chính [Trích xuất] trên hàng.
+    const reparse: RowAction | null = doc.parsed_at
+      ? {
+          label: "Trích xuất lại",
+          icon: FileScan,
+          run: () => onParse(doc),
+          dialog: true,
+          blocked: canParse(doc) ? null : SUPERSEDED_REASON,
+        }
+      : null;
+    return {
+      inline: [[edit, version], [original, markdown], [remove]],
+      extra: [move, reparse].filter((action): action is RowAction => action !== null),
+    };
+  };
+
   return (
     <Card className="overflow-hidden border-[var(--ui-border)] bg-[var(--card)] p-0">
       <AnimatePresence mode="wait">
@@ -212,7 +354,7 @@ export function DocumentsTable({
                 <TableHead className="px-4 text-xs font-medium text-[var(--muted-foreground)]">Áp dụng</TableHead>
                 <TableHead className="px-4 text-xs font-medium text-[var(--muted-foreground)]">Phiên bản</TableHead>
                 <TableHead className="px-4 text-xs font-medium text-[var(--muted-foreground)]">Trạng thái</TableHead>
-                <TableHead className="w-16 px-4">
+                <TableHead className="w-px px-4">
                   <span className="sr-only">Thao tác</span>
                 </TableHead>
               </TableRow>
@@ -238,6 +380,9 @@ export function DocumentsTable({
                           : `${doc.file_name} · ${doc.chunk_count} đoạn`;
                   const editing = editingId === doc.id;
                   const checked = selection.isSelected(doc.id);
+                  const actions = rowActions(doc);
+                  const menuGroups = hoverBar ? [actions.extra] : [...actions.inline.slice(0, 2), actions.extra, actions.inline[2]];
+                  const menuEmpty = menuGroups.every((group) => group.every((action) => action.blocked));
                   return (
                     <motion.tr
                       key={doc.id}
@@ -249,7 +394,7 @@ export function DocumentsTable({
                       }}
                       onClick={() => !editing && onOpen(doc)}
                       className={cn(
-                        "border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--background)]",
+                        "group/row border-b border-[var(--border-subtle)] transition-colors last:border-b-0 focus-within:bg-[var(--background)] hover:bg-[var(--background)]",
                         !editing && "cursor-pointer",
                         checked && "bg-[var(--muted)]/50",
                         doc.status === "superseded" && "opacity-75"
@@ -288,17 +433,23 @@ export function DocumentsTable({
                           </div>
                         ) : (
                           <>
-                            <a
-                              href={doc.status === "needs_review" ? paths.review(doc.id) : paths.document(doc.id)}
-                              onClick={(event) => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                onOpen(doc);
-                              }}
-                              className="block font-medium text-[var(--foreground)] hover:underline"
-                            >
-                              {doc.title || doc.file_name}
-                            </a>
+                            <div className="flex items-center gap-1">
+                              <a
+                                href={doc.status === "needs_review" ? paths.review(doc.id) : paths.document(doc.id)}
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  onOpen(doc);
+                                }}
+                                className="min-w-0 font-medium text-[var(--foreground)] hover:underline"
+                              >
+                                {doc.title || doc.file_name}
+                              </a>
+                              <IconAction
+                                action={{ label: "Sửa nhanh", icon: Pencil, run: () => startEdit(doc), blocked: editLock(doc) }}
+                                className={cn(REVEAL, "size-6 [&_svg]:size-3.5")}
+                              />
+                            </div>
                             <div className="text-xs leading-4 text-[var(--muted-foreground)]">{subInfo}</div>
                           </>
                         )}
@@ -329,7 +480,7 @@ export function DocumentsTable({
                       <TableCell className="px-4 py-3">
                         <StatusBadge status={doc.status} />
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      <TableCell className="relative px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         {editing ? (
                           <div className="flex items-center justify-end gap-1">
                             <Button
@@ -369,76 +520,56 @@ export function DocumentsTable({
                               >
                                 Kiểm tra
                               </Button>
+                            ) : !doc.parsed_at && canParse(doc) ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => onParse(doc)}
+                                className="h-8 rounded-[var(--v2-radius)] border-[var(--input)] text-[13px]"
+                              >
+                                Trích xuất
+                              </Button>
                             ) : null}
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button
-                                  type="button"
-                                  aria-label="Thao tác"
-                                  className="grid size-8 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
-                                >
-                                  <MoreHorizontal className="size-4" aria-hidden="true" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => onOpen(doc)}>
-                                  <Eye className="size-4" aria-hidden="true" />
-                                  Xem chi tiết
-                                </DropdownMenuItem>
-                                {canParse(doc) ? (
-                                  <DropdownMenuItem onClick={() => onParse(doc)}>
-                                    <FileScan className="size-4" aria-hidden="true" />
-                                    Trích xuất tài liệu
-                                  </DropdownMenuItem>
-                                ) : null}
-                                <DropdownMenuItem
-                                  disabled={!doc.parsed_at}
-                                  title={doc.parsed_at ? "Tải bản Markdown đã trích xuất (.md)" : "Chưa có bản Markdown; hãy trích xuất lại tài liệu trước."}
-                                  onClick={() => void downloadFile(doc, "markdown")}
-                                >
-                                  <FileDown className="size-4" aria-hidden="true" />
-                                  Tải Markdown
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  title="Tải tệp gốc đã tải lên"
-                                  onClick={() => void downloadFile(doc, "original")}
-                                >
-                                  <Download className="size-4" aria-hidden="true" />
-                                  Tải tài liệu gốc
-                                </DropdownMenuItem>
-                                {canEdit(doc) ? (
-                                  <>
-                                    <DropdownMenuItem onClick={() => startEdit(doc)}>
-                                      <Pencil className="size-4" aria-hidden="true" />
-                                      Sửa nhanh
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => onEdit(doc)}>
-                                      <FilePen className="size-4" aria-hidden="true" />
-                                      Sửa thông tin…
-                                    </DropdownMenuItem>
-                                    {onMove ? (
-                                      <DropdownMenuItem onClick={() => onMove(doc)}>
-                                        <FolderInput className="size-4" aria-hidden="true" />
-                                        Chuyển nhóm…
-                                      </DropdownMenuItem>
+                            {hoverBar ? (
+                              <div className={HOVER_BAR}>
+                                {actions.inline.map((group, index) => (
+                                  <Fragment key={index}>
+                                    {index > 0 ? (
+                                      <span className="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
                                     ) : null}
-                                    <DropdownMenuItem onClick={() => onVersion(doc)}>
-                                      <RefreshCw className="size-4" aria-hidden="true" />
-                                      Cập nhật phiên bản…
-                                    </DropdownMenuItem>
-                                  </>
-                                ) : null}
-                                {doc.status !== "superseded" ? (
-                                  <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem variant="destructive" onClick={() => onDelete(doc)}>
-                                      <Trash2 className="size-4" aria-hidden="true" />
-                                      Xóa tài liệu…
-                                    </DropdownMenuItem>
-                                  </>
-                                ) : null}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
+                                    {group.map((action) => (
+                                      <IconAction key={action.label} action={action} />
+                                    ))}
+                                  </Fragment>
+                                ))}
+                              </div>
+                            ) : null}
+                            {menuEmpty ? (
+                              <IconAction
+                                action={{
+                                  label: "Thao tác",
+                                  icon: MoreHorizontal,
+                                  run: () => undefined,
+                                  blocked: "Không còn thao tác nào khác cho tài liệu này.",
+                                }}
+                              />
+                            ) : (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <button
+                                    type="button"
+                                    aria-label="Thao tác"
+                                    className="grid size-8 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+                                  >
+                                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                                  </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <ActionMenuGroups groups={menuGroups} />
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            )}
                           </div>
                         )}
                       </TableCell>
