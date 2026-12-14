@@ -144,7 +144,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `CHILD_CHUNK_SIZE` | `1024` | chỉ đọc | Kích thước đoạn con. |
 | `CHILD_CHUNK_OVERLAP` | `128` | chỉ đọc | Chồng lấp giữa các đoạn con. |
 | `MIN_CHILD_CHUNK_CHARS` | `120` | chỉ đọc | Độ dài tối thiểu (ký tự) của mỗi mảnh khi cắt đoạn cha/con, tránh sinh mảnh vụn. |
-| `SCAN_DETECTION_ENABLED` | `true` | Tham số | A1: trước khi parse một PDF, đọc lớp chữ (pypdf); trung bình dưới 30 ký tự/trang ở 5 trang đầu thì đánh dấu tài liệu là bản scan và bật OCR cho riêng lượt parse đó, rồi dừng ở `needs_review` chờ quản trị viên kiểm tra. Cờ đặt tay ở form tải lên/trang chi tiết thắng kết quả tự nhận diện. Tắt = không dò, tài liệu giữ cờ đang có và parse theo `DOCLING_OCR_ENABLED` như trước A1. Áp dụng ở lần parse sau. |
+| `SCAN_DETECTION_ENABLED` | `true` | Tham số | A1: trước khi parse một PDF, đọc lớp chữ (pypdf); trung bình dưới 30 ký tự/trang ở 5 trang đầu thì đánh dấu tài liệu là bản scan và bật OCR cho riêng lượt parse đó. Cờ đặt tay ở form tải lên/trang chi tiết thắng kết quả tự nhận diện. Tắt = không dò, tài liệu giữ cờ đang có và parse theo `DOCLING_OCR_ENABLED` như trước A1. Áp dụng ở lần parse sau. |
 
 ## Truy xuất (retrieval)
 
