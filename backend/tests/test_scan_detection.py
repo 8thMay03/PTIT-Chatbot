@@ -304,8 +304,9 @@ def test_manual_flag_cleared_lets_detection_decide_again(pipeline_env) -> None:
     assert parsed["is_scanned"] is False
 
 
-def test_scanned_document_stops_before_chunking(pipeline_env) -> None:
-    pipeline, factory, _seen_ocr = pipeline_env
+def test_scanned_document_is_chunked_and_indexed(pipeline_env) -> None:
+    """Bản scan qua bước trích xuất nền thì được chia đoạn và lập chỉ mục, vẫn bật OCR."""
+    pipeline, factory, seen_ocr = pipeline_env
 
     stored = pipeline.store_upload(
         "scan.pdf",
@@ -320,10 +321,51 @@ def test_scanned_document_stops_before_chunking(pipeline_env) -> None:
         document_id=stored["id"],
     )
 
-    assert result["indexed"] is False
+    assert result["indexed"] is True
     assert result["is_scanned"] is True
-    assert _chunk_count(factory, stored["id"]) == 0
-    assert _document(factory, stored["id"]).status == "needs_review"
+    assert seen_ocr == [True]
+    assert _chunk_count(factory, stored["id"]) > 0
+    assert _document(factory, stored["id"]).status == "active"
+    assert _document(factory, stored["id"]).is_scanned is True
+
+
+def test_scanned_replacement_supersedes_the_active_document(pipeline_env) -> None:
+    """Bản scan làm phiên bản mới thì bản đang hiệu lực thành đã thay thế ngay sau trích xuất."""
+    pipeline, factory, _seen_ocr = pipeline_env
+
+    previous = pipeline.store_upload(
+        "ban-cu.pdf",
+        _pdf(text=LONG_LINE),
+        dataset_id=DATASET_ID,
+        title="Bản cũ",
+        issued_date=date(2025, 1, 1),
+    )
+    pipeline.extract_document(
+        settings.documents_path / "datasets" / DATASET_ID / "ban-cu.pdf",
+        document_id=previous["id"],
+    )
+    assert _document(factory, previous["id"]).status == "active"
+
+    replacement = pipeline.store_upload(
+        "ban-moi.pdf",
+        _pdf(text=None),
+        dataset_id=DATASET_ID,
+        title="Bản scan mới",
+        issued_date=date(2026, 1, 1),
+    )
+    with factory() as session:
+        document = session.get(Document, replacement["id"])
+        document.supersedes_id = previous["id"]
+        session.commit()
+
+    pipeline.extract_document(
+        settings.documents_path / "datasets" / DATASET_ID / "ban-moi.pdf",
+        document_id=replacement["id"],
+    )
+
+    assert _document(factory, previous["id"]).status == "superseded"
+    assert _document(factory, replacement["id"]).status == "active"
+    assert _document(factory, replacement["id"]).is_scanned is True
 
 
 def test_text_document_is_chunked_and_indexed(pipeline_env) -> None:
