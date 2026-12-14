@@ -320,4 +320,46 @@ describe("A1–A3 Admin login, sidebar & documents list", () => {
     expect(container.textContent).not.toContain("Văn bản số 00");
     expect(container.textContent).not.toContain("Trang 1 / 2");
   });
+
+  it("bản scan đang hiệu lực và đã có đoạn vẫn hiện bản scan cùng số đoạn", async () => {
+    mockListDocs.mockResolvedValue({
+      documents: [
+        {
+          id: "d-scan",
+          dataset_id: "g1",
+          title: "Quy chế scan",
+          file_name: "quy-che-scan.pdf",
+          file_type: "pdf",
+          status: "active",
+          parsed_at: "2026-12-01T00:00:00Z",
+          chunk_count: 8,
+          source: null,
+          is_official: true,
+          is_scanned: true,
+          issued_date: "2026-11-01",
+          expiry_date: null,
+          version: 1,
+          supersedes_id: null,
+          audiences: [],
+          created_at: "2026-11-01T00:00:00Z",
+        },
+      ],
+    });
+
+    // Test trước có thể để URL đang mở một nhóm; về lưới card rồi mới mở nhóm.
+    window.history.replaceState(null, "", "/admin");
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Học vụ"));
+    const card = Array.from(container.querySelectorAll("button")).find((node) =>
+      node.textContent?.includes("Học vụ")
+    ) as HTMLButtonElement;
+    act(() => {
+      card.click();
+    });
+
+    expect(container.textContent).toContain("quy-che-scan.pdf · bản scan · 8 đoạn");
+  });
 });

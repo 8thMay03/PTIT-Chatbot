@@ -233,7 +233,9 @@ export function DocumentsTable({
                       ? `${doc.file_name} · bản scan`
                       : !doc.parsed_at
                         ? `${doc.file_name} · chưa trích xuất`
-                        : `${doc.file_name} · ${doc.chunk_count} đoạn`;
+                        : doc.is_scanned
+                          ? `${doc.file_name} · bản scan · ${doc.chunk_count} đoạn`
+                          : `${doc.file_name} · ${doc.chunk_count} đoạn`;
                   const editing = editingId === doc.id;
                   const checked = selection.isSelected(doc.id);
                   return (
