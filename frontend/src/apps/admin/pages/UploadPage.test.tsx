@@ -109,6 +109,13 @@ describe("UploadPage", () => {
     );
   }
 
+  it("dòng hướng dẫn không nói bản scan dừng ở bước kiểm tra", async () => {
+    await renderPage();
+    const intro = container.querySelector("h1")!.nextElementSibling!;
+    expect(intro.textContent).toContain("trích xuất nội dung và lập chỉ mục");
+    expect(intro.textContent).not.toMatch(/dừng ở bước kiểm tra/);
+  });
+
   it("tải lên lưu tệp rồi tự trích xuất, không cần bấm Trích xuất", async () => {
     mockDocuments.store.mockResolvedValue({ id: "doc-1", dataset_id: "g1", status: "processing" });
 
@@ -138,7 +145,7 @@ describe("UploadPage", () => {
     expect(mockNotify.success).toHaveBeenCalledWith("Đã tải lên tài liệu");
   });
 
-  it("bản scan sau khi trích xuất chuyển sang trang kiểm tra nội dung", async () => {
+  it("bản scan sau khi trích xuất kết thúc ở trạng thái xong và không sang trang kiểm tra", async () => {
     mockDocuments.store.mockResolvedValue({ id: "doc-scan", dataset_id: "g1", status: "processing" });
     mockDocuments.metadata.mockResolvedValue({ is_scanned: true });
 
@@ -147,7 +154,40 @@ describe("UploadPage", () => {
     await pickIssuedDate(container);
     await submit(container);
 
-    await vi.waitFor(() => expect(window.location.pathname).toBe("/admin/documents/doc-scan/review"));
+    await vi.waitFor(() => {
+      expect(window.location.pathname).toBe("/admin/groups/g1");
+      const row = [...container.querySelectorAll("li")].find((li) => li.textContent?.includes("scan.pdf"));
+      expect(row?.textContent).toContain("Đã xong");
+    });
+    expect(window.location.pathname).not.toContain("/review");
+    expect(mockNotify.success).toHaveBeenCalledWith("Đã tải lên tài liệu");
+  });
+
+  it("lô nhiều tệp có bản scan không rẽ sang trang kiểm tra giữa chừng", async () => {
+    mockDocuments.store
+      .mockResolvedValueOnce({ id: "doc-scan", dataset_id: "g1", status: "processing" })
+      .mockResolvedValueOnce({ id: "doc-text", dataset_id: "g1", status: "processing" });
+    mockDocuments.metadata
+      .mockResolvedValueOnce({ is_scanned: true })
+      .mockResolvedValueOnce({ is_scanned: false });
+
+    await renderPage();
+    const scan = new File(["pdf"], "scan.pdf");
+    const text = new File(["pdf"], "quy-che.pdf");
+    await chooseFiles(container, [scan, text]);
+    await pickIssuedDate(container);
+    await submit(container);
+
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/admin/groups/g1"));
+    expect(window.location.pathname).not.toContain("/review");
+    expect(mockDocuments.parse).toHaveBeenNthCalledWith(1, "doc-scan", "docling");
+    expect(mockDocuments.parse).toHaveBeenNthCalledWith(2, "doc-text", "docling");
+    expect(mockNotify.success).toHaveBeenCalledWith("Đã tải lên 2/2 tệp");
+    for (const name of ["scan.pdf", "quy-che.pdf"]) {
+      const row = [...container.querySelectorAll("li")].find((li) => li.textContent?.includes(name));
+      expect(row?.textContent).toContain("Đã xong");
+      expect(row?.textContent).not.toContain("Cần kiểm tra nội dung");
+    }
   });
 
   it("để trống cờ bản scan thì không gửi, để bước trích xuất tự nhận diện", async () => {
