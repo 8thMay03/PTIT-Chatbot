@@ -1,0 +1,8 @@
+{
+  "name": "chup-anh-chuong-3",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "^1.66.0"
+  }
+}
