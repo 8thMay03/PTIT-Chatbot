@@ -186,15 +186,7 @@ describe("DocumentsPage — chọn và thao tác hàng loạt", () => {
     expect(container.textContent).toContain("Đã chọn 1 tài liệu");
 
     // Sửa nhanh xong sẽ tải lại danh sách; lựa chọn phải không sống qua dữ liệu mới.
-    await act(async () => {
-      const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Thao tác"]')!;
-      trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
-    });
-    await vi.waitFor(() => expect(document.body.querySelector('[data-slot="dropdown-menu-content"]')).not.toBeNull());
-    const edit = [...document.body.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-item"]')].find((node) =>
-      node.textContent?.includes("Sửa nhanh")
-    )!;
-    await click(edit);
+    await click(container.querySelector<HTMLButtonElement>('button[aria-label="Sửa nhanh"]')!);
     const titleInput = await vi.waitFor(() =>
       container.querySelector<HTMLInputElement>('input[aria-label="Tên văn bản"]')!
     );

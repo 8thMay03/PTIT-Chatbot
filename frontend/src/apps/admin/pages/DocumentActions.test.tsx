@@ -28,6 +28,7 @@ vi.mock("@/api/admin", () => ({
 vi.mock("@/lib/notify", () => ({ notify: mockNotify }));
 
 const { DocumentsPage } = await import("./DocumentsPage");
+const { installViewport } = await import("@/test/viewport");
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -97,6 +98,23 @@ async function openRowMenu(scope: Element) {
   });
 }
 
+function rowAction(scope: Element, label: string) {
+  return scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+}
+
+/** Nút trong dải nút nổi của hàng hoặc ✎ cạnh tên. */
+async function clickRowAction(scope: Element, label: string) {
+  const button = rowAction(scope, label);
+  expect(button).not.toBeNull();
+  await act(async () => {
+    button!.click();
+  });
+}
+
+function menuLabels() {
+  return [...document.body.querySelectorAll('[data-slot="dropdown-menu-item"]')].map((node) => node.textContent?.trim());
+}
+
 async function clickMenuItem(label: string) {
   const item = await vi.waitFor(() => {
     const found = [...document.body.querySelectorAll('[data-slot="dropdown-menu-item"]')].find((node) =>
@@ -113,9 +131,11 @@ async function clickMenuItem(label: string) {
 describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
   let container: HTMLDivElement;
   let root: Root;
+  let viewport: ReturnType<typeof installViewport>;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    viewport = installViewport(1440);
     window.history.replaceState(null, "", "/admin/groups/g1");
     mockGroups.list.mockResolvedValue(GROUPS);
     mockDocuments.list.mockResolvedValue({ documents: [baseDoc()] });
@@ -133,6 +153,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     container.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    viewport.restore();
     window.history.replaceState(null, "", "/admin");
   });
 
@@ -142,8 +163,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Sửa nhanh");
+    await clickRowAction(container, "Sửa nhanh");
 
     const titleInput = await vi.waitFor(() => container.querySelector<HTMLInputElement>('input[aria-label="Tên văn bản"]')!);
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -176,8 +196,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Sửa nhanh");
+    await clickRowAction(container, "Sửa nhanh");
 
     const titleInput = await vi.waitFor(() => container.querySelector<HTMLInputElement>('input[aria-label="Tên văn bản"]')!);
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -199,8 +218,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Xóa tài liệu");
+    await clickRowAction(container, "Xóa tài liệu");
 
     const dialog = await vi.waitFor(() => document.body.querySelector('[role="alertdialog"]')!);
     expect(dialog.textContent).toContain("Xóa tài liệu này?");
@@ -212,7 +230,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     await vi.waitFor(() => expect(document.body.querySelector('[role="alertdialog"]')).toBeNull());
   });
 
-  it("tài liệu đã bị thay thế không có mục xóa trong menu thao tác", async () => {
+  it("tài liệu đã bị thay thế: nút xóa và sửa làm mờ, bấm không làm gì, menu ⋯ cũng khóa", async () => {
     mockDocuments.list.mockResolvedValue({ documents: [baseDoc({ status: "superseded" })] });
 
     await act(async () => {
@@ -220,12 +238,17 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    expect(
-      [...document.body.querySelectorAll('[data-slot="dropdown-menu-item"]')].some((node) =>
-        node.textContent?.includes("Xóa tài liệu")
-      )
-    ).toBe(false);
+    for (const label of ["Xóa tài liệu", "Sửa thông tin", "Cập nhật phiên bản", "Sửa nhanh"]) {
+      expect(rowAction(container, label)?.getAttribute("aria-disabled")).toBe("true");
+    }
+    // Tải về vẫn dùng được với bản đã bị thay thế.
+    expect(rowAction(container, "Tải tài liệu gốc")?.hasAttribute("aria-disabled")).toBe(false);
+
+    await clickRowAction(container, "Xóa tài liệu");
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+
+    // Chuyển nhóm và trích xuất lại đều bị chặn nên ⋯ không mở menu.
+    expect(rowAction(container, "Thao tác")?.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("cập nhật phiên bản lấy metadata đầy đủ rồi mở hộp thoại", async () => {
@@ -234,8 +257,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Cập nhật phiên bản");
+    await clickRowAction(container, "Cập nhật phiên bản");
 
     const dialog = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
     expect(mockDocuments.metadata).toHaveBeenCalledWith("d1");
@@ -249,8 +271,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Sửa thông tin");
+    await clickRowAction(container, "Sửa thông tin");
 
     const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
     expect(sheet.textContent).toContain("Sửa thông tin tài liệu");
@@ -264,8 +285,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Sửa thông tin");
+    await clickRowAction(container, "Sửa thông tin");
 
     const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
     expect(sheet.textContent).toContain("Đặt tay thì thắng kết quả tự nhận diện");
@@ -295,8 +315,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Sửa thông tin");
+    await clickRowAction(container, "Sửa thông tin");
 
     const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
     await act(async () => {
@@ -341,7 +360,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     await vi.waitFor(() => expect(mockDocuments.move).toHaveBeenCalledWith("d1", "g2"));
   });
 
-  it("tải bản Markdown của một hàng qua menu và đặt tên tệp .md", async () => {
+  it("tải bản Markdown của một hàng bằng nút trên hàng và đặt tên tệp .md", async () => {
     const blob = new Blob(["# Quy chế"], { type: "text/markdown" });
     mockDocuments.markdownFile.mockResolvedValue(blob);
     const createSpy = vi.fn(() => "blob:md");
@@ -354,15 +373,14 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Tải Markdown");
+    await clickRowAction(container, "Tải Markdown");
 
     await vi.waitFor(() => expect(mockDocuments.markdownFile).toHaveBeenCalledWith("d1"));
     expect(createSpy).toHaveBeenCalledWith(blob);
     expect(revokeSpy).toHaveBeenCalledWith("blob:md");
   });
 
-  it("tải tệp gốc của một hàng qua menu, giữ nguyên tên tệp đã tải lên", async () => {
+  it("tải tệp gốc của một hàng bằng nút trên hàng, giữ nguyên tên tệp đã tải lên", async () => {
     const blob = new Blob(["%PDF-1.4"], { type: "application/pdf" });
     mockDocuments.fileBlob.mockResolvedValue(blob);
     const createSpy = vi.fn(() => "blob:file");
@@ -379,8 +397,7 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Tải tài liệu gốc");
+    await clickRowAction(container, "Tải tài liệu gốc");
 
     await vi.waitFor(() => expect(mockDocuments.fileBlob).toHaveBeenCalledWith("d1"));
     expect(createSpy).toHaveBeenCalledWith(blob);
@@ -397,15 +414,14 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Tải tài liệu gốc");
+    await clickRowAction(container, "Tải tài liệu gốc");
 
     await vi.waitFor(() =>
       expect(mockNotify.error).toHaveBeenCalledWith("Không tải được tệp gốc", "Tệp nguồn không còn trên đĩa.")
     );
   });
 
-  it("tài liệu chưa có bản Markdown thì mục tải bị vô hiệu và báo lỗi khi tải", async () => {
+  it("tài liệu chưa có bản Markdown thì nút tải Markdown làm mờ và bấm không tải", async () => {
     mockDocuments.list.mockResolvedValue({ documents: [baseDoc({ parsed_at: null })] });
 
     await act(async () => {
@@ -413,18 +429,12 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    const item = await vi.waitFor(() => {
-      const found = [...document.body.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-item"]')].find((node) =>
-        node.textContent?.includes("Tải Markdown")
-      );
-      expect(found).toBeTruthy();
-      return found!;
-    });
-    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(rowAction(container, "Tải Markdown")?.getAttribute("aria-disabled")).toBe("true");
+    await clickRowAction(container, "Tải Markdown");
+    expect(mockDocuments.markdownFile).not.toHaveBeenCalled();
   });
 
-  it("tài liệu chưa trích xuất có nút Trích xuất tài liệu trong menu thao tác", async () => {
+  it("tài liệu chưa trích xuất có nút chính Trích xuất ngay trên hàng", async () => {
     mockDocuments.list.mockResolvedValue({
       documents: [baseDoc({ status: "processing", parsed_at: null, chunk_count: 0 })],
     });
@@ -448,11 +458,9 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("chưa trích xuất"));
     expect(container.textContent).toContain("Chưa trích xuất");
-    // Nút nằm trong menu thao tác của hàng, không đứng riêng cạnh menu.
-    expect(buttonByText(container, "Trích xuất tài liệu")).toBeUndefined();
-
-    await openRowMenu(container);
-    await clickMenuItem("Trích xuất tài liệu");
+    await act(async () => {
+      buttonByText(container, "Trích xuất")!.click();
+    });
     const picker = await vi.waitFor(() => document.body.querySelector('[aria-label="Bộ trích xuất"]')!);
     expect(picker.textContent).toContain("Docling");
     expect(mockDocuments.documentParsers).toHaveBeenCalledWith("d1", expect.anything());
@@ -497,8 +505,9 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
 
-    await openRowMenu(container);
-    await clickMenuItem("Trích xuất tài liệu");
+    await act(async () => {
+      buttonByText(container, "Trích xuất")!.click();
+    });
 
     const tier = await vi.waitFor(() => document.body.querySelector('[aria-label="Chế độ trích xuất"]')!);
     expect(tier.textContent).toContain("Agentic");
@@ -508,6 +517,53 @@ describe("DocumentsPage — CRUD tài liệu trong một nhóm", () => {
     });
 
     await vi.waitFor(() => expect(mockDocuments.parse).toHaveBeenCalledWith("d1", "llamaparse:agentic"));
+  });
+
+  it("có chuột: thao tác hay dùng là dải nút nổi trên hàng, menu ⋯ chỉ còn chuyển nhóm và trích xuất lại", async () => {
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    for (const label of ["Sửa thông tin", "Cập nhật phiên bản", "Tải tài liệu gốc", "Tải Markdown", "Xóa tài liệu"]) {
+      expect(rowAction(container, label)).not.toBeNull();
+    }
+    // Bản đã trích xuất không có nút chính; trích xuất lại nằm trong menu ⋯.
+    expect(buttonByText(container, "Trích xuất")).toBeUndefined();
+    await openRowMenu(container);
+    expect(menuLabels()).toEqual(["Chuyển nhóm…", "Trích xuất lại…"]);
+    mockDocuments.documentParsers.mockResolvedValue({ parsers: [] });
+    await clickMenuItem("Trích xuất lại");
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Trích xuất tài liệu")
+    );
+  });
+
+  it("màn hẹp: dải nút gộp vào menu ⋯, không còn mục Xem chi tiết", async () => {
+    viewport.setWidth(800);
+    await act(async () => {
+      root.render(<DocumentsPage />);
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Quy chế đào tạo"));
+
+    expect(rowAction(container, "Sửa thông tin")).toBeNull();
+    expect(rowAction(container, "Xóa tài liệu")).toBeNull();
+    // ✎ cạnh tên nằm trong ô tên nên vẫn còn.
+    expect(rowAction(container, "Sửa nhanh")).not.toBeNull();
+
+    await openRowMenu(container);
+    expect(menuLabels()).toEqual([
+      "Sửa thông tin…",
+      "Cập nhật phiên bản…",
+      "Tải tài liệu gốc",
+      "Tải Markdown",
+      "Chuyển nhóm…",
+      "Trích xuất lại…",
+      "Xóa tài liệu…",
+    ]);
+    await clickMenuItem("Sửa thông tin");
+    const sheet = await vi.waitFor(() => document.body.querySelector('[role="dialog"]')!);
+    expect(sheet.textContent).toContain("Sửa thông tin tài liệu");
   });
 
   it("tải lên từ trong nhóm mở form với nhóm được chọn sẵn", async () => {
