@@ -48,6 +48,28 @@ describe("C2 SuggestedBento", () => {
     expect(onPick).toHaveBeenCalledWith(SAMPLE_ITEMS[3]);
   });
 
+  it("tô màu theo vị trí ô cho câu chưa gắn nhóm, giữ màu nhóm cho câu đã gắn", () => {
+    const ungrouped = SAMPLE_ITEMS.map((item) => ({ ...item, group_id: null, group_name: null }));
+    const mixed = [{ ...ungrouped[0] }, { ...SAMPLE_ITEMS[2] }, ...ungrouped.slice(2)];
+    act(() => {
+      root.render(<SuggestedBento items={ungrouped} onPick={vi.fn()} />);
+    });
+    const backgrounds = () =>
+      Array.from(container.querySelectorAll("button")).map((button) => button.style.backgroundColor);
+    expect(backgrounds()).toEqual([
+      "var(--g-hocphi)",
+      "var(--g-lichthi)",
+      "var(--g-quyche)",
+      "var(--g-hocvu)",
+      "var(--g-doisong)",
+    ]);
+
+    act(() => {
+      root.render(<SuggestedBento items={mixed} onPick={vi.fn()} />);
+    });
+    expect(backgrounds()[1]).toBe("var(--g-hocvu)");
+  });
+
   it("khóa bấm ô khi disabled và không render khi danh sách rỗng", () => {
     const onPick = vi.fn();
     act(() => {

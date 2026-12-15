@@ -16,6 +16,14 @@ const BENTO_PALETTE: Record<
   faq: { bg: "var(--muted)", fg: "var(--muted-foreground)", icon: HelpCircle },
 };
 
+// Câu chưa gắn nhóm tri thức tô màu theo vị trí ô để lưới vẫn đủ sắc như thiết kế.
+const POSITION_TONES: GroupTone[] = ["hocphi", "lichthi", "quyche", "hocvu", "doisong"];
+
+function tileTone(groupName: string | null | undefined, index: number): GroupTone {
+  const tone = resolveGroupTone(groupName);
+  return tone === "faq" ? POSITION_TONES[index % POSITION_TONES.length] : tone;
+}
+
 function tileLayoutClasses(index: number, total: number): {
   spanClass: string;
   horizontal: boolean;
@@ -71,7 +79,7 @@ export function SuggestedBento({ items, onPick, disabled = false }: SuggestedBen
       className="grid auto-rows-[minmax(104px,auto)] grid-cols-2 gap-2 lg:auto-rows-[minmax(116px,auto)] lg:grid-cols-4 lg:gap-2.5"
     >
       {items.map((item, index) => {
-        const tone = resolveGroupTone(item.group_name);
+        const tone = tileTone(item.group_name, index);
         const palette = BENTO_PALETTE[tone];
         const Icon = palette.icon;
         const layout = tileLayoutClasses(index, items.length);
