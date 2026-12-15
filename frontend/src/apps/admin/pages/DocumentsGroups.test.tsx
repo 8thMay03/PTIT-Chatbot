@@ -251,7 +251,7 @@ describe("DocumentsPage — thêm, sửa, xóa nhóm tri thức", () => {
     });
     await vi.waitFor(() => expect(body().querySelector('[data-slot="dropdown-menu-content"]')).not.toBeNull());
     const items = [...body().querySelectorAll('[data-slot="dropdown-menu-item"]')].map((node) => node.textContent);
-    expect(items).toEqual(["Sửa nhóm…", "Xóa nhóm…"]);
+    expect(items).toEqual(["Sửa nhóm…", "Tắt nhóm", "Xóa nhóm…"]);
     expect(window.location.pathname).toBe("/admin");
     // Bấm chuột vào nút menu cũng không mở nhóm.
     await act(async () => trigger.click());
@@ -297,22 +297,96 @@ describe("DocumentsPage — thêm, sửa, xóa nhóm tri thức", () => {
     expect(options).not.toContain("Học phí");
   });
 
-  it("tắt nhóm mặc định phải xác nhận trước khi gửi", async () => {
+  it("sửa nhóm mặc định: công tắc bật bị khóa kèm giải thích, không tắt được", async () => {
     await renderPage();
     await openMenu("Học vụ");
     await clickMenuItem("Sửa nhóm…");
     await vi.waitFor(() => expect(inputByLabel(dialog(), "Tên nhóm").value).toBe("Học vụ"));
     const enabledSwitch = inputByLabel(dialog(), "Bật nhóm") as unknown as HTMLButtonElement;
-    await act(async () => enabledSwitch.click());
-    await submitDialog();
+    expect(enabledSwitch.getAttribute("role")).toBe("switch");
+    expect(enabledSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(enabledSwitch.disabled).toBe(true);
+    expect(dialog().textContent).toContain("Nhóm mặc định luôn bật");
 
+    // Không còn nút xác nhận tắt nhóm; gửi form không đổi gì thì chỉ đóng hộp thoại.
+    expect(buttonByText(dialog(), "Vẫn tắt nhóm")).toBeUndefined();
+    await submitDialog();
     expect(mockGroups.update).not.toHaveBeenCalled();
-    expect(dialog().textContent).toContain("Đây là nhóm mặc định.");
-    expect(buttonByText(dialog(), "Vẫn tắt nhóm")).toBeTruthy();
+  });
 
-    mockGroups.update.mockResolvedValueOnce(dataset({ ...G1, is_enabled: false }));
+  it("tick mặc định cho nhóm đang tắt thì công tắc tự bật và payload gửi enabled: true", async () => {
+    const G3: KnowledgeGroup = { ...G2, id: "g3", name: "Học bổng", is_enabled: false };
+    mockGroups.list.mockResolvedValue([G1, G2, G3]);
+    mockGroups.get.mockResolvedValue(dataset(G3));
+    await renderPage();
+    await openMenu("Học bổng");
+    await clickMenuItem("Sửa nhóm…");
+    await vi.waitFor(() => expect(inputByLabel(dialog(), "Tên nhóm").value).toBe("Học bổng"));
+    const [enabledSwitch, defaultSwitch] = dialog().querySelectorAll<HTMLButtonElement>('button[role="switch"]');
+    expect(enabledSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(enabledSwitch.disabled).toBe(false);
+
+    const updated = { ...G3, is_default: true, is_enabled: true };
+    mockGroups.update.mockResolvedValueOnce(dataset(updated));
+    mockGroups.list.mockResolvedValue([{ ...G1, is_default: false }, G2, updated]);
+    await act(async () => defaultSwitch.click());
+    // Tick mặc định kéo công tắc sang bật và khóa lại ở trạng thái bật.
+    expect(defaultSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(enabledSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(enabledSwitch.disabled).toBe(true);
+
     await submitDialog();
-    expect(mockGroups.update).toHaveBeenCalledWith("g1", { enabled: false });
+    expect(mockGroups.update).toHaveBeenLastCalledWith("g3", { enabled: true, is_default: true });
+  });
+
+  it("menu nhóm có nút Tắt/Bật nhóm gửi PATCH enabled, tải lại danh sách; nhóm mặc định không tắt được", async () => {
+    await renderPage();
+
+    // Nhóm mặc định đang bật: mục "Tắt nhóm" bị vô hiệu.
+    await openMenu("Học vụ");
+    const locked = await vi.waitFor(() => {
+      const found = [...body().querySelectorAll('[data-slot="dropdown-menu-item"]')].find((node) =>
+        node.textContent?.includes("Tắt nhóm")
+      );
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(locked.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => locked.click());
+    expect(mockGroups.update).not.toHaveBeenCalled();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+
+    const off = { ...G2, is_enabled: false };
+    mockGroups.update.mockResolvedValueOnce(dataset(off));
+    mockGroups.list.mockResolvedValue([G1, off]);
+    await openMenu("Học phí");
+    await clickMenuItem("Tắt nhóm");
+    expect(mockGroups.update).toHaveBeenLastCalledWith("g2", { enabled: false });
+    expect(mockNotify.success).toHaveBeenLastCalledWith(
+      "Đã tắt nhóm “Học phí”",
+      "Sinh viên không nhận được câu trả lời từ tài liệu của nhóm."
+    );
+    await vi.waitFor(() => expect(container.textContent).toContain("Đang tắt"));
+
+    mockGroups.update.mockResolvedValueOnce(dataset(G2));
+    mockGroups.list.mockResolvedValue([G1, G2]);
+    await openMenu("Học phí");
+    await clickMenuItem("Bật nhóm");
+    expect(mockGroups.update).toHaveBeenLastCalledWith("g2", { enabled: true });
+    expect(mockNotify.success).toHaveBeenLastCalledWith("Đã bật nhóm “Học phí”", undefined);
+    await vi.waitFor(() => expect(container.textContent).not.toContain("Đang tắt"));
+  });
+
+  it("tắt nhóm lỗi thì báo lỗi, không tải lại", async () => {
+    await renderPage();
+    mockGroups.update.mockRejectedValueOnce(new ApiError({ status: 409, detail: "Nhóm mặc định luôn bật, không thể tắt." }));
+    const listCalls = mockGroups.list.mock.calls.length;
+    await openMenu("Học phí");
+    await clickMenuItem("Tắt nhóm");
+    expect(mockNotify.error).toHaveBeenCalledWith("Không tắt được nhóm", "Nhóm mặc định luôn bật, không thể tắt.");
+    expect(mockGroups.list.mock.calls.length).toBe(listCalls);
   });
 
   it("xóa nhóm: hiện số tài liệu/đoạn, không cần gõ tên, lỗi 409 trong hộp thoại, xóa xong tải lại", async () => {
