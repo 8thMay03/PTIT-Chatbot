@@ -59,7 +59,7 @@ export function ChatEmptyState({
 
           {popular.length ? (
             <div className="flex flex-col gap-2.5">
-              <div className="px-0.5 text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-[var(--subtle-foreground)]">
+              <div className="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-[var(--subtle-foreground)]">
                 Câu hỏi phổ biến
               </div>
               <SuggestedBento items={popular} onPick={onPickPopular} disabled={busy} />
@@ -84,14 +84,7 @@ export function ChatEmptyState({
           Bạn cần tra cứu quy định nào? Chọn một câu hỏi phổ biến hoặc tự hỏi bên dưới.
         </p>
       </motion.div>
-      {popular.length ? (
-        <div className="flex flex-col gap-2">
-          <div className="px-1 text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-[var(--subtle-foreground)]">
-            Câu hỏi phổ biến
-          </div>
-          <SuggestedBento items={popular} onPick={onPickPopular} disabled={busy} />
-        </div>
-      ) : null}
+      <SuggestedBento items={popular} onPick={onPickPopular} disabled={busy} />
     </main>
   );
 }
