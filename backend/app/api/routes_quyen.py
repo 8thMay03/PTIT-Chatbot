@@ -34,7 +34,7 @@ from app.db.models import (
     SuggestedQuestion,
     User,
 )
-from app.db.repositories import set_default_group
+from app.db.repositories import DatasetConflict, set_default_group
 from app.retrieval.bm25 import invalidate_bm25_cache
 
 router = APIRouter()
@@ -776,7 +776,11 @@ def update_knowledge_group(group_id: str, payload: KnowledgeGroupContactUpdate, 
     if payload.contact is not None:
         group.contact = payload.contact.strip() or None
     if payload.is_default is not None:
-        set_default_group(session, group, payload.is_default)
+        try:
+            # Nhóm mặc định luôn bật: nhóm đang tắt không đặt làm mặc định qua đường này được.
+            set_default_group(session, group, payload.is_default)
+        except DatasetConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     session.commit()
     return _group_payload(group)
 

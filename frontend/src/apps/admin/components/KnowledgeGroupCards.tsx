@@ -33,6 +33,7 @@ export function KnowledgeGroupCards({
   documents,
   onOpen,
   onEdit,
+  onToggle,
   onDelete,
   onCreate,
 }: {
@@ -42,6 +43,7 @@ export function KnowledgeGroupCards({
   documents: DocumentItem[] | null;
   onOpen: (id: string) => void;
   onEdit: (group: KnowledgeGroup) => void;
+  onToggle: (group: KnowledgeGroup) => void;
   onDelete: (group: KnowledgeGroup) => void;
   onCreate: () => void;
 }) {
@@ -128,7 +130,10 @@ export function KnowledgeGroupCards({
                   {/* z-10: nằm trên lớp phủ của nút mở nhóm. */}
                   <GroupActionsMenu
                     groupName={group.name}
+                    enabled={group.is_enabled}
+                    isDefault={group.is_default}
                     onEdit={() => onEdit(group)}
+                    onToggle={() => onToggle(group)}
                     onDelete={() => onDelete(group)}
                     className="relative z-10"
                   />

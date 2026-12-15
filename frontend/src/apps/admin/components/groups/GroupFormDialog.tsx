@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { ErrorAlert } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,9 +19,11 @@ import { errorMessage } from "@/api/errors";
 import type { DatasetItem, KnowledgeGroup } from "@/api/types";
 import {
   GROUP_LIMITS,
+  applyGroupFormPatch,
   buildCreatePayload,
   buildUpdatePayload,
   emptyGroupForm,
+  isGroupEnabledLocked,
   serverGroupErrors,
   toGroupForm,
   validateGroupForm,
@@ -47,7 +49,7 @@ export function GroupFormDialog({
 }: {
   open: boolean;
   groupId: string | null;
-  /** Danh sách nhóm hiện có: dùng để báo nhóm mặc định bị thay và nhóm bật cuối cùng. */
+  /** Danh sách nhóm hiện có: dùng để báo nhóm mặc định bị thay. */
   groups: KnowledgeGroup[];
   onOpenChange: (open: boolean) => void;
   onSaved: (saved: DatasetItem, created: boolean) => void;
@@ -60,14 +62,12 @@ export function GroupFormDialog({
   const [errors, setErrors] = useState<GroupFieldErrors>({});
   const [general, setGeneral] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirmingDisable, setConfirmingDisable] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     setErrors({});
     setGeneral("");
-    setConfirmingDisable(false);
     setBusy(false);
     if (groupId === null) {
       setOriginal(null);
@@ -91,20 +91,18 @@ export function GroupFormDialog({
   }, [open, groupId, reloadKey]);
 
   const patch = (next: Partial<GroupFormValue>) => {
-    setForm((prev) => ({ ...prev, ...next }));
+    setForm((prev) => applyGroupFormPatch(prev, next));
     // Sửa trường nào thì bỏ lỗi của trường đó.
     setErrors((prev) => {
       const copy = { ...prev };
       for (const key of Object.keys(next)) delete copy[key as GroupField];
       return copy;
     });
-    if ("enabled" in next) setConfirmingDisable(false);
   };
 
   const otherDefault = groups.find((group) => group.is_default && group.id !== groupId) ?? null;
-  const lastEnabled = !groups.some((group) => group.is_enabled && group.id !== groupId);
-  const disabling = editing && original !== null && original.enabled && !form.enabled;
-  const disableNeedsConfirm = disabling && (Boolean(original?.is_default) || lastEnabled);
+  // Nhóm mặc định luôn bật nên không còn trường hợp tắt nhóm cần xác nhận.
+  const enabledLocked = isGroupEnabledLocked(form);
 
   const focusField = (field: GroupField) => document.getElementById(`${uid}-${field}`)?.focus();
 
@@ -117,10 +115,6 @@ export function GroupFormDialog({
       setErrors(invalid);
       setGeneral("");
       focusField(firstInvalid);
-      return;
-    }
-    if (disableNeedsConfirm && !confirmingDisable) {
-      setConfirmingDisable(true);
       return;
     }
     setBusy(true);
@@ -229,9 +223,13 @@ export function GroupFormDialog({
                 <SwitchRow
                   id={`${uid}-enabled`}
                   label="Bật nhóm"
-                  hint="Tắt nhóm thì sinh viên không nhận được câu trả lời từ tài liệu của nhóm."
+                  hint={
+                    enabledLocked
+                      ? "Nhóm mặc định luôn bật."
+                      : "Tắt nhóm thì sinh viên không nhận được câu trả lời từ tài liệu của nhóm."
+                  }
                   checked={form.enabled}
-                  disabled={busy}
+                  disabled={busy || enabledLocked}
                   onChange={(enabled) => patch({ enabled })}
                 />
                 <SwitchRow
@@ -249,24 +247,6 @@ export function GroupFormDialog({
                   onChange={(isDefault) => patch({ isDefault })}
                 />
               </div>
-
-              {confirmingDisable ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-[10px] border border-[#f2dc9b] bg-[var(--ui-warning-soft)] px-3.5 py-3 text-[13px] leading-[19px]"
-                >
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--ui-warning)]" aria-hidden="true" />
-                  <p className="text-[var(--foreground)]/90">
-                    <span className="font-semibold text-[var(--foreground)]">
-                      {original?.is_default ? "Đây là nhóm mặc định." : "Đây là nhóm đang bật cuối cùng."}
-                    </span>{" "}
-                    {lastEnabled
-                      ? "Tắt nhóm này thì chatbot không còn tài liệu nào để trả lời sinh viên."
-                      : "Tắt nhóm này thì sinh viên không được chỉ tới phòng ban dự phòng khi câu hỏi không thuộc nhóm nào."}{" "}
-                    Bấm “Vẫn tắt nhóm” để xác nhận.
-                  </p>
-                </div>
-              ) : null}
             </div>
           )}
 
@@ -276,7 +256,7 @@ export function GroupFormDialog({
             </Button>
             <Button type="submit" disabled={busy || load.kind !== "ready"}>
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-              {confirmingDisable ? "Vẫn tắt nhóm" : editing ? "Lưu thay đổi" : "Tạo nhóm"}
+              {editing ? "Lưu thay đổi" : "Tạo nhóm"}
             </Button>
           </DialogFooter>
         </form>

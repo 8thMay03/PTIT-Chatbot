@@ -29,16 +29,16 @@ def test_dataset_crud_and_guards(login_admin, api_db, monkeypatch):
         assert body["document_count"] == 0
         assert (body["department"], body["contact"]) == ("Phòng Đào tạo", "daotao@ptit.edu.vn")
         assert (body["enabled"], body["is_default"]) == (True, False)
-        # Tạo nhóm tắt sẵn và đặt làm mặc định; liên hệ rỗng → null.
+        # Tạo nhóm tắt sẵn; liên hệ rỗng → null.
         response = client.post(
             "/api/datasets",
-            json={"name": "Mặc định", "department": "Phòng CTSV", "contact": "  ", "enabled": False, "is_default": True},
+            json={"name": "Mặc định", "department": "Phòng CTSV", "contact": "  ", "enabled": False},
         )
         assert response.status_code == 201, response.text
         other_id = response.json()["id"]
         assert (response.json()["enabled"], response.json()["is_default"], response.json()["contact"]) == (
             False,
-            True,
+            False,
             None,
         )
 
@@ -95,11 +95,34 @@ def test_dataset_crud_and_guards(login_admin, api_db, monkeypatch):
         def defaults():
             return [item["id"] for item in client.get("/api/datasets").json()["datasets"] if item["is_default"]]
 
+        assert defaults() == []
+        # Nhóm mặc định luôn bật: nhóm đang tắt không đặt làm mặc định mà không kèm enabled=true → 409.
+        response = client.patch(f"/api/datasets/{other_id}", json={"is_default": True})
+        assert response.status_code == 409
+        assert "luôn bật" in response.json()["detail"]
+        assert defaults() == []
+        # Bật và đặt mặc định cùng lúc thì hợp lệ.
+        response = client.patch(f"/api/datasets/{other_id}", json={"is_default": True, "enabled": True})
+        assert (response.json()["is_default"], response.json()["enabled"]) == (True, True)
         assert defaults() == [other_id]
+        # Tắt nhóm đang là mặc định → 409, nhóm vẫn bật.
+        response = client.patch(f"/api/datasets/{other_id}", json={"enabled": False})
+        assert response.status_code == 409
+        assert "luôn bật" in response.json()["detail"]
+        assert client.get(f"/api/datasets/{other_id}").json()["enabled"] is True
+
         assert client.patch(f"/api/datasets/{ds_id}", json={"is_default": True}).json()["is_default"] is True
         assert defaults() == [ds_id]
         assert client.patch(f"/api/datasets/{ds_id}", json={"is_default": False}).json()["is_default"] is False
         assert defaults() == []
+        # Tạo nhóm mặc định tắt sẵn → 409, không tạo bản ghi nào.
+        response = client.post(
+            "/api/datasets",
+            json={"name": "Tắt sẵn", "department": "Phòng CTSV", "enabled": False, "is_default": True},
+        )
+        assert response.status_code == 409
+        assert "luôn bật" in response.json()["detail"]
+        assert "Tắt sẵn" not in {item["name"] for item in client.get("/api/datasets").json()["datasets"]}
         # Tạo nhóm mới làm mặc định cũng bỏ cờ nhóm đang mặc định.
         client.patch(f"/api/datasets/{other_id}", json={"is_default": True})
         third_id = client.post(
@@ -137,6 +160,33 @@ def test_dataset_crud_and_guards(login_admin, api_db, monkeypatch):
         assert client.delete(f"/api/datasets/{other_id}").status_code == 200
         assert client.delete(f"/api/datasets/{third_id}").status_code == 200
         assert client.get("/api/datasets").json()["datasets"] == []
+    finally:
+        client.cookies.clear()
+
+
+def test_legacy_disabled_default_group_can_be_enabled(login_admin, api_db):
+    """Dữ liệu cũ có nhóm mặc định bị tắt: luật chỉ chặn chiều tắt, bật lại vẫn được."""
+    from app.db.models import Dataset
+
+    login_admin(client)
+    try:
+        with api_db() as session:
+            session.add_all(
+                [
+                    Dataset(id="g-legacy", name="Mặc định cũ", department="Phòng CTSV", enabled=False, is_default=True),
+                    Dataset(id="g-other", name="Khác", department="Phòng Đào tạo", enabled=False),
+                ]
+            )
+            session.commit()
+
+        response = client.patch("/api/datasets/g-legacy", json={"enabled": True})
+        assert response.status_code == 200, response.text
+        assert (response.json()["enabled"], response.json()["is_default"]) == (True, True)
+
+        # Đường cũ /knowledge-groups không có trường enabled nên không đặt được nhóm đang tắt làm mặc định.
+        response = client.patch("/api/knowledge-groups/g-other", json={"is_default": True})
+        assert response.status_code == 409
+        assert "luôn bật" in response.json()["detail"]
     finally:
         client.cookies.clear()
 
@@ -227,13 +277,16 @@ def test_move_documents_api(login_admin, api_db):
 
 
 def test_toggle_dataset_refreshes_shared_bm25_index(login_admin, api_db, monkeypatch):
+    from app.core.config import settings
     from app.db.repositories import (
         ChunkRecord,
         DocumentRecord,
         replace_document_chunks,
         save_parsed_document,
     )
+    from app.embeddings.models import HashEmbeddingModel
     from app.retrieval import bm25 as bm25_module
+    from app.vectordb.pgvector_store import PgVectorStore
 
     login_admin(client)
     try:
@@ -245,6 +298,7 @@ def test_toggle_dataset_refreshes_shared_bm25_index(login_admin, api_db, monkeyp
             (other_id, "d-hp", "học phí tín chỉ"),
             (other_id, "d-tv", "thư viện giáo trình"),
         ]
+        embedding = HashEmbeddingModel(dimensions=settings.vector_dim)
         with api_db() as session:
             for dataset_id, doc_id, text in docs:
                 stored = save_parsed_document(
@@ -259,21 +313,28 @@ def test_toggle_dataset_refreshes_shared_bm25_index(login_admin, api_db, monkeyp
                     session,
                     stored,
                     [ChunkRecord(id=f"{doc_id}::chunk-0", document_id=doc_id, chunk_index=0,
-                                 text=text, vector_id=f"{doc_id}::chunk-0", search_text=text, metadata={})],
+                                 text=text, vector_id=f"{doc_id}::chunk-0", search_text=text, metadata={},
+                                 embedding=embedding.embed([text])[0])],
                 )
             session.commit()
         monkeypatch.setattr(bm25_module, "SessionLocal", api_db)
         bm25_module.invalidate_bm25_cache()
         search = bm25_module.BM25Search()
+        store = PgVectorStore(session_factory=api_db)
+        query_vec = embedding.embed(["học bổng"])[0]
 
         def hits():
             return {r["document_id"] for r in search.search("học bổng", top_k=5)}
 
-        assert "d-hb" in hits()
+        def vector_hits():
+            return {r["document_id"] for r in store.search(query_vec, top_k=5)}
+
+        assert "d-hb" in hits() and "d-hb" in vector_hits()
+        # PATCH tắt nhóm: route hủy snapshot BM25, vector search tự lọc theo nhóm đang bật.
         assert client.patch(f"/api/datasets/{ds_id}", json={"enabled": False}).status_code == 200
-        assert "d-hb" not in hits()
+        assert "d-hb" not in hits() and "d-hb" not in vector_hits()
         assert client.patch(f"/api/datasets/{ds_id}", json={"enabled": True}).status_code == 200
-        assert "d-hb" in hits()
+        assert "d-hb" in hits() and "d-hb" in vector_hits()
     finally:
         client.cookies.clear()
 

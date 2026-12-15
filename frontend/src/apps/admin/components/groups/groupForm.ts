@@ -71,6 +71,17 @@ export function buildCreatePayload(form: GroupFormValue): DatasetCreatePayload {
   };
 }
 
+/** Nhóm mặc định luôn bật: tick mặc định thì công tắc "Bật nhóm" tự gạt sang bật. */
+export function applyGroupFormPatch(form: GroupFormValue, next: Partial<GroupFormValue>): GroupFormValue {
+  const merged = { ...form, ...next };
+  return next.isDefault && !merged.enabled ? { ...merged, enabled: true } : merged;
+}
+
+/** Nhóm mặc định đang bật thì khóa công tắc ở trạng thái bật (nhóm mặc định cũ đang tắt vẫn bật lại được). */
+export function isGroupEnabledLocked(form: GroupFormValue): boolean {
+  return form.isDefault && form.enabled;
+}
+
 /** Chỉ các trường đã đổi so với dữ liệu nạp lúc mở hộp thoại; xóa trắng mô tả/liên hệ thì gửi `clear_*`. */
 export function buildUpdatePayload(original: DatasetItem, form: GroupFormValue): DatasetUpdatePayload {
   const payload: DatasetUpdatePayload = {};

@@ -183,7 +183,12 @@ def test_create_update_group_contact_and_single_default():
     first = create_dataset(session, "Một", department=" Phòng Đào tạo ", contact="  ", is_default=True)
     session.commit()
     assert (first.department, first.contact, first.is_default, first.enabled) == ("Phòng Đào tạo", None, True, True)
-    second = create_dataset(session, "Hai", department="Phòng CTSV", enabled=False, is_default=True)
+    # Nhóm mặc định bị tắt chỉ còn ở dữ liệu cũ: dựng thẳng bản ghi thay vì qua repository.
+    second = create_dataset(session, "Hai", department="Phòng CTSV", enabled=False)
+    first.is_default = False
+    # Bỏ cờ nhóm cũ rồi mới bật nhóm mới, nếu không chỉ mục UNIQUE bộ phận báo lỗi.
+    session.flush()
+    second.is_default = True
     session.commit()
     session.refresh(first)
     assert (first.is_default, second.is_default, second.enabled) == (False, True, False)
@@ -202,3 +207,60 @@ def test_create_update_group_contact_and_single_default():
             raise AssertionError(f"phải từ chối {bad}")
         except ValueError:
             session.rollback()
+
+
+def test_default_group_cannot_be_disabled():
+    """Nhóm mặc định luôn bật: chặn mọi đường dẫn tới trạng thái vừa mặc định vừa tắt."""
+    session = _session()
+    default = create_dataset(session, "Mặc định", department="Phòng CTSV", is_default=True)
+    other = create_dataset(session, "Khác", department="Phòng Đào tạo", enabled=False)
+    session.commit()
+
+    # Tạo nhóm tắt sẵn và đặt làm mặc định ngay → 409, không tạo bản ghi nào.
+    try:
+        create_dataset(session, "Tắt sẵn", department="Phòng CTSV", enabled=False, is_default=True)
+        raise AssertionError("phải 409 khi tạo nhóm mặc định đang tắt")
+    except DatasetConflict as exc:
+        session.rollback()
+        assert "luôn bật" in str(exc)
+
+    # PATCH tắt nhóm đang là mặc định → 409.
+    try:
+        update_dataset(session, default.id, enabled=False)
+        raise AssertionError("phải 409 khi tắt nhóm mặc định")
+    except DatasetConflict as exc:
+        session.rollback()
+        assert "luôn bật" in str(exc)
+    assert (default.enabled, default.is_default) == (True, True)
+
+    # Đặt nhóm đang tắt làm mặc định mà không kèm enabled=true → 409.
+    try:
+        update_dataset(session, other.id, is_default=True)
+        raise AssertionError("phải 409 khi đặt nhóm đang tắt làm mặc định")
+    except DatasetConflict as exc:
+        session.rollback()
+        assert "luôn bật" in str(exc)
+    assert (other.enabled, other.is_default) == (False, False)
+
+    # Bật và đặt mặc định cùng lúc thì hợp lệ.
+    update_dataset(session, other.id, is_default=True, enabled=True)
+    session.commit()
+    session.refresh(default)
+    assert (other.enabled, other.is_default, default.is_default) == (True, True, False)
+
+
+def test_legacy_disabled_default_group_can_be_enabled_again():
+    """Dữ liệu cũ có nhóm mặc định bị tắt: luật chỉ chặn chiều tắt nên bật lại vẫn được."""
+    session = _session()
+    legacy = create_dataset(session, "Mặc định", department="Phòng CTSV")
+    legacy.is_default = True
+    legacy.enabled = False
+    session.commit()
+
+    assert update_dataset(session, legacy.id, enabled=True).enabled is True
+    session.commit()
+    assert (legacy.enabled, legacy.is_default) == (True, True)
+    # Đặt lại đúng trạng thái cũ rồi bỏ cờ mặc định vẫn được (đang tắt, không còn mặc định).
+    update_dataset(session, legacy.id, is_default=False, enabled=False)
+    session.commit()
+    assert (legacy.enabled, legacy.is_default) == (False, False)

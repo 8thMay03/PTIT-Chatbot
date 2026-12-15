@@ -66,11 +66,24 @@ def validate_group_contact(contact: str | None) -> str | None:
     return text or None
 
 
+DEFAULT_GROUP_DISABLED_DETAIL = "Nhóm mặc định luôn bật, không thể tắt."
+
+
+def ensure_default_group_enabled(*, is_default: bool, enabled: bool) -> None:
+    """Nhóm mặc định luôn bật: chặn trạng thái vừa mặc định vừa tắt; raise DatasetConflict (409).
+
+    Chỉ chặn chiều tắt, nên môi trường cũ đang có nhóm mặc định bị tắt vẫn bật lại được.
+    """
+    if is_default and not enabled:
+        raise DatasetConflict(DEFAULT_GROUP_DISABLED_DETAIL)
+
+
 def set_default_group(session: Session, group: Dataset, is_default: bool) -> None:
     """Đặt/bỏ nhóm mặc định; tối đa một nhóm (uq_knowledge_groups_default)."""
     if not is_default:
         group.is_default = False
         return
+    ensure_default_group_enabled(is_default=True, enabled=group.enabled)
     for other in session.scalars(select(Dataset).where(Dataset.is_default.is_(True), Dataset.id != group.id)):
         other.is_default = False
     # Bỏ cờ nhóm cũ trước khi bật nhóm mới để chỉ mục UNIQUE bộ phận không vi phạm.
@@ -112,6 +125,7 @@ def create_dataset(
     cleaned = validate_dataset_name(name)
     if get_dataset_by_name_ci(session, cleaned) is not None:
         raise DatasetConflict(f"Nhóm “{cleaned}” đã tồn tại.")
+    ensure_default_group_enabled(is_default=bool(is_default), enabled=bool(enabled))
     dataset = Dataset(
         id=uuid4().hex,
         name=cleaned,
@@ -145,6 +159,11 @@ def update_dataset(
     dataset = session.get(Dataset, dataset_id)
     if dataset is None:
         raise DatasetNotFound("Không tìm thấy nhóm tri thức.")
+    # Kiểm tra trên trạng thái sau khi áp mọi trường của request, trước khi sửa bản ghi.
+    ensure_default_group_enabled(
+        is_default=dataset.is_default if is_default is None else bool(is_default),
+        enabled=dataset.enabled if enabled is None else bool(enabled),
+    )
     if name is not None:
         cleaned = validate_dataset_name(name)
         other = get_dataset_by_name_ci(session, cleaned)

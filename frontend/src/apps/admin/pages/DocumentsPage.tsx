@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { ErrorAlert, useMotionPresets } from "@/components/common";
 import { Button } from "@/components/ui/button";
-import { documents as documentsApi } from "@/api/admin";
+import { documents as documentsApi, groups as groupsApi } from "@/api/admin";
 import { errorMessage } from "@/api/errors";
 import { notify } from "@/lib/notify";
 import type {
@@ -15,6 +15,7 @@ import type {
   DocumentItem,
   DocumentMetadata,
   DocumentStatus,
+  KnowledgeGroup,
 } from "@/api/types";
 import { BulkDeleteDialog, BulkParseDialog } from "@/apps/admin/components/BulkActionDialogs";
 import { BulkToolbar } from "@/apps/admin/components/BulkToolbar";
@@ -157,6 +158,21 @@ export function DocumentsPage() {
   const finishGroupSave = (saved: DatasetItem, created: boolean) => {
     setGroupForm((prev) => ({ ...prev, open: false }));
     notify.success(created ? `Đã tạo nhóm “${saved.name}”` : `Đã lưu nhóm “${saved.name}”`);
+    void reloadGroups();
+  };
+
+  const toggleGroup = async (group: KnowledgeGroup) => {
+    const enabled = !group.is_enabled;
+    try {
+      await groupsApi.update(group.id, { enabled });
+    } catch (err) {
+      notify.error(enabled ? "Không bật được nhóm" : "Không tắt được nhóm", errorMessage(err));
+      return;
+    }
+    notify.success(
+      enabled ? `Đã bật nhóm “${group.name}”` : `Đã tắt nhóm “${group.name}”`,
+      enabled ? undefined : "Sinh viên không nhận được câu trả lời từ tài liệu của nhóm."
+    );
     void reloadGroups();
   };
 
@@ -306,7 +322,10 @@ export function DocumentsPage() {
             {selected ? (
               <GroupActionsMenu
                 groupName={selected.name}
+                enabled={selected.is_enabled}
+                isDefault={selected.is_default}
                 onEdit={() => setGroupForm({ open: true, groupId: selected.id })}
+                onToggle={() => void toggleGroup(selected)}
                 onDelete={() => setDeletingGroup(selected.id)}
                 className="size-9 border border-[var(--input)] bg-[var(--card)]"
               />
@@ -487,6 +506,7 @@ export function DocumentsPage() {
           documents={items}
           onOpen={openGroup}
           onEdit={(group) => setGroupForm({ open: true, groupId: group.id })}
+          onToggle={(group) => void toggleGroup(group)}
           onDelete={(group) => setDeletingGroup(group.id)}
           onCreate={() => setGroupForm({ open: true, groupId: null })}
         />
