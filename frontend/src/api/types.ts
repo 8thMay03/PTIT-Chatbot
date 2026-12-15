@@ -397,26 +397,52 @@ export interface ExperimentConfig {
   chunk_strategy: "fixed" | "legal";
 }
 
-/**
- * Phần GET /config tab Tham số đọc (mục 2.7.1, env-to-admin-config). GET còn trả các tham số chỉ
- * đặt trong `.env` (trọng số hybrid, ngưỡng BM25, chia đoạn...) nhưng tab không đọc.
- */
+/** Phần GET /config tab Tham số đọc (mục 2.7.1, env-to-admin-config). */
 export interface TuningConfig {
-  llm: { temperature: number };
-  retrieval: { top_k: number; max_top_k: number };
-  /** Tab Chatbot bật/tắt, tab Mô hình chọn provider: tab Tham số chỉ đọc cho ô ngưỡng xếp hạng lại. */
-  reranker: { enabled: boolean; provider: string };
+  /** Cờ tab Chatbot: tab Tham số chỉ đọc để làm mờ ô phụ thuộc cờ đang tắt. */
+  experiment: ExperimentConfig;
+  llm: { temperature: number; timeout: number; max_retries: number };
+  retrieval: {
+    top_k: number;
+    max_top_k: number;
+    hybrid_vector_weight: number;
+    /** null = câu gõ thiếu dấu cũng dùng hybrid_vector_weight. */
+    hybrid_folded_vector_weight: number | null;
+    hybrid_candidate_multiplier: number;
+    hybrid_rrf_k: number;
+    multi_query_count: number;
+    query_decomposition_max_queries: number;
+    /** A1: tách từ tiếng Việt cho chỉ mục từ khoá; tắt = tách theo khoảng trắng. */
+    bm25_segmentation_enabled: boolean;
+    /** A1: đưa đoạn từ văn bản chính thức lên trước (sắp xếp ổn định, không lọc). */
+    official_priority_enabled: boolean;
+    /** A1 (QT4): nêu đối tượng áp dụng, tên văn bản, ngày ban hành trong prompt. */
+    audience_context_enabled: boolean;
+  };
+  reranker: {
+    enabled: boolean;
+    provider: string;
+    model: string;
+    candidate_multiplier: number;
+    vector_weight: number;
+    bm25_weight: number;
+    lexical_weight: number;
+  };
   guardrails: {
     scope_enabled: boolean;
     /** Ngưỡng hiệu lực (bảng hiệu chỉnh hoặc ghi đè); null khi chưa hiệu chỉnh/không áp dụng. */
     min_vector_score: number | null;
+    /** QT2: ngưỡng chọn nhóm cho câu không đủ căn cứ (luôn thấp hơn ngưỡng căn cứ). */
+    min_group_vector_score: number;
+    min_bm25_norm_score: number;
+    min_bm25_folded_norm_score: number | null;
     min_rerank_score: number | null;
     vector_threshold_source: string;
     calibrated_min_vector_score: number | null;
     rerank_threshold_source: string;
     calibrated_min_rerank_score: number | null;
   };
-  conversation: { memory_enabled: boolean; max_messages: number };
+  conversation: { memory_enabled: boolean; max_messages: number; max_chars: number };
   answer: {
     turn_deadline_seconds: number;
     reasoning_stream_enabled: boolean;
@@ -426,14 +452,21 @@ export interface TuningConfig {
     advisory_enabled: boolean;
   };
   chunking: {
+    chunk_size: number;
+    chunk_overlap: number;
+    parent_child_enabled: boolean;
+    child_chunk_size: number;
+    child_chunk_overlap: number;
+    min_child_chunk_chars: number;
     /** A1: tự nhận diện bản scan (trường duy nhất của khối này chỉnh được ở tab Tham số). */
     scan_detection_enabled: boolean;
+    applies: "next_chunk";
   };
   /** Mặc định code, khoá "<khối>.<khóa>". */
   tuning_defaults: Record<string, number | boolean | null>;
 }
 
-export type TuningBlock = "llm" | "retrieval" | "guardrails" | "conversation" | "answer" | "chunking";
+export type TuningBlock = "llm" | "retrieval" | "reranker" | "guardrails" | "conversation" | "answer" | "chunking";
 export type TuningValue = number | boolean | null;
 /** Body PUT /config của tab Tham số: chỉ các trường đã đổi. */
 export type TuningPayload = Partial<Record<TuningBlock, Record<string, TuningValue>>>;

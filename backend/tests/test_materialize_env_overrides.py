@@ -78,30 +78,21 @@ def _db_rows(session_factory) -> dict[str, AppConfigOverride]:
 # Chọn trường cần chuyển
 # ==========================================
 def test_value_different_from_code_default_is_written_and_removable() -> None:
-    plan = _plan(_env(retrieval_default_top_k=6, cache_ttl_days=7, llm_temperature=0.4))
+    plan = _plan(_env(hybrid_rrf_k=30, cache_ttl_days=7, llm_temperature=0.4))
 
-    assert _item(plan, "retrieval_default_top_k").action == WRITE
+    assert _item(plan, "hybrid_rrf_k").action == WRITE
     assert _item(plan, "llm_temperature").action == WRITE
     # Trùng mặc định code: không ghi, dòng vẫn xoá được.
     assert _item(plan, "cache_ttl_days").action == DEFAULT
-    assert set(plan.removable_aliases) == {"RETRIEVAL_DEFAULT_TOP_K", "CACHE_TTL_DAYS", "LLM_TEMPERATURE"}
+    assert set(plan.removable_aliases) == {"HYBRID_RRF_K", "CACHE_TTL_DAYS", "LLM_TEMPERATURE"}
     # Trường không đặt trong `.env` không có dòng để liệt kê.
-    assert all(item.field != "related_questions_count" for item in plan.fields)
-
-
-def test_env_only_field_is_never_written_or_removable() -> None:
-    # HYBRID_RRF_K chỉ đặt trong `.env`: xoá dòng thì giá trị âm thầm về mặc định code.
-    plan = _plan(_env(hybrid_rrf_k=30))
-
-    assert all(item.field != "hybrid_rrf_k" for item in plan.fields)
-    assert plan.writes == []
-    assert "HYBRID_RRF_K" not in plan.removable_aliases
+    assert all(item.field != "hybrid_candidate_multiplier" for item in plan.fields)
 
 
 def test_field_with_db_row_is_skipped() -> None:
-    plan = _plan(_env(retrieval_default_top_k=6), rows=[_row("retrieval_default_top_k", 8)])
+    plan = _plan(_env(hybrid_rrf_k=30), rows=[_row("hybrid_rrf_k", 45)])
 
-    item = _item(plan, "retrieval_default_top_k")
+    item = _item(plan, "hybrid_rrf_k")
     assert item.action == IN_DB
     assert item.removable
     assert plan.writes == []
@@ -130,6 +121,15 @@ def test_blank_line_on_field_defaulting_to_none_matches_default() -> None:
         assert _item(plan, field).action == DEFAULT
         assert _item(plan, field).removable
     assert plan.writes == []
+
+
+def test_blank_folded_weight_is_written_as_none() -> None:
+    # `HYBRID_FOLDED_VECTOR_WEIGHT=` trống = None (tắt), khác mặc định 0.3.
+    plan = _plan(_env(hybrid_folded_vector_weight=None))
+
+    item = _item(plan, "hybrid_folded_vector_weight")
+    assert item.action == WRITE
+    assert item.value is None
 
 
 def test_llm_fields_are_written_even_with_profile_selected() -> None:
@@ -300,15 +300,16 @@ def test_secret_without_encryption_key_is_skipped_and_kept() -> None:
 
 
 def test_apply_writes_rows_encrypts_secrets_and_is_idempotent(config_store_db) -> None:
-    env = _env(retrieval_default_top_k=6, reranker_api_key=TEST_KEY, cache_ttl_days=7)
+    env = _env(hybrid_rrf_k=30, hybrid_folded_vector_weight=None, reranker_api_key=TEST_KEY, cache_ttl_days=7)
     plan = _plan(env)
 
     with config_store_db() as session:
         written = materialize.apply_plan(session, plan)
 
-    assert set(written) == {"retrieval_default_top_k", "reranker_api_key"}
+    assert set(written) == {"hybrid_rrf_k", "hybrid_folded_vector_weight", "reranker_api_key"}
     rows = _db_rows(config_store_db)
-    assert rows["retrieval_default_top_k"].value == 6
+    assert rows["hybrid_rrf_k"].value == 30
+    assert rows["hybrid_folded_vector_weight"].value is None
     assert rows["reranker_api_key"].value is None
     assert TEST_KEY not in rows["reranker_api_key"].encrypted_value
     assert decrypt_secret(rows["reranker_api_key"].encrypted_value) == TEST_KEY
@@ -325,36 +326,36 @@ def test_apply_writes_rows_encrypts_secrets_and_is_idempotent(config_store_db) -
 def test_applied_rows_are_loaded_at_startup(config_store_db, monkeypatch) -> None:
     from app.core import config_store
 
-    plan = _plan(_env(retrieval_default_top_k=6, llm_turn_deadline_seconds=120.0))
+    plan = _plan(_env(hybrid_rrf_k=30, llm_turn_deadline_seconds=120.0))
     with config_store_db() as session:
         materialize.apply_plan(session, plan)
 
-    monkeypatch.setattr(settings, "retrieval_default_top_k", 4)
+    monkeypatch.setattr(settings, "hybrid_rrf_k", 60)
     monkeypatch.setattr(settings, "llm_turn_deadline_seconds", 60.0)
     with config_store_db() as session:
         applied = config_store.load_overrides(session)
 
-    assert {"retrieval_default_top_k", "llm_turn_deadline_seconds"} <= set(applied)
-    assert settings.retrieval_default_top_k == 6
+    assert {"hybrid_rrf_k", "llm_turn_deadline_seconds"} <= set(applied)
+    assert settings.hybrid_rrf_k == 30
     assert settings.llm_turn_deadline_seconds == 120.0
 
 
 def test_main_dry_run_never_prints_secrets_or_writes(config_store_db, monkeypatch, capsys) -> None:
-    monkeypatch.setattr(materialize, "env_snapshot", lambda: _env(openai_api_key=TEST_KEY, retrieval_default_top_k=6))
+    monkeypatch.setattr(materialize, "env_snapshot", lambda: _env(openai_api_key=TEST_KEY, hybrid_rrf_k=30))
 
     assert materialize.main([]) == 0
 
     out = capsys.readouterr().out
     assert TEST_KEY not in out
     assert "OPENAI_API_KEY | (secret) | ghi DB" in out
-    assert "RETRIEVAL_DEFAULT_TOP_K | 6 | ghi DB | có" in out
+    assert "HYBRID_RRF_K | 30 | ghi DB | có" in out
     assert _db_rows(config_store_db) == {}
 
 
 def test_main_apply_writes(config_store_db, monkeypatch, capsys) -> None:
-    monkeypatch.setattr(materialize, "env_snapshot", lambda: _env(retrieval_default_top_k=6))
+    monkeypatch.setattr(materialize, "env_snapshot", lambda: _env(hybrid_rrf_k=30))
 
     assert materialize.main(["--apply"]) == 0
 
-    assert _db_rows(config_store_db)["retrieval_default_top_k"].value == 6
-    assert "Đã ghi 1 trường: retrieval_default_top_k" in capsys.readouterr().out
+    assert _db_rows(config_store_db)["hybrid_rrf_k"].value == 30
+    assert "Đã ghi 1 trường: hybrid_rrf_k" in capsys.readouterr().out

@@ -67,7 +67,7 @@ def test_env_example_only_lists_known_variables() -> None:
 # ==========================================
 ADMIN_ROW = re.compile(r"^\| `([A-Z][A-Z0-9_]*)` \| [^|]+ \| ([^|]*) \|")
 ADMIN_TABS = {"Mô hình", "Chatbot", "Tham số"}
-ADMIN_VALUES = ADMIN_TABS | {"API (cũ)", ""}
+ADMIN_VALUES = ADMIN_TABS | {"chỉ đọc", "API (cũ)", ""}
 # Vẫn lưu được qua PUT /api/config để tương thích nhưng không có ô trên giao diện.
 API_ONLY_FIELDS = frozenset({"retrieval_min_bm25_score"})
 
@@ -95,6 +95,8 @@ def test_admin_tabs_match_persisted_fields() -> None:
     expected = (PERSISTED_FIELDS - API_ONLY_FIELDS) & set(admin)
     assert on_tab == expected, {"thiếu tab": sorted(expected - on_tab), "thừa tab": sorted(on_tab - expected)}
     assert {name for name, value in admin.items() if value == "API (cũ)"} == API_ONLY_FIELDS & set(admin)
+    read_only = {name for name, value in admin.items() if value == "chỉ đọc"}
+    assert not read_only & PERSISTED_FIELDS, sorted(read_only & PERSISTED_FIELDS)
 
 
 def test_tuning_tab_column_matches_tuning_fields() -> None:

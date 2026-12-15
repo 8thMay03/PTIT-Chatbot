@@ -712,10 +712,10 @@ def get_runtime_config_dict() -> dict:
             "hybrid_folded_vector_weight": settings.hybrid_folded_vector_weight,
             "hybrid_candidate_multiplier": settings.hybrid_candidate_multiplier,
             "hybrid_rrf_k": settings.hybrid_rrf_k,
-            # A1: tách từ tiếng Việt cho BM25, ưu tiên văn bản chính thức, nêu đối tượng áp dụng
-            # trong prompt. Chỉ đặt trong `.env`; GET trả để kiểm tra cấu hình đang chạy.
+            # A1: tách từ tiếng Việt cho BM25 và ưu tiên văn bản chính thức (tab Tham số).
             "bm25_segmentation_enabled": settings.bm25_segmentation_enabled,
             "official_priority_enabled": settings.official_priority_enabled,
+            # A1 (QT4, ticket 15): nêu đối tượng áp dụng trong prompt (tab Tham số).
             "audience_context_enabled": settings.audience_context_enabled,
         },
         "reranker": {
@@ -822,33 +822,60 @@ class TunableRange(NamedTuple):
     kind: type
     minimum: float | None = None
     maximum: float | None = None
+    # True: `null` tường minh đặt trường thành None; False: `null` bị từ chối (422).
+    nullable: bool = False
 
 
 # Trường thêm vào PUT /config cùng tab Tham số. Sai kiểu/miền thì từ chối cả request (422);
-# các trường cũ (top_k, temperature) vẫn kẹp về biên như trước. Tham số thực nghiệm (trọng số
-# hybrid, trọng số heuristic, ngưỡng BM25, ...) chỉ đặt trong `.env`: GET /config vẫn trả giá
-# trị đang chạy nhưng PUT từ chối (app.api.schemas).
+# các trường cũ (top_k, multi_query_count, ...) vẫn kẹp về biên như trước.
 TUNABLE_RANGES: dict[tuple[str, str], TunableRange] = {
+    # A1: ba cờ cải tiến của lõi RAG, cùng kiểu với cờ ưu tiên đối tượng áp dụng nhưng đặt ở
+    # tab Tham số để nhóm đo bật/tắt từng bước của bảng 3.5.3.
+    ("retrieval", "bm25_segmentation_enabled"): TunableRange("bm25_segmentation_enabled", bool),
+    ("retrieval", "official_priority_enabled"): TunableRange("official_priority_enabled", bool),
+    ("retrieval", "audience_context_enabled"): TunableRange("audience_context_enabled", bool),
     # A1: tự nhận diện bản scan thuộc bước nạp → khối `chunking`, nhưng vẫn chỉnh được ở tab
-    # Tham số. Các tham số chia đoạn khác chỉ đặt trong `.env`.
+    # Tham số để đo "có/không tự nhận diện" trên cùng một tệp. Các trường chunking khác chỉ đọc.
     ("chunking", "scan_detection_enabled"): TunableRange("scan_detection_enabled", bool),
     ("answer", "advisory_enabled"): TunableRange("advisory_enabled", bool),
+    ("retrieval", "hybrid_folded_vector_weight"): TunableRange(
+        "hybrid_folded_vector_weight", float, 0.0, 1.0, nullable=True
+    ),
+    ("retrieval", "hybrid_candidate_multiplier"): TunableRange("hybrid_candidate_multiplier", int, 1, 10),
+    ("retrieval", "hybrid_rrf_k"): TunableRange("hybrid_rrf_k", int, 1, 1000),
+    ("reranker", "vector_weight"): TunableRange("reranker_vector_weight", float, 0.0, 1.0),
+    ("reranker", "bm25_weight"): TunableRange("reranker_bm25_weight", float, 0.0, 1.0),
+    ("reranker", "lexical_weight"): TunableRange("reranker_lexical_weight", float, 0.0, 1.0),
     ("conversation", "memory_enabled"): TunableRange("conversation_memory_enabled", bool),
     ("conversation", "max_messages"): TunableRange("conversation_memory_max_messages", int, 0, 50),
+    ("conversation", "max_chars"): TunableRange("conversation_memory_max_chars", int, 0, 50000),
     # Dưới proxy_read_timeout 300s của nginx.
     ("answer", "turn_deadline_seconds"): TunableRange("llm_turn_deadline_seconds", float, 5.0, 290.0),
     ("answer", "reasoning_stream_enabled"): TunableRange("llm_reasoning_stream_enabled", bool),
     ("answer", "related_questions_count"): TunableRange("related_questions_count", int, 0, 5),
     ("answer", "cache_ttl_days"): TunableRange("cache_ttl_days", int, 1, 90),
+    # QT2: ngưỡng chọn nhóm cho câu không đủ căn cứ (điểm vector đoạn đứng đầu). Ngưỡng căn cứ
+    # dùng `guardrails.min_vector_score`; ngưỡng này phải thấp hơn để nhánh đoán nhóm còn chạy.
+    ("guardrails", "min_group_vector_score"): TunableRange(
+        "retrieval_min_group_vector_score", float, 0.0, 1.0
+    ),
 }
 
 # Mọi trường của tab Tham số ("<khối>.<khóa>" của GET /config → trường Settings), để trả
 # mặc định code trong `tuning_defaults` cho nút "Mặc định".
 TUNING_FIELDS: dict[str, str] = {
     "llm.temperature": "llm_temperature",
+    "llm.timeout": "llm_timeout",
+    "llm.max_retries": "llm_max_retries",
     "retrieval.top_k": "retrieval_default_top_k",
+    "retrieval.hybrid_vector_weight": "hybrid_vector_weight",
+    "retrieval.multi_query_count": "multi_query_count",
+    "retrieval.query_decomposition_max_queries": "query_decomposition_max_queries",
+    "reranker.candidate_multiplier": "reranker_candidate_multiplier",
     "guardrails.scope_enabled": "guardrail_scope_enabled",
     "guardrails.min_vector_score": "retrieval_min_vector_score",
+    "guardrails.min_bm25_norm_score": "retrieval_min_bm25_norm_score",
+    "guardrails.min_bm25_folded_norm_score": "retrieval_min_bm25_folded_norm_score",
     "guardrails.min_rerank_score": "retrieval_min_rerank_score",
     **{f"{block}.{key}": spec.field for (block, key), spec in TUNABLE_RANGES.items()},
 }
@@ -868,6 +895,8 @@ def _validate_tunable_fields(payload: dict) -> None:
         value = block[key]
         name = f"{block_name}.{key}"
         if value is None:
+            if spec.nullable:
+                continue
             raise ConfigValidationError(f"{name} không được để trống (null).")
         if spec.kind is bool:
             if not isinstance(value, bool):
@@ -887,7 +916,7 @@ def _apply_tunable_fields(payload: dict) -> None:
         block = payload.get(block_name) or {}
         if key in block:
             value = block[key]
-            setattr(settings, spec.field, value if spec.kind is bool else spec.kind(value))
+            setattr(settings, spec.field, value if value is None or spec.kind is bool else spec.kind(value))
 
 
 def _validate_experiment_choices(payload: dict) -> None:
@@ -911,6 +940,10 @@ def update_runtime_config(payload: dict) -> dict:
         settings.llm_provider = str(llm["provider"]).strip().lower()
     if "temperature" in llm and llm["temperature"] is not None:
         settings.llm_temperature = max(0.0, min(2.0, float(llm["temperature"])))
+    if "timeout" in llm and llm["timeout"] is not None:
+        settings.llm_timeout = max(1.0, float(llm["timeout"]))
+    if "max_retries" in llm and llm["max_retries"] is not None:
+        settings.llm_max_retries = max(0, int(llm["max_retries"]))
 
     # Specific LLM Provider fields
     if "openai_model" in llm and llm["openai_model"]:
@@ -980,14 +1013,25 @@ def update_runtime_config(payload: dict) -> dict:
         settings.multi_query_enabled = bool(retrieval["multi_query_enabled"])
     if "multi_query_use_llm" in retrieval and retrieval["multi_query_use_llm"] is not None:
         settings.multi_query_use_llm = bool(retrieval["multi_query_use_llm"])
+    if "multi_query_count" in retrieval and retrieval["multi_query_count"] is not None:
+        settings.multi_query_count = max(1, min(8, int(retrieval["multi_query_count"])))
     if "query_rewrite_use_llm" in retrieval and retrieval["query_rewrite_use_llm"] is not None:
         settings.query_rewrite_use_llm = bool(retrieval["query_rewrite_use_llm"])
     if "query_correction_enabled" in retrieval and retrieval["query_correction_enabled"] is not None:
         settings.query_correction_enabled = bool(retrieval["query_correction_enabled"])
     if "query_decomposition_enabled" in retrieval and retrieval["query_decomposition_enabled"] is not None:
         settings.query_decomposition_enabled = bool(retrieval["query_decomposition_enabled"])
+    if (
+        "query_decomposition_max_queries" in retrieval
+        and retrieval["query_decomposition_max_queries"] is not None
+    ):
+        settings.query_decomposition_max_queries = max(
+            2, min(5, int(retrieval["query_decomposition_max_queries"]))
+        )
     if "top_k" in retrieval and retrieval["top_k"] is not None:
         settings.retrieval_default_top_k = max(1, min(20, int(retrieval["top_k"])))
+    if "hybrid_vector_weight" in retrieval and retrieval["hybrid_vector_weight"] is not None:
+        settings.hybrid_vector_weight = max(0.0, min(1.0, float(retrieval["hybrid_vector_weight"])))
 
     # Embedding
     embedding = payload.get("embedding") or {}
@@ -1004,6 +1048,8 @@ def update_runtime_config(payload: dict) -> dict:
         settings.reranker_provider = str(reranker["provider"]).strip().lower()
     if "model" in reranker and reranker["model"]:
         settings.reranker_model = str(reranker["model"]).strip()
+    if "candidate_multiplier" in reranker and reranker["candidate_multiplier"] is not None:
+        settings.reranker_candidate_multiplier = max(1, min(8, int(reranker["candidate_multiplier"])))
 
     # Cờ thực nghiệm (Bảng 2.25)
     experiment = payload.get("experiment") or {}
@@ -1044,6 +1090,16 @@ def update_runtime_config(payload: dict) -> dict:
             settings.retrieval_min_vector_score = value
     if "min_bm25_score" in guardrails and guardrails["min_bm25_score"] is not None:
         settings.retrieval_min_bm25_score = float(guardrails["min_bm25_score"])
+    if "min_bm25_norm_score" in guardrails and guardrails["min_bm25_norm_score"] is not None:
+        settings.retrieval_min_bm25_norm_score = max(0.0, min(1.0, float(guardrails["min_bm25_norm_score"])))
+    # null tắt tín hiệu bỏ dấu (như để trống RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE); quay về mặc
+    # định thì gửi giá trị trong `tuning_defaults`.
+    if "min_bm25_folded_norm_score" in guardrails and guardrails["min_bm25_folded_norm_score"] is None:
+        settings.retrieval_min_bm25_folded_norm_score = None
+    elif "min_bm25_folded_norm_score" in guardrails:
+        settings.retrieval_min_bm25_folded_norm_score = max(
+            0.0, min(1.0, float(guardrails["min_bm25_folded_norm_score"]))
+        )
     if "min_rerank_score" in guardrails and guardrails["min_rerank_score"] is None:
         settings.retrieval_min_rerank_score = _INITIAL_SETTINGS["retrieval_min_rerank_score"]
     elif "min_rerank_score" in guardrails:

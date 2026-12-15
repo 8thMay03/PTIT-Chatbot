@@ -14,9 +14,10 @@ Cột **Admin** cho biết chỉnh biến ở đâu:
 |---|---|
 | `Mô hình` | Tab Mô hình (`/admin/config/models`): hồ sơ LLM, embedding, reranker và LLM xử lý truy vấn. |
 | `Chatbot` | Tab Chatbot (`/admin/config`): cờ thực nghiệm Bảng 2.25. |
-| `Tham số` | Tab Tham số (`/admin/config/tuning`): tham số vận hành có tác động rõ (lịch sử hội thoại, số đoạn ngữ cảnh, ngưỡng căn cứ, sinh câu trả lời, nhận diện bản scan). |
+| `Tham số` | Tab Tham số (`/admin/config/tuning`): tham số số của truy xuất, xếp hạng lại, confidence gate, sinh câu trả lời và hội thoại. |
+| `chỉ đọc` | Hiển thị ở tab Tham số nhưng chỉ đặt được trong `.env`; áp dụng ở lần chia đoạn sau. |
 | `API (cũ)` | Vẫn lưu được qua `PUT /api/config` để tương thích, không có ô trên giao diện và không còn tác dụng. |
-| trống | Chỉ đặt trong `.env` (hạ tầng, secret, ranh giới bảo mật, đường dẫn, embedding, Ragas, chống lạm dụng, tham số thực nghiệm như trọng số hybrid, ngưỡng BM25, chia đoạn). `GET /api/config` vẫn trả giá trị đang chạy của tham số thực nghiệm; `PUT` gửi chúng bị từ chối (422). |
+| trống | Chỉ đặt trong `.env` (hạ tầng, secret, ranh giới bảo mật, đường dẫn, embedding, Ragas, chống lạm dụng). |
 
 Vì lớp 3 đè `.env`, các biến có tab nên đổi trên giao diện thay vì sửa `.env`. "(trống)" nghĩa là không đặt (`None`).
 
@@ -39,8 +40,8 @@ Test `backend/tests/test_configuration_doc.py` kiểm tra file này liệt kê �
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
 | `LLM_PROVIDER` | `openai` | Mô hình | `openai` \| `gemini` \| `azure` \| `openai_compatible`. Thường chọn qua kho mô hình trên trang Mô hình. |
-| `LLM_TIMEOUT` | `30.0` |  | Timeout (giây) cho mỗi request LLM. |
-| `LLM_MAX_RETRIES` | `2` |  | Số lần thử lại khi lỗi tạm thời (mạng, timeout, 408/409/429/5xx). Chỉ có một tầng retry (SDK không tự retry): tối đa 1 + N request mỗi lời gọi. |
+| `LLM_TIMEOUT` | `30.0` | Tham số | Timeout (giây) cho mỗi request LLM. |
+| `LLM_MAX_RETRIES` | `2` | Tham số | Số lần thử lại khi lỗi tạm thời (mạng, timeout, 408/409/429/5xx). Chỉ có một tầng retry (SDK không tự retry): tối đa 1 + N request mỗi lời gọi. |
 | `LLM_TURN_DEADLINE_SECONDS` | `60.0` | Tham số | Deadline tổng (giây, ≥ 5) cho phần LLM của một lượt chat: viết lại câu hỏi, đa truy vấn và sinh câu trả lời (tới chunk đầu tiên khi stream). Hết hạn thì trả câu dự phòng hoặc event lỗi. Giữ nhỏ hơn `proxy_read_timeout` của nginx (300s). |
 | `LLM_TEMPERATURE` | `0.0` | Tham số | Temperature khi sinh câu trả lời. |
 | `LLM_REASONING_STREAM_ENABLED` | `true` | Tham số | Phát token suy luận (`reasoning_content`/thought) lên `/chat/stream`. Tắt với model cũ từ chối `includeThoughts` (ví dụ Gemini 1.5). |
@@ -137,12 +138,12 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
 | `CHUNK_STRATEGY` | `legal` | Chatbot | `legal` (theo Chương/Điều/Khoản) \| `fixed` (cửa sổ cố định). |
-| `CHUNK_SIZE` | `2048` |  | Kích thước đoạn cha (ký tự). Kích thước của index và các bộ eval D26. |
-| `CHUNK_OVERLAP` | `256` |  | Chồng lấp giữa các đoạn cha. |
-| `PARENT_CHILD_CHUNKING_ENABLED` | `true` |  | Tách đoạn cha thành đoạn con để truy xuất, trả đoạn cha làm ngữ cảnh. |
-| `CHILD_CHUNK_SIZE` | `1024` |  | Kích thước đoạn con. |
-| `CHILD_CHUNK_OVERLAP` | `128` |  | Chồng lấp giữa các đoạn con. |
-| `MIN_CHILD_CHUNK_CHARS` | `120` |  | Độ dài tối thiểu (ký tự) của mỗi mảnh khi cắt đoạn cha/con, tránh sinh mảnh vụn. |
+| `CHUNK_SIZE` | `2048` | chỉ đọc | Kích thước đoạn cha (ký tự). Kích thước của index và các bộ eval D26. |
+| `CHUNK_OVERLAP` | `256` | chỉ đọc | Chồng lấp giữa các đoạn cha. |
+| `PARENT_CHILD_CHUNKING_ENABLED` | `true` | chỉ đọc | Tách đoạn cha thành đoạn con để truy xuất, trả đoạn cha làm ngữ cảnh. |
+| `CHILD_CHUNK_SIZE` | `1024` | chỉ đọc | Kích thước đoạn con. |
+| `CHILD_CHUNK_OVERLAP` | `128` | chỉ đọc | Chồng lấp giữa các đoạn con. |
+| `MIN_CHILD_CHUNK_CHARS` | `120` | chỉ đọc | Độ dài tối thiểu (ký tự) của mỗi mảnh khi cắt đoạn cha/con, tránh sinh mảnh vụn. |
 | `SCAN_DETECTION_ENABLED` | `true` | Tham số | A1: trước khi parse một PDF, đọc lớp chữ (pypdf); trung bình dưới 30 ký tự/trang ở 5 trang đầu thì đánh dấu tài liệu là bản scan và bật OCR cho riêng lượt parse đó. Cờ đặt tay ở form tải lên/trang chi tiết thắng kết quả tự nhận diện. Tắt = không dò, tài liệu giữ cờ đang có và parse theo `DOCLING_OCR_ENABLED` như trước A1. Áp dụng ở lần parse sau. |
 
 ## Truy xuất (retrieval)
@@ -152,23 +153,23 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `RETRIEVAL_MODE` | `hybrid` | Chatbot | `vector` \| `bm25` \| `hybrid`. |
 | `RETRIEVAL_DEFAULT_TOP_K` | `4` | Tham số | Số đoạn đưa vào ngữ cảnh. |
 | `RETRIEVAL_MAX_TOP_K` | `10` |  | Giới hạn trên của `top_k` mà API nhận. |
-| `HYBRID_VECTOR_WEIGHT` | `0.5` |  | Trọng số nhánh vector trong RRF (BM25 = 1 − giá trị này). |
-| `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` |  | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. Xem `documents/rag-eval/unaccented-query/`. |
-| `HYBRID_CANDIDATE_MULTIPLIER` | `4` |  | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
-| `HYBRID_RRF_K` | `60` |  | Hằng số `k` của Reciprocal Rank Fusion. |
-| `BM25_SEGMENTATION_ENABLED` | `true` |  | Tách từ tiếng Việt (underthesea) cho chỉ mục từ khoá: từ ghép được cộng điểm như một token và cả âm tiết của nó, nên "học phần" không bị coi là hai từ rời. Tắt = tách theo khoảng trắng như RAG cơ bản. Đổi cờ cần dựng lại chỉ mục BM25 (lần tìm kế tiếp tự dựng). |
-| `OFFICIAL_PRIORITY_ENABLED` | `true` |  | Sau xếp hạng lại và ưu tiên đối tượng áp dụng, sắp xếp ổn định để đoạn từ văn bản chính thức đứng trước đoạn không chính thức. Không phải bộ lọc: đoạn không chính thức vẫn còn trong danh sách. Tắt = bỏ bước ưu tiên. |
-| `AUDIENCE_CONTEXT_ENABLED` | `true` |  | A1 (QT4): prompt sinh câu trả lời nêu tên văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn, thêm dòng hồ sơ sinh viên và yêu cầu trình bày theo từng trường hợp khi khóa/ngành khác nhau. Tắt = prompt cũ (không có ba dòng đó, không có hồ sơ), phần citation/an toàn/câu từ chối giữ nguyên; dùng để đo "RAG cơ bản" so với "có nêu đối tượng áp dụng". |
+| `HYBRID_VECTOR_WEIGHT` | `0.5` | Tham số | Trọng số nhánh vector trong RRF (BM25 = 1 − giá trị này). |
+| `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` | Tham số | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. Xem `documents/rag-eval/unaccented-query/`. |
+| `HYBRID_CANDIDATE_MULTIPLIER` | `4` | Tham số | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
+| `HYBRID_RRF_K` | `60` | Tham số | Hằng số `k` của Reciprocal Rank Fusion. |
+| `BM25_SEGMENTATION_ENABLED` | `true` | Tham số | Tách từ tiếng Việt (underthesea) cho chỉ mục từ khoá: từ ghép được cộng điểm như một token và cả âm tiết của nó, nên "học phần" không bị coi là hai từ rời. Tắt = tách theo khoảng trắng như RAG cơ bản. Đổi cờ cần dựng lại chỉ mục BM25 (lần tìm kế tiếp tự dựng). |
+| `OFFICIAL_PRIORITY_ENABLED` | `true` | Tham số | Sau xếp hạng lại và ưu tiên đối tượng áp dụng, sắp xếp ổn định để đoạn từ văn bản chính thức đứng trước đoạn không chính thức. Không phải bộ lọc: đoạn không chính thức vẫn còn trong danh sách. Tắt = bỏ bước ưu tiên. |
+| `AUDIENCE_CONTEXT_ENABLED` | `true` | Tham số | A1 (QT4): prompt sinh câu trả lời nêu tên văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn, thêm dòng hồ sơ sinh viên và yêu cầu trình bày theo từng trường hợp khi khóa/ngành khác nhau. Tắt = prompt cũ (không có ba dòng đó, không có hồ sơ), phần citation/an toàn/câu từ chối giữ nguyên; dùng để đo "RAG cơ bản" so với "có nêu đối tượng áp dụng". |
 | `QUERY_REWRITE_USE_LLM` | `false` | Chatbot | Viết lại câu hỏi bằng LLM (ngoài luật). |
 | `QUERY_CORRECTION_ENABLED` | `false` | Chatbot | Sửa chính tả/dấu bằng một lời gọi LLM trước bước viết lại; chỉ dùng kết quả khi gần câu gốc. |
 | `MULTI_QUERY_ENABLED` | `true` | Chatbot | Sinh nhiều biến thể truy vấn rồi trộn kết quả. |
 | `MULTI_QUERY_USE_LLM` | `false` | Chatbot | Sinh biến thể bằng LLM thay vì luật. |
-| `MULTI_QUERY_COUNT` | `3` |  | Số biến thể truy vấn (1..8). |
+| `MULTI_QUERY_COUNT` | `3` | Tham số | Số biến thể truy vấn (1..8). |
 | `QUERY_DECOMPOSITION_ENABLED` | `false` | Chatbot | Tách câu nhiều ý (so sánh, multi-hop, điều kiện + hệ quả) thành câu con, truy xuất và rerank riêng rồi trộn xen kẽ. Khi đã tách, bỏ multi-query lượt đó. |
-| `QUERY_DECOMPOSITION_MAX_QUERIES` | `3` |  | Số câu con tối đa (2..5); thêm một lời gọi LLM mỗi câu hỏi. |
+| `QUERY_DECOMPOSITION_MAX_QUERIES` | `3` | Tham số | Số câu con tối đa (2..5); thêm một lời gọi LLM mỗi câu hỏi. |
 | `CONVERSATION_MEMORY_ENABLED` | `true` | Tham số | Dùng lịch sử hội thoại để hiểu câu hỏi nối tiếp. |
 | `CONVERSATION_MEMORY_MAX_MESSAGES` | `6` | Tham số | Số tin nhắn gần nhất đưa vào. |
-| `CONVERSATION_MEMORY_MAX_CHARS` | `6000` |  | Giới hạn ký tự của lịch sử. |
+| `CONVERSATION_MEMORY_MAX_CHARS` | `6000` | Tham số | Giới hạn ký tự của lịch sử. |
 
 ## Reranker
 
@@ -179,11 +180,11 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `RERANKER_MODEL` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | Mô hình | Model reranker. |
 | `RERANKER_BASE_URL` | (trống) | Mô hình | `rerank_api`/`tei`: URL tới trước `/rerank`; `qwen`: URL tới `/api/v1`. Origin phải nằm trong `LLM_BASE_URL_ALLOWLIST`. |
 | `RERANKER_API_KEY` | (trống) | Mô hình | Khoá reranker API (gửi dạng `Authorization: Bearer`); bắt buộc với `cohere`/`jina`/`voyage`/`pinecone`/`qwen`. Khoá `qwen` chỉ dùng được ở vùng tạo ra nó. |
-| `RERANKER_CANDIDATE_MULTIPLIER` | `3` |  | Số ứng viên đưa vào reranker = `top_k × hệ số`. |
+| `RERANKER_CANDIDATE_MULTIPLIER` | `3` | Tham số | Số ứng viên đưa vào reranker = `top_k × hệ số`. |
 | `RERANKER_PROFILE_ID` | (trống) | Mô hình | Hồ sơ reranker đang chọn trong kho mô hình. |
-| `RERANKER_VECTOR_WEIGHT` | `0.45` |  | Chỉ reranker `heuristic` (và khi cross-encoder/API lỗi phải quay về heuristic): trọng số điểm vector. |
-| `RERANKER_BM25_WEIGHT` | `0.35` |  | Như trên: trọng số điểm BM25. |
-| `RERANKER_LEXICAL_WEIGHT` | `0.2` |  | Như trên: trọng số độ phủ từ của câu hỏi. |
+| `RERANKER_VECTOR_WEIGHT` | `0.45` | Tham số | Chỉ reranker `heuristic` (và khi cross-encoder/API lỗi phải quay về heuristic): trọng số điểm vector. |
+| `RERANKER_BM25_WEIGHT` | `0.35` | Tham số | Như trên: trọng số điểm BM25. |
+| `RERANKER_LEXICAL_WEIGHT` | `0.2` | Tham số | Như trên: trọng số độ phủ từ của câu hỏi. |
 
 ## Confidence gate và guardrail
 
@@ -192,11 +193,11 @@ LLM chỉ được gọi khi mọi tín hiệu đã hiệu chỉnh vượt ngư�
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
 | `GUARDRAIL_SCOPE_ENABLED` | `true` | Tham số | Từ chối câu hỏi ngoài phạm vi trước khi truy xuất. |
-| `RETRIEVAL_MIN_BM25_NORM_SCORE` | `0.25` |  | Ngưỡng BM25 chuẩn hoá [0, 1], luôn dùng. |
-| `RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE` | `0.4` |  | Ngưỡng BM25 trên chỉ mục bỏ dấu, chỉ có với câu gõ thiếu dấu; vượt ngưỡng thì qua kiểm tra từ khoá và bỏ ngưỡng cosine. Trống = tắt tín hiệu này. |
+| `RETRIEVAL_MIN_BM25_NORM_SCORE` | `0.25` | Tham số | Ngưỡng BM25 chuẩn hoá [0, 1], luôn dùng. |
+| `RETRIEVAL_MIN_BM25_FOLDED_NORM_SCORE` | `0.4` | Tham số | Ngưỡng BM25 trên chỉ mục bỏ dấu, chỉ có với câu gõ thiếu dấu; vượt ngưỡng thì qua kiểm tra từ khoá và bỏ ngưỡng cosine. Trống = tắt tín hiệu này. |
 | `RETRIEVAL_MIN_VECTOR_SCORE` | (trống) | Tham số | Ngưỡng cosine; trống = bảng hiệu chỉnh theo model trong `app/generation/confidence.py` (`text-embedding-3-small`: 0.37). Model chưa hiệu chỉnh thì bỏ tín hiệu vector kèm cảnh báo. Giá trị cũ `0.30` được coi là chưa đặt. |
 | `RETRIEVAL_MIN_RERANK_SCORE` | (trống) | Tham số | Ngưỡng logit cross-encoder; trống = bảng hiệu chỉnh (`cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`: −1.65). Reranker API chỉ dùng giá trị đặt tường minh; điểm `heuristic` là tương đối nên không bao giờ dùng ngưỡng. |
-| `RETRIEVAL_MIN_GROUP_VECTOR_SCORE` | `0.36` |  | QT2: ngưỡng **chọn nhóm** cho câu không đủ căn cứ, áp lên điểm cosine của đoạn đứng đầu trong danh sách **đã xếp hạng lại**. Đoạn đạt ngưỡng thì câu trả lời chỉ phòng ban của nhóm chứa đoạn đó; dưới ngưỡng, thiếu điểm vector hoặc không có đoạn nào thì chỉ phòng ban của nhóm mặc định (`is_default`). Giá trị mặc định luôn **thấp hơn** ngưỡng căn cứ ở trên (ngưỡng hiệu chỉnh `text-embedding-3-small`: 0.37), có test khoá lại; đặt cao hơn thì nhánh đoán nhóm gần như không chạy. |
+| `RETRIEVAL_MIN_GROUP_VECTOR_SCORE` | `0.36` | Tham số | QT2: ngưỡng **chọn nhóm** cho câu không đủ căn cứ, áp lên điểm cosine của đoạn đứng đầu trong danh sách **đã xếp hạng lại**. Đoạn đạt ngưỡng thì câu trả lời chỉ phòng ban của nhóm chứa đoạn đó; dưới ngưỡng, thiếu điểm vector hoặc không có đoạn nào thì chỉ phòng ban của nhóm mặc định (`is_default`). Giá trị mặc định luôn **thấp hơn** ngưỡng căn cứ ở trên (ngưỡng hiệu chỉnh `text-embedding-3-small`: 0.37), có test khoá lại; đặt cao hơn qua `PUT /config` thì nhánh đoán nhóm gần như không chạy. |
 | `RETRIEVAL_MIN_BM25_SCORE` | `2.0` | API (cũ) | Đã ngừng dùng: BM25 thô phụ thuộc kích thước kho, gate không còn đọc. |
 
 ## Cờ thực nghiệm và tính năng chat

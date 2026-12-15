@@ -145,15 +145,38 @@ def test_audience_priority_flag_persists_and_survives_restart(admin_client, conf
     assert admin_client.get("/api/config").json()["experiment"]["audience_priority_enabled"] is enabled
 
 
-def test_query_decomposition_flag_persists_and_survives_restart(admin_client, config_store_db) -> None:
-    enabled = not _INITIAL_SETTINGS["query_decomposition_enabled"]
+def test_group_selection_threshold_persists_and_survives_restart(admin_client, config_store_db) -> None:
+    """QT2: ngưỡng chọn nhóm đặt được qua PUT /config và còn sau khi khởi động lại."""
+    value = _different("retrieval_min_group_vector_score", 0.33, 0.44)
 
-    response = admin_client.put("/api/config", json={"experiment": {"query_decomposition_enabled": enabled}})
+    response = admin_client.put("/api/config", json={"guardrails": {"min_group_vector_score": value}})
     assert response.status_code == 200, response.text
-    assert _rows(config_store_db)["query_decomposition_enabled"].value is enabled
+    assert _rows(config_store_db)["retrieval_min_group_vector_score"].value == value
+    assert settings.retrieval_min_group_vector_score == value
 
-    assert _simulate_restart() == ["query_decomposition_enabled"]
+    assert _simulate_restart() == ["retrieval_min_group_vector_score"]
+    assert admin_client.get("/api/config").json()["guardrails"]["min_group_vector_score"] == value
+
+
+def test_query_decomposition_flags_persist_and_survive_restart(admin_client, config_store_db) -> None:
+    enabled = not _INITIAL_SETTINGS["query_decomposition_enabled"]
+    max_queries = _different("query_decomposition_max_queries", 2, 5)
+
+    response = admin_client.put(
+        "/api/config",
+        json={"experiment": {"query_decomposition_enabled": enabled},
+              "retrieval": {"query_decomposition_max_queries": max_queries}},
+    )
+    assert response.status_code == 200, response.text
+
+    rows = _rows(config_store_db)
+    assert rows["query_decomposition_enabled"].value is enabled
+    assert rows["query_decomposition_max_queries"].value == max_queries
+
+    applied = _simulate_restart()
+    assert set(applied) == {"query_decomposition_enabled", "query_decomposition_max_queries"}
     assert settings.query_decomposition_enabled is enabled
+    assert settings.query_decomposition_max_queries == max_queries
 
 
 def test_reset_restores_query_decomposition_defaults(admin_client, config_store_db) -> None:
@@ -357,25 +380,6 @@ def test_load_skips_unusable_rows_and_applies_the_rest(config_store_db, monkeypa
     assert settings.admin_password != "mat-khau-tu-db"
 
 
-def test_stale_override_of_env_only_field_is_ignored_then_removed(admin_client, config_store_db) -> None:
-    """Tham số đã chuyển sang chỉ đặt trong `.env`: dòng override cũ không thắng `.env` và bị
-    xoá ở lần lưu kế tiếp."""
-    stale = _different("hybrid_rrf_k", 30, 40)
-    with config_store_db() as session:
-        session.add(AppConfigOverride(key="hybrid_rrf_k", value=stale))
-        session.commit()
-
-    applied = _simulate_restart()
-
-    assert "hybrid_rrf_k" not in applied
-    assert settings.hybrid_rrf_k == _INITIAL_SETTINGS["hybrid_rrf_k"]
-
-    response = admin_client.put("/api/config", json={"retrieval": {"top_k": _different("retrieval_default_top_k", 7, 8)}})
-    assert response.status_code == 200, response.text
-    assert "hybrid_rrf_k" not in _rows(config_store_db)
-    assert settings.hybrid_rrf_k == _INITIAL_SETTINGS["hybrid_rrf_k"]
-
-
 def test_lifespan_applies_saved_config(config_store_db) -> None:
     top_k = _different("retrieval_default_top_k", 7, 8)
     with config_store_db() as session:
@@ -422,25 +426,46 @@ def test_security_settings_are_never_persisted() -> None:
 def test_gate_thresholds_persist_without_freezing_echoed_vector_value(
     admin_client, config_store_db, monkeypatch
 ) -> None:
-    # `.env` của test: vector theo bảng hiệu chỉnh (không đặt).
+    # `.env` của test: vector theo bảng hiệu chỉnh (không đặt), bm25_norm mặc định.
     monkeypatch.setitem(_INITIAL_SETTINGS, "retrieval_min_vector_score", None)
     monkeypatch.setattr(settings, "retrieval_min_vector_score", None)
     monkeypatch.setattr(settings, "embedding_model", "text-embedding-3-small")
-    top_k = _different("retrieval_default_top_k", 7, 8)
+    norm = _different("retrieval_min_bm25_norm_score", 0.4, 0.45)
     shown = admin_client.get("/api/config").json()["guardrails"]
 
     response = admin_client.put(
         "/api/config",
-        json={"guardrails": {"min_vector_score": shown["min_vector_score"]}, "retrieval": {"top_k": top_k}},
+        json={"guardrails": {"min_vector_score": shown["min_vector_score"], "min_bm25_norm_score": norm}},
     )
     assert response.status_code == 200, response.text
 
     rows = _rows(config_store_db)
-    assert rows["retrieval_default_top_k"].value == top_k
+    assert rows["retrieval_min_bm25_norm_score"].value == norm
     assert "retrieval_min_vector_score" not in rows
 
     _simulate_restart()
-    assert settings.retrieval_min_vector_score is None
+    assert settings.retrieval_min_bm25_norm_score == norm
+
+
+def test_folded_bm25_threshold_persists(admin_client, config_store_db) -> None:
+    folded = _different("retrieval_min_bm25_folded_norm_score", 0.45, 0.5)
+
+    response = admin_client.put("/api/config", json={"guardrails": {"min_bm25_folded_norm_score": folded}})
+    assert response.status_code == 200, response.text
+
+    assert _rows(config_store_db)["retrieval_min_bm25_folded_norm_score"].value == folded
+    _simulate_restart()
+    assert settings.retrieval_min_bm25_folded_norm_score == folded
+
+    # null lưu giá trị None (tắt tín hiệu bỏ dấu, D-05); còn sau restart.
+    response = admin_client.put("/api/config", json={"guardrails": {"min_bm25_folded_norm_score": None}})
+    assert response.status_code == 200, response.text
+    if _INITIAL_SETTINGS["retrieval_min_bm25_folded_norm_score"] is None:
+        assert "retrieval_min_bm25_folded_norm_score" not in _rows(config_store_db)
+    else:
+        assert _rows(config_store_db)["retrieval_min_bm25_folded_norm_score"].value is None
+    _simulate_restart()
+    assert settings.retrieval_min_bm25_folded_norm_score is None
 
 
 def test_null_threshold_removes_override_row_and_survives_restart(
@@ -478,8 +503,9 @@ def test_omitted_threshold_keeps_saved_override(admin_client, config_store_db, m
     monkeypatch.setattr(settings, "retrieval_min_vector_score", None)
     monkeypatch.setattr(settings, "embedding_model", "text-embedding-3-small")
     admin_client.put("/api/config", json={"guardrails": {"min_vector_score": 0.55}})
+    norm = _different("retrieval_min_bm25_norm_score", 0.4, 0.45)
 
-    response = admin_client.put("/api/config", json={"guardrails": {"scope_enabled": not settings.guardrail_scope_enabled}})
+    response = admin_client.put("/api/config", json={"guardrails": {"min_bm25_norm_score": norm}})
     assert response.status_code == 200, response.text
 
     rows = _rows(config_store_db)
@@ -493,8 +519,11 @@ def test_omitted_threshold_keeps_saved_override(admin_client, config_store_db, m
 # ==========================================
 def test_tuning_fields_persist_and_survive_restart(admin_client, config_store_db) -> None:
     expected = {
+        "hybrid_candidate_multiplier": _different("hybrid_candidate_multiplier", 6, 7),
+        "hybrid_rrf_k": _different("hybrid_rrf_k", 30, 40),
+        "reranker_lexical_weight": _different("reranker_lexical_weight", 0.25, 0.3),
         "conversation_memory_enabled": not _INITIAL_SETTINGS["conversation_memory_enabled"],
-        "conversation_memory_max_messages": _different("conversation_memory_max_messages", 10, 12),
+        "conversation_memory_max_chars": _different("conversation_memory_max_chars", 9000, 9500),
         "llm_turn_deadline_seconds": _different("llm_turn_deadline_seconds", 120.0, 150.0),
         "llm_reasoning_stream_enabled": not _INITIAL_SETTINGS["llm_reasoning_stream_enabled"],
         "related_questions_count": _different("related_questions_count", 1, 2),
@@ -503,9 +532,14 @@ def test_tuning_fields_persist_and_survive_restart(admin_client, config_store_db
     response = admin_client.put(
         "/api/config",
         json={
+            "retrieval": {
+                "hybrid_candidate_multiplier": expected["hybrid_candidate_multiplier"],
+                "hybrid_rrf_k": expected["hybrid_rrf_k"],
+            },
+            "reranker": {"lexical_weight": expected["reranker_lexical_weight"]},
             "conversation": {
                 "memory_enabled": expected["conversation_memory_enabled"],
-                "max_messages": expected["conversation_memory_max_messages"],
+                "max_chars": expected["conversation_memory_max_chars"],
             },
             "answer": {
                 "turn_deadline_seconds": expected["llm_turn_deadline_seconds"],
@@ -524,6 +558,26 @@ def test_tuning_fields_persist_and_survive_restart(admin_client, config_store_db
     applied = _simulate_restart()
     assert set(applied) == set(expected)
     assert {field: getattr(settings, field) for field in expected} == expected
+
+
+def test_none_folded_vector_weight_persists(admin_client, config_store_db, monkeypatch) -> None:
+    monkeypatch.setitem(_INITIAL_SETTINGS, "hybrid_folded_vector_weight", 0.3)
+    monkeypatch.setattr(settings, "hybrid_folded_vector_weight", 0.3)
+
+    response = admin_client.put("/api/config", json={"retrieval": {"hybrid_folded_vector_weight": None}})
+    assert response.status_code == 200, response.text
+
+    row = _rows(config_store_db)["hybrid_folded_vector_weight"]
+    assert row.value is None
+    assert row.encrypted_value is None
+    applied = _simulate_restart()
+    assert "hybrid_folded_vector_weight" in applied
+    assert settings.hybrid_folded_vector_weight is None
+
+    # Về đúng giá trị khởi động thì dòng bị xoá.
+    response = admin_client.put("/api/config", json={"retrieval": {"hybrid_folded_vector_weight": 0.3}})
+    assert response.status_code == 200, response.text
+    assert "hybrid_folded_vector_weight" not in _rows(config_store_db)
 
 
 def test_rejected_tuning_update_writes_nothing(admin_client, config_store_db) -> None:
@@ -549,18 +603,22 @@ def test_reset_clears_tuning_overrides(admin_client, config_store_db) -> None:
 
 
 # ==========================================
-# A1: cờ cải tiến còn ở tab Tham số
+# A1: cờ cải tiến lõi RAG (tab Tham số)
 # ==========================================
 def test_a1_flags_persist_and_survive_restart(admin_client, config_store_db) -> None:
     expected = {
+        "bm25_segmentation_enabled": not _INITIAL_SETTINGS["bm25_segmentation_enabled"],
+        "official_priority_enabled": not _INITIAL_SETTINGS["official_priority_enabled"],
         "advisory_enabled": not _INITIAL_SETTINGS["advisory_enabled"],
-        "scan_detection_enabled": not _INITIAL_SETTINGS["scan_detection_enabled"],
     }
     response = admin_client.put(
         "/api/config",
         json={
+            "retrieval": {
+                "bm25_segmentation_enabled": expected["bm25_segmentation_enabled"],
+                "official_priority_enabled": expected["official_priority_enabled"],
+            },
             "answer": {"advisory_enabled": expected["advisory_enabled"]},
-            "chunking": {"scan_detection_enabled": expected["scan_detection_enabled"]},
         },
     )
     assert response.status_code == 200, response.text
@@ -571,19 +629,19 @@ def test_a1_flags_persist_and_survive_restart(admin_client, config_store_db) -> 
     applied = _simulate_restart()
     assert set(applied) == set(expected)
     assert {field: getattr(settings, field) for field in expected} == expected
+    assert response.json()["retrieval"]["bm25_segmentation_enabled"] is expected["bm25_segmentation_enabled"]
     assert response.json()["answer"]["advisory_enabled"] is expected["advisory_enabled"]
-    assert response.json()["chunking"]["scan_detection_enabled"] is expected["scan_detection_enabled"]
 
 
 def test_a1_flags_reset_to_defaults(admin_client, config_store_db) -> None:
     admin_client.put(
         "/api/config",
-        json={"answer": {"advisory_enabled": not _INITIAL_SETTINGS["advisory_enabled"]}},
+        json={"retrieval": {"bm25_segmentation_enabled": not _INITIAL_SETTINGS["bm25_segmentation_enabled"]}},
     )
-    assert "advisory_enabled" in _rows(config_store_db)
+    assert "bm25_segmentation_enabled" in _rows(config_store_db)
 
     response = admin_client.post("/api/config/reset")
 
     assert response.status_code == 200
     assert _rows(config_store_db) == {}
-    assert settings.advisory_enabled is _INITIAL_SETTINGS["advisory_enabled"]
+    assert settings.bm25_segmentation_enabled is _INITIAL_SETTINGS["bm25_segmentation_enabled"]

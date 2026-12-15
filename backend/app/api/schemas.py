@@ -3,7 +3,6 @@ from typing import Literal
 
 from pydantic import (
     BaseModel,
-    ConfigDict,
     Field,
     StrictBool,
     StrictFloat,
@@ -576,17 +575,7 @@ class ExperimentConfigPayload(BaseModel):
     chunk_strategy: Literal["fixed", "legal"] = "legal"
 
 
-class _UpdateConfigBlock(BaseModel):
-    """Khối của body PUT /config: khoá lạ bị từ chối (422), không âm thầm bỏ qua.
-
-    Tham số chỉ đặt trong `.env` (LLM_TIMEOUT, HYBRID_RRF_K, ...) vẫn có trong GET /config
-    nhưng không nằm trong các khối này, nên PUT gửi chúng bị từ chối.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class UpdateExperimentConfig(_UpdateConfigBlock):
+class UpdateExperimentConfig(BaseModel):
     normalization_enabled: bool | None = None
     follow_up_rewrite_enabled: bool | None = None
     query_correction_enabled: bool | None = None
@@ -619,12 +608,14 @@ class FullConfigResponse(BaseModel):
     updated_at: datetime | None = None
 
 
-class UpdateLLMConfig(_UpdateConfigBlock):
+class UpdateLLMConfig(BaseModel):
     provider: str | None = None
     model: str | None = None
     api_key: str | None = None
     base_url: str | None = None
     temperature: float | None = None
+    timeout: float | None = None
+    max_retries: int | None = None
     openai_model: str | None = None
     openai_api_key: str | None = None
     openai_base_url: str | None = None
@@ -639,34 +630,52 @@ class UpdateLLMConfig(_UpdateConfigBlock):
     openai_compatible_model: str | None = None
 
 
-class UpdateEmbeddingConfig(_UpdateConfigBlock):
+class UpdateEmbeddingConfig(BaseModel):
     provider: str | None = None
     model: str | None = None
 
 
-class UpdateRetrievalConfig(_UpdateConfigBlock):
+class UpdateRetrievalConfig(BaseModel):
     multi_query_enabled: bool | None = None
     multi_query_use_llm: bool | None = None
+    multi_query_count: int | None = None
     query_rewrite_use_llm: bool | None = None
     query_correction_enabled: bool | None = None
     query_decomposition_enabled: bool | None = None
+    # Giới hạn 2..5; giá trị ngoài khoảng bị kẹp về biên (như MULTI_QUERY_COUNT).
+    query_decomposition_max_queries: int | None = None
     top_k: int | None = None
+    hybrid_vector_weight: float | None = None
+    # Trường mới (tab Tham số): kiểu chặt, `true` không được coi là số. Miền giá trị kiểm ở
+    # app.core.config.TUNABLE_RANGES; gửi `null` tường minh bị từ chối, trừ
+    # hybrid_folded_vector_weight (null = dùng hybrid_vector_weight).
+    hybrid_folded_vector_weight: StrictFloat | None = None
+    hybrid_candidate_multiplier: StrictInt | None = None
+    hybrid_rrf_k: StrictInt | None = None
+    # A1: cờ cải tiến (tab Tham số), kiểu chặt để `1` không lọt thành `true`.
+    bm25_segmentation_enabled: StrictBool | None = None
+    official_priority_enabled: StrictBool | None = None
+    audience_context_enabled: StrictBool | None = None
 
 
-class UpdateRerankerConfig(_UpdateConfigBlock):
+class UpdateRerankerConfig(BaseModel):
     enabled: bool | None = None
     provider: str | None = None
     model: str | None = None
+    candidate_multiplier: int | None = None
+    # Trọng số reranker heuristic.
+    vector_weight: StrictFloat | None = None
+    bm25_weight: StrictFloat | None = None
+    lexical_weight: StrictFloat | None = None
 
 
-class UpdateConversationConfig(_UpdateConfigBlock):
-    # Kiểu chặt (tab Tham số): `true` không được coi là số. Miền giá trị kiểm ở
-    # app.core.config.TUNABLE_RANGES; gửi `null` tường minh bị từ chối.
+class UpdateConversationConfig(BaseModel):
     memory_enabled: StrictBool | None = None
     max_messages: StrictInt | None = None
+    max_chars: StrictInt | None = None
 
 
-class UpdateAnswerConfig(_UpdateConfigBlock):
+class UpdateAnswerConfig(BaseModel):
     turn_deadline_seconds: StrictFloat | None = None
     reasoning_stream_enabled: StrictBool | None = None
     related_questions_count: StrictInt | None = None
@@ -675,14 +684,19 @@ class UpdateAnswerConfig(_UpdateConfigBlock):
     advisory_enabled: StrictBool | None = None
 
 
-class UpdateGuardrailsConfig(_UpdateConfigBlock):
+class UpdateGuardrailsConfig(BaseModel):
     scope_enabled: bool | None = None
     min_vector_score: float | None = None
+    # QT2: ngưỡng chọn nhóm (tab Tham số), kiểu chặt để `true` không lọt thành số.
+    min_group_vector_score: StrictFloat | None = None
     min_bm25_score: float | None = None
+    min_bm25_norm_score: float | None = None
+    # null = tắt tín hiệu bỏ dấu; bỏ trường = giữ nguyên.
+    min_bm25_folded_norm_score: float | None = None
     min_rerank_score: float | None = None
 
 
-class UpdateChunkingConfig(_UpdateConfigBlock):
+class UpdateChunkingConfig(BaseModel):
     """Khối chia đoạn chỉ có đúng một trường chỉnh được: tự nhận diện bản scan (ticket 12)."""
 
     scan_detection_enabled: StrictBool | None = None
