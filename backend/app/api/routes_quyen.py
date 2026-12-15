@@ -293,6 +293,85 @@ def _group_names(session: Session) -> dict[str, str]:
     return dict(session.execute(select(Dataset.id, Dataset.name)).all())
 
 
+def _opening_prefix(question: str) -> str:
+    tokens = question.strip().casefold().split()
+    return " ".join(tokens[:2]) if tokens else ""
+
+
+def _diversify_by_prefix(items: list[SuggestedQuestion]) -> list[SuggestedQuestion]:
+    """Giữ thứ tự ask_count giảm dần; trong mỗi mức đồng điểm, rải đều các cụm mở đầu và ưu tiên câu gọn."""
+    ranked = sorted(items, key=lambda item: (-item.ask_count, len(item.question), item.question))
+    result: list[SuggestedQuestion] = []
+    idx = 0
+    while idx < len(ranked):
+        tier_score = ranked[idx].ask_count
+        tier: list[SuggestedQuestion] = []
+        while idx < len(ranked) and ranked[idx].ask_count == tier_score:
+            tier.append(ranked[idx])
+            idx += 1
+
+        buckets: dict[str, list[SuggestedQuestion]] = {}
+        for item in tier:
+            buckets.setdefault(_opening_prefix(item.question), []).append(item)
+        ordered_buckets = list(buckets.values())
+        depth = 0
+        while True:
+            added = False
+            for bucket in ordered_buckets:
+                if depth < len(bucket):
+                    result.append(bucket[depth])
+                    added = True
+            if not added:
+                break
+            depth += 1
+    return result
+
+
+def _select_suggested_questions(
+    items: list[SuggestedQuestion],
+    enabled_names: dict[str, str],
+    disabled_ids: set[str],
+    limit: int,
+    group_id: str | None = None,
+) -> list[SuggestedQuestion]:
+    eligible = [item for item in items if item.group_id not in disabled_ids]
+    if group_id:
+        return _diversify_by_prefix([item for item in eligible if item.group_id == group_id])[:limit]
+
+    grouped_raw: dict[str, list[SuggestedQuestion]] = {}
+    ungrouped_raw: list[SuggestedQuestion] = []
+    for item in eligible:
+        if item.group_id and item.group_id in enabled_names:
+            grouped_raw.setdefault(item.group_id, []).append(item)
+        else:
+            ungrouped_raw.append(item)
+
+    grouped = {gid: _diversify_by_prefix(bucket) for gid, bucket in grouped_raw.items()}
+    ordered_group_ids = sorted(
+        grouped,
+        key=lambda gid: (-grouped[gid][0].ask_count, enabled_names[gid].casefold()),
+    )
+
+    selected: list[SuggestedQuestion] = []
+    depth = 0
+    while len(selected) < limit and ordered_group_ids:
+        added = False
+        for gid in ordered_group_ids:
+            bucket = grouped[gid]
+            if depth < len(bucket):
+                selected.append(bucket[depth])
+                added = True
+                if len(selected) >= limit:
+                    break
+        if not added:
+            break
+        depth += 1
+
+    if len(selected) < limit and ungrouped_raw:
+        selected.extend(_diversify_by_prefix(ungrouped_raw)[: limit - len(selected)])
+    return selected
+
+
 def _question_item(item: SuggestedQuestion, names: dict[str, str] | None = None) -> SuggestedQuestionItem:
     return SuggestedQuestionItem(
         id=item.id,
@@ -306,13 +385,15 @@ def _question_item(item: SuggestedQuestion, names: dict[str, str] | None = None)
 
 
 @router.get("/suggested-questions", response_model=list[SuggestedQuestionItem])
-def list_suggested_questions(limit: int = 6, group_id: str | None = None, session: Session = Depends(get_session)):
-    query = select(SuggestedQuestion).where(SuggestedQuestion.is_active.is_(True))
-    if group_id:
-        query = query.where(SuggestedQuestion.group_id == group_id)
-    query = query.order_by(SuggestedQuestion.ask_count.desc(), SuggestedQuestion.question).limit(max(1, min(limit, 20)))
-    names = _group_names(session)
-    return [_question_item(item, names) for item in session.scalars(query)]
+def list_suggested_questions(limit: int = 4, group_id: str | None = None, session: Session = Depends(get_session)):
+    cap = max(1, min(limit, 20))
+    rows = list(session.scalars(select(SuggestedQuestion).where(SuggestedQuestion.is_active.is_(True))))
+    datasets = list(session.execute(select(Dataset.id, Dataset.name, Dataset.enabled)).all())
+    enabled_names = {row.id: row.name for row in datasets if row.enabled}
+    disabled_ids = {row.id for row in datasets if not row.enabled}
+    all_names = {row.id: row.name for row in datasets}
+    chosen = _select_suggested_questions(rows, enabled_names, disabled_ids, cap, group_id=group_id)
+    return [_question_item(item, all_names) for item in chosen]
 
 
 @router.post("/suggested-questions/{question_id}/ask", status_code=204)
@@ -339,7 +420,7 @@ def create_suggested_question(payload: SuggestedQuestionCreate, session: Session
     item = SuggestedQuestion(id=str(uuid4()), question=payload.question.strip(), group_id=payload.group_id, source=payload.source)
     session.add(item)
     session.commit()
-    return _question_item(item)
+    return _question_item(item, _group_names(session))
 
 
 @router.patch("/admin/suggested-questions/{question_id}", response_model=SuggestedQuestionItem, dependencies=[Depends(require_admin)])
@@ -352,7 +433,7 @@ def update_suggested_question(question_id: str, payload: SuggestedQuestionUpdate
     if payload.is_active is not None:
         item.is_active = payload.is_active
     session.commit()
-    return _question_item(item)
+    return _question_item(item, _group_names(session))
 
 
 # ==========================================

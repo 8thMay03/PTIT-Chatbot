@@ -1,10 +1,18 @@
-import { BookOpen, Building2, Calendar, CreditCard, GraduationCap, HelpCircle } from "lucide-react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  Building2,
+  Calendar,
+  CreditCard,
+  GraduationCap,
+  MessageSquareText,
+} from "lucide-react";
 import { motion } from "motion/react";
 import type { SuggestedQuestion } from "@/api/types";
 import { resolveGroupTone, useMotionPresets, type GroupTone } from "@/components/common";
 import { cn } from "@/lib/utils";
 
-const BENTO_PALETTE: Record<
+const CARD_PALETTE: Record<
   GroupTone,
   { bg: string; fg: string; icon: typeof CreditCard }
 > = {
@@ -13,42 +21,8 @@ const BENTO_PALETTE: Record<
   hocvu: { bg: "var(--g-hocvu)", fg: "var(--g-hocvu-fg)", icon: GraduationCap },
   lichthi: { bg: "var(--g-lichthi)", fg: "var(--g-lichthi-fg)", icon: Calendar },
   doisong: { bg: "var(--g-doisong)", fg: "var(--g-doisong-fg)", icon: Building2 },
-  faq: { bg: "var(--muted)", fg: "var(--muted-foreground)", icon: HelpCircle },
+  faq: { bg: "var(--muted)", fg: "var(--muted-foreground)", icon: MessageSquareText },
 };
-
-function tileLayoutClasses(index: number, total: number): {
-  spanClass: string;
-  horizontal: boolean;
-  hasIconBox: boolean;
-  leadText: boolean;
-} {
-  if (total >= 5) {
-    if (index === 0) {
-      return { spanClass: "col-span-2 order-1", horizontal: false, hasIconBox: true, leadText: true };
-    }
-    if (index === 1) {
-      return { spanClass: "row-span-2 order-2", horizontal: false, hasIconBox: true, leadText: false };
-    }
-    if (index === 2) {
-      return { spanClass: "order-3", horizontal: false, hasIconBox: false, leadText: false };
-    }
-    if (index === 3) {
-      return { spanClass: "col-span-2 order-5 lg:order-4", horizontal: true, hasIconBox: true, leadText: false };
-    }
-    return { spanClass: "order-4 lg:order-5", horizontal: false, hasIconBox: false, leadText: false };
-  }
-
-  if (total === 4 && index === 0) {
-    return { spanClass: "col-span-2", horizontal: false, hasIconBox: true, leadText: true };
-  }
-  if (total === 4 && index === 3) {
-    return { spanClass: "col-span-2 lg:col-span-4", horizontal: true, hasIconBox: true, leadText: false };
-  }
-  if (index === 0 && total >= 2) {
-    return { spanClass: "col-span-2", horizontal: false, hasIconBox: true, leadText: true };
-  }
-  return { spanClass: "", horizontal: false, hasIconBox: index === 0, leadText: false };
-}
 
 interface SuggestedBentoProps {
   items: SuggestedQuestion[];
@@ -57,103 +31,74 @@ interface SuggestedBentoProps {
 }
 
 /**
- * Lưới câu hỏi phổ biến dạng bento (M2 2 cột điện thoại, W1b 4 cột web — CN04).
+ * Lưới câu hỏi phổ biến đồng nhất: 1 cột trên điện thoại, 2×2 trên màn rộng (CN04).
  */
 export function SuggestedBento({ items, onPick, disabled = false }: SuggestedBentoProps) {
   const presets = useMotionPresets();
   if (!items.length) return null;
 
+  const hasOddTail = items.length % 2 === 1;
+
   return (
     <motion.div
-      variants={presets.stagger(0.09, presets.reduced ? 0 : 0.14)}
+      variants={presets.stagger(0.06, presets.reduced ? 0 : 0.1)}
       initial="hidden"
       animate="show"
-      className="grid auto-rows-[minmax(104px,auto)] grid-cols-2 gap-2 lg:auto-rows-[minmax(116px,auto)] lg:grid-cols-4 lg:gap-2.5"
+      className="grid grid-cols-1 gap-2.5 lg:grid-cols-2 lg:gap-3"
     >
       {items.map((item, index) => {
-        const tone = resolveGroupTone(item.group_name);
-        const palette = BENTO_PALETTE[tone];
+        const groupLabel = item.group_name?.trim() || "";
+        const tone = resolveGroupTone(groupLabel);
+        const palette = CARD_PALETTE[tone];
         const Icon = palette.icon;
-        const layout = tileLayoutClasses(index, items.length);
+        const spanFull = hasOddTail && index === items.length - 1;
 
         return (
           <motion.button
             key={item.id}
             type="button"
             disabled={disabled}
+            title={item.question}
             layoutId={presets.reduced ? undefined : `bento-${item.id}`}
             variants={presets.bentoItem}
-            whileHover={
-              presets.reduced || disabled
-                ? undefined
-                : { y: -3, boxShadow: "0 10px 24px -8px rgba(28, 27, 26, 0.14)" }
-            }
-            whileTap={presets.reduced || disabled ? undefined : { scale: 0.98 }}
+            whileTap={presets.reduced || disabled ? undefined : { scale: 0.985 }}
             onClick={() => onPick(item)}
-            style={{ backgroundColor: palette.bg }}
             className={cn(
-              "flex cursor-pointer rounded-[16px] border border-[rgba(28,27,26,0.05)] p-3.5 text-left text-[var(--foreground)] transition-shadow focus-visible:outline-2 focus-visible:outline-[var(--ui-ring)] lg:p-[18px]",
-              layout.horizontal ? "flex-row items-center gap-3 lg:gap-3.5" : "flex-col justify-between gap-3",
-              layout.spanClass,
+              "group flex min-h-[68px] w-full cursor-pointer items-center gap-3.5 rounded-[var(--radius)] border border-[var(--ui-border)] bg-[var(--card)] px-4 py-3 text-left text-[var(--foreground)] shadow-[var(--v2-shadow-xs)] transition-[border-color,box-shadow,background-color] duration-150 focus-visible:outline-2 focus-visible:outline-[var(--ui-ring)]",
+              !disabled && "hover:border-[var(--input)] hover:shadow-[var(--v2-shadow-sm)]",
+              spanFull && "lg:col-span-2",
               disabled && "cursor-not-allowed opacity-60"
             )}
           >
-            {layout.horizontal ? (
-              <>
+            <span
+              className="grid size-9 shrink-0 place-items-center rounded-[10px]"
+              style={{ backgroundColor: palette.bg, color: palette.fg }}
+            >
+              <Icon className="size-[17px]" aria-hidden="true" />
+            </span>
+
+            <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+              {groupLabel ? (
                 <span
-                  className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-white/75 lg:size-[34px] lg:rounded-[10px]"
+                  className="truncate text-[11px] font-semibold uppercase leading-4 tracking-[0.04em]"
                   style={{ color: palette.fg }}
                 >
-                  <Icon className="size-4 lg:size-[17px]" aria-hidden="true" />
+                  {groupLabel}
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  {item.group_name ? (
-                    <span
-                      className="text-[11px] font-semibold uppercase leading-4 tracking-[0.04em]"
-                      style={{ color: palette.fg }}
-                    >
-                      {item.group_name}
-                    </span>
-                  ) : null}
-                  <span className="line-clamp-2 text-[15px] font-medium leading-[21px] tracking-[-0.005em] lg:text-[16px] lg:leading-[23px]">
-                    {item.question}
-                  </span>
-                </span>
-              </>
-            ) : (
-              <>
-                <div className="flex w-full items-center justify-between gap-2">
-                  {item.group_name ? (
-                    <span
-                      className="text-[11px] font-semibold uppercase leading-4 tracking-[0.04em]"
-                      style={{ color: palette.fg }}
-                    >
-                      {item.group_name}
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-                  {layout.hasIconBox ? (
-                    <span
-                      className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-white/75 lg:size-[34px] lg:rounded-[10px]"
-                      style={{ color: palette.fg }}
-                    >
-                      <Icon className="size-4 lg:size-[17px]" aria-hidden="true" />
-                    </span>
-                  ) : null}
-                </div>
-                <span
-                  className={cn(
-                    "line-clamp-3 font-medium tracking-[-0.005em]",
-                    layout.leadText
-                      ? "text-[17px] leading-6 lg:text-[18px] lg:leading-[25px]"
-                      : "text-[15px] leading-[21px] lg:text-[16px] lg:leading-[23px]"
-                  )}
-                >
-                  {item.question}
-                </span>
-              </>
-            )}
+              ) : null}
+              <span className="line-clamp-2 text-sm font-medium leading-5 tracking-[-0.005em] text-[var(--foreground)]">
+                {item.question}
+              </span>
+            </span>
+
+            <ArrowUpRight
+              className={cn(
+                "size-4 shrink-0 text-[var(--subtle-foreground)] opacity-50 transition-all duration-150",
+                !disabled &&
+                  "group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--primary)] group-hover:opacity-100"
+              )}
+              aria-hidden="true"
+            />
           </motion.button>
         );
       })}

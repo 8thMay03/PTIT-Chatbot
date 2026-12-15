@@ -1,0 +1,62 @@
+[
+  {
+    "question": "Chuẩn đầu ra tiếng Anh đối với sinh viên hệ đại trà là bao nhiêu điểm?",
+    "group_name": "Quy chế - Quy định",
+    "group_keywords": ["quy chế", "quy định"]
+  },
+  {
+    "question": "Thời gian đào tạo và mã ngành Công nghệ thông tin là bao nhiêu?",
+    "group_name": "Chương trình đào tạo",
+    "group_keywords": ["chương trình", "đào tạo"]
+  },
+  {
+    "question": "Sinh viên đăng ký dự thi chứng chỉ TOEIC quốc tế tại Học viện thế nào?",
+    "group_name": "Thông báo học vụ",
+    "group_keywords": ["thông báo", "học vụ", "lịch thi"]
+  },
+  {
+    "question": "Điều kiện xét cấp học bổng khuyến khích học tập gồm những tiêu chí nào?",
+    "group_name": "Sổ tay sinh viên",
+    "group_keywords": ["sổ tay", "đời sống", "sinh viên", "học phí"]
+  },
+  {
+    "question": "Trong những trường hợp nào sinh viên bị cảnh báo kết quả học tập?",
+    "group_name": "Quy chế - Quy định",
+    "group_keywords": ["quy chế", "quy định"]
+  },
+  {
+    "question": "Chương trình đào tạo ngành Trí tuệ nhân tạo gồm bao nhiêu tín chỉ?",
+    "group_name": "Chương trình đào tạo",
+    "group_keywords": ["chương trình", "đào tạo"]
+  },
+  {
+    "question": "Thủ tục và thời gian nhận bằng tốt nghiệp lẻ tại Học viện ra sao?",
+    "group_name": "Thông báo học vụ",
+    "group_keywords": ["thông báo", "học vụ"]
+  },
+  {
+    "question": "Sinh viên thuộc diện miễn, giảm học phí cần nộp hồ sơ gồm những gì?",
+    "group_name": "Sổ tay sinh viên",
+    "group_keywords": ["học phí", "sổ tay", "sinh viên"]
+  },
+  {
+    "question": "Điều kiện để được học đồng thời hai chương trình đào tạo là gì?",
+    "group_name": "Quy chế - Quy định",
+    "group_keywords": ["quy chế", "quy định"]
+  },
+  {
+    "question": "Ngành An toàn thông tin đào tạo những khối kiến thức chuyên ngành nào?",
+    "group_name": "Chương trình đào tạo",
+    "group_keywords": ["chương trình", "đào tạo"]
+  },
+  {
+    "question": "Lớp tiếng Anh bổ trợ Course 0 dành cho những đối tượng sinh viên nào?",
+    "group_name": "Thông báo học vụ",
+    "group_keywords": ["thông báo", "học vụ"]
+  },
+  {
+    "question": "Mất thẻ sinh viên thì làm lại ở đâu và quy trình cấp lại thế nào?",
+    "group_name": "Sổ tay sinh viên",
+    "group_keywords": ["sổ tay", "đời sống", "sinh viên"]
+  }
+]

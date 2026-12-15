@@ -23,7 +23,7 @@ export const auth = {
 };
 
 export const suggestions = {
-  popular: (signal?: AbortSignal) => api<SuggestedQuestion[]>("suggested-questions", { query: { limit: 5 }, signal }),
+  popular: (signal?: AbortSignal) => api<SuggestedQuestion[]>("suggested-questions", { query: { limit: 4 }, signal }),
   countAsk: (id: string) => api<void>(`suggested-questions/${encodeURIComponent(id)}/ask`, { method: "POST" }),
 };
 
