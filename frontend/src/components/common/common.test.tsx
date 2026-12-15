@@ -124,9 +124,13 @@ describe("N3 shared UI primitives", () => {
   it("GroupBadge phân nhóm màu PTIT và bỏ qua tên rỗng", () => {
     expect(resolveGroupTone("Học phí học kỳ 1")).toBe("hocphi");
     expect(resolveGroupTone("Lịch thi cuối kỳ")).toBe("lichthi");
+    expect(resolveGroupTone("Chương trình đào tạo")).toBe("lichthi");
     expect(resolveGroupTone("Quy chế đào tạo")).toBe("quyche");
+    expect(resolveGroupTone("Quy chế - Quy định")).toBe("quyche");
     expect(resolveGroupTone("Thủ tục học vụ")).toBe("hocvu");
+    expect(resolveGroupTone("Thông báo học vụ")).toBe("hocvu");
     expect(resolveGroupTone("Đời sống ký túc xá")).toBe("doisong");
+    expect(resolveGroupTone("Sổ tay sinh viên")).toBe("doisong");
     expect(resolveGroupTone("FAQ mặc định")).toBe("faq");
 
     act(() => {

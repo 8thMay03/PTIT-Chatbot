@@ -671,9 +671,70 @@ def test_stream_done_has_message_id_and_history_shows_rating(api_db, monkeypatch
 
 def test_suggested_question_has_group_name(api_db, admin_client) -> None:
     _seed_documents(api_db)
-    admin_client.post("/api/admin/suggested-questions", json={"question": "Học phí kỳ này bao nhiêu?", "group_id": "g1"})
+    created = admin_client.post("/api/admin/suggested-questions", json={"question": "Học phí kỳ này bao nhiêu?", "group_id": "g1"})
+    assert created.json()["group_name"] == "Học phí"
     items = TestClient(app).get("/api/suggested-questions").json()
     assert items[0]["group_name"] == "Học phí"
+
+
+def test_suggested_questions_round_robin_groups_and_prefix_diversity(api_db, admin_client) -> None:
+    with api_db() as session:
+        session.add_all(
+            [
+                Dataset(id="g-qc", name="Quy chế - Quy định", department="Phòng Giáo vụ", enabled=True),
+                Dataset(id="g-hv", name="Thông báo học vụ", department="Phòng Giáo vụ", enabled=True),
+                Dataset(id="g-off", name="Nhóm đã tắt", department="Phòng Giáo vụ", enabled=False),
+            ]
+        )
+        session.commit()
+
+    # Hai câu thuộc nhóm Quy chế, một câu Học vụ, một câu thuộc nhóm tắt, ba câu chưa gắn nhóm trùng cụm đầu.
+    q1 = admin_client.post("/api/admin/suggested-questions", json={"question": "Chuẩn đầu ra tiếng Anh bao nhiêu điểm?", "group_id": "g-qc"}).json()
+    admin_client.post("/api/admin/suggested-questions", json={"question": "Khi nào sinh viên bị cảnh báo học tập?", "group_id": "g-qc"})
+    q_hv = admin_client.post("/api/admin/suggested-questions", json={"question": "Lịch đăng ký thi TOEIC quốc tế thế nào?", "group_id": "g-hv"}).json()
+    admin_client.post("/api/admin/suggested-questions", json={"question": "Câu thuộc nhóm đã tắt không được hiện?", "group_id": "g-off"})
+    admin_client.post("/api/admin/suggested-questions", json={"question": "Học viện Công nghệ Bưu chính Viễn thông là trường công lập hay tư thục?"})
+    admin_client.post("/api/admin/suggested-questions", json={"question": "Học viện Công nghệ Bưu chính Viễn thông được thành lập vào ngày nào?"})
+    admin_client.post("/api/admin/suggested-questions", json={"question": "Cơ sở đào tạo Hà Nội nằm ở đâu?"})
+
+    public = TestClient(app)
+    for _ in range(3):
+        public.post(f"/api/suggested-questions/{q_hv['id']}/ask")
+    public.post(f"/api/suggested-questions/{q1['id']}/ask")
+
+    items = public.get("/api/suggested-questions", params={"limit": 4}).json()
+    assert len(items) == 4
+    # Lượt 1 lấy mỗi nhóm đang bật 1 câu theo ask_count cao nhất, lượt 2 lấy câu thứ 2 của g-qc, cuối cùng mới bù câu không nhóm gọn nhất.
+    assert [item["group_id"] for item in items[:3]] == ["g-hv", "g-qc", "g-qc"]
+    assert items[3]["group_id"] is None
+    assert items[3]["question"] == "Cơ sở đào tạo Hà Nội nằm ở đâu?"
+    assert all(item["group_id"] != "g-off" for item in items)
+
+
+def test_seed_suggested_questions_matches_groups_and_replaces(api_db) -> None:
+    import json
+
+    from scripts.seed_suggested_questions import DEFAULT_SEED_PATH, seed_questions
+
+    with api_db() as session:
+        session.add_all(
+            [
+                Dataset(id="ds-qc", name="Quy chế - Quy định", department="Phòng Giáo vụ", enabled=True),
+                Dataset(id="ds-ct", name="Chương trình đào tạo", department="Phòng Giáo vụ", enabled=True),
+                Dataset(id="ds-tb", name="Thông báo học vụ", department="Phòng Giáo vụ", enabled=True),
+                Dataset(id="ds-st", name="Sổ tay sinh viên", department="Phòng CTCT&SV", enabled=True),
+            ]
+        )
+        session.commit()
+
+        seed_questions(session, [{"question": "Câu cũ không nhóm cần thay?"}], limit=12)
+        default_items = json.loads(DEFAULT_SEED_PATH.read_text(encoding="utf-8"))
+        added, _ = seed_questions(session, default_items, limit=12, replace=True)
+        assert added == 12
+
+    items = TestClient(app).get("/api/suggested-questions", params={"limit": 4}).json()
+    assert len(items) == 4
+    assert {item["group_id"] for item in items} == {"ds-qc", "ds-ct", "ds-tb", "ds-st"}
 
 
 def test_document_list_has_business_metadata_and_chunk_counts(api_db, admin_client) -> None:
