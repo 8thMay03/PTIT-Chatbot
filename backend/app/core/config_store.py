@@ -50,13 +50,13 @@ SECRET_FIELDS = frozenset(
 )
 
 # Các trường PUT /config đổi được (update_runtime_config), trừ embedding: model nhúng
-# nạp một lần lúc khởi động và quyết định số chiều vector nên chỉ đổi qua `.env`.
+# nạp một lần lúc khởi động và quyết định số chiều vector nên chỉ đổi qua `.env`. Tham số
+# thực nghiệm (HYBRID_RRF_K, LLM_TIMEOUT, ...) cũng chỉ đặt trong `.env`: dòng override cũ của
+# chúng bị `load_overrides` bỏ qua và `save_overrides` xoá ở lần lưu kế tiếp.
 PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
     {
         "llm_provider",
         "llm_temperature",
-        "llm_timeout",
-        "llm_max_retries",
         "openai_model",
         "openai_base_url",
         "gemini_model",
@@ -67,30 +67,17 @@ PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
         "openai_compatible_model",
         "multi_query_enabled",
         "multi_query_use_llm",
-        "multi_query_count",
         "query_rewrite_use_llm",
         "query_correction_enabled",
         "query_decomposition_enabled",
-        "query_decomposition_max_queries",
         "retrieval_default_top_k",
-        "hybrid_vector_weight",
-        "hybrid_folded_vector_weight",
-        "hybrid_candidate_multiplier",
-        "hybrid_rrf_k",
-        "bm25_segmentation_enabled",
-        "official_priority_enabled",
         "advisory_enabled",
         "reranker_enabled",
         "reranker_provider",
         "reranker_model",
         "reranker_base_url",
-        "reranker_candidate_multiplier",
-        "reranker_vector_weight",
-        "reranker_bm25_weight",
-        "reranker_lexical_weight",
         "conversation_memory_enabled",
         "conversation_memory_max_messages",
-        "conversation_memory_max_chars",
         "llm_turn_deadline_seconds",
         "llm_reasoning_stream_enabled",
         "related_questions_count",
@@ -103,12 +90,8 @@ PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
         "chunk_strategy",
         "cache_enabled",
         "retrieval_min_vector_score",
-        "retrieval_min_group_vector_score",
         "scan_detection_enabled",
-        "audience_context_enabled",
         "retrieval_min_bm25_score",
-        "retrieval_min_bm25_norm_score",
-        "retrieval_min_bm25_folded_norm_score",
         "retrieval_min_rerank_score",
         "llm_profile_id",
         "reranker_profile_id",
