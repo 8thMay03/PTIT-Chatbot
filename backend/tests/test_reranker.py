@@ -101,6 +101,25 @@ def test_rerank_api_sends_cohere_request_and_sorts_by_relevance(api_settings, mo
     assert ranked[0]["rrf_score"] == 0.02
 
 
+def test_rerank_api_scores_search_text_with_section_header(api_settings, monkeypatch) -> None:
+    # Bảng "Thông tin chung" không nhắc tên ngành: chỉ header của search_text nói nó thuộc ngành nào.
+    contexts = [
+        {
+            "chunk_id": "info",
+            "text": "## Thông tin chung\n\n| Thời gian học | 4,5 năm |",
+            "search_text": "Chương trình đào tạo: Ngành CNTT > Thông tin chung\nThông tin: Thời gian học; Giá trị: 4,5 năm",
+            "score": 0.01,
+        },
+        {"chunk_id": "legacy", "text": "Đoạn chưa có search_text.", "score": 0.02},
+    ]
+    calls = _fake_post(monkeypatch, _response(json={"results": [{"index": 0, "relevance_score": 0.9}]}))
+
+    ranked = Reranker().rerank(QUERY, contexts, top_k=2)
+
+    assert calls[0]["json"]["documents"] == [contexts[0]["search_text"], "Đoạn chưa có search_text."]
+    assert ranked[0]["text"] == contexts[0]["text"]
+
+
 def test_rerank_api_without_key_sends_no_authorization(api_settings, monkeypatch) -> None:
     api_settings.reranker_api_key = None
     results = [

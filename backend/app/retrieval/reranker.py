@@ -85,7 +85,7 @@ class Reranker:
             model=settings.reranker_model,
             api_key=settings.reranker_api_key,
             query=query,
-            documents=[str(context.get("text") or "") for context in contexts],
+            documents=[rerank_document(context) for context in contexts],
             top_n=min(top_k, len(contexts)),
         )
         reranked = []
@@ -110,7 +110,7 @@ class Reranker:
             self._cross_encoder = CrossEncoder(settings.reranker_model)
             self._loaded_model_name = settings.reranker_model
 
-        pairs = [(query, context.get("text", "")) for context in contexts]
+        pairs = [(query, rerank_document(context)) for context in contexts]
         scores = self._cross_encoder.predict(pairs)
         reranked = []
         for context, score in zip(contexts, scores):
@@ -121,6 +121,15 @@ class Reranker:
             reranked.append(item)
         reranked.sort(key=lambda item: -item["rerank_score"])
         return reranked[:top_k]
+
+
+def rerank_document(context: dict) -> str:
+    """Văn bản đưa reranker chấm: ``search_text`` (tiêu đề > mục + bảng làm phẳng), như BM25.
+
+    ``text`` thô thiếu ngữ cảnh: bảng "Thông tin chung" của một CTĐT không nhắc tên ngành nên bị
+    chấm thấp hơn các đoạn chỉ có tiêu đề. ``text`` vẫn là thứ hiển thị và đưa vào prompt.
+    """
+    return str(context.get("search_text") or context.get("text") or "")
 
 
 def call_rerank_api(
