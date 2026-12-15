@@ -711,6 +711,23 @@ def test_suggested_questions_round_robin_groups_and_prefix_diversity(api_db, adm
     assert all(item["group_id"] != "g-off" for item in items)
 
 
+def test_suggested_questions_follow_group_toggle_via_api(api_db, admin_client) -> None:
+    """Tắt nhóm qua PATCH thì câu hỏi phổ biến của nhóm bị ẩn, bật lại thì hiện lại."""
+    with api_db() as session:
+        session.add(Dataset(id="g-tv", name="Thư viện", department="Phòng Giáo vụ", enabled=True))
+        session.commit()
+    admin_client.post("/api/admin/suggested-questions", json={"question": "Giờ mở cửa thư viện thế nào?", "group_id": "g-tv"})
+
+    def shown() -> list[str | None]:
+        return [item["group_id"] for item in TestClient(app).get("/api/suggested-questions").json()]
+
+    assert shown() == ["g-tv"]
+    assert admin_client.patch("/api/datasets/g-tv", json={"enabled": False}).status_code == 200
+    assert shown() == []
+    assert admin_client.patch("/api/datasets/g-tv", json={"enabled": True}).status_code == 200
+    assert shown() == ["g-tv"]
+
+
 def test_seed_suggested_questions_matches_groups_and_replaces(api_db) -> None:
     import json
 
