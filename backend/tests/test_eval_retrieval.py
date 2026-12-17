@@ -477,6 +477,29 @@ def test_cli_accepts_chunk_strategy() -> None:
         parse_args(["--chunk-strategy", "khac"])
 
 
+def test_measuring_fixed_set_on_corpus_without_fixed_chunks_stops_with_clear_error(monkeypatch, capsys) -> None:
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.core.config import settings
+    from app.db import session as db_session
+    from app.db.models import Base
+    from evaluation import retrieval
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(db_session, "SessionLocal", sessionmaker(bind=engine))
+    monkeypatch.setattr(settings, "chunk_strategy", settings.chunk_strategy)
+    monkeypatch.setattr(retrieval, "evaluate_with_dataset", lambda *args: pytest.fail("không được chạy đánh giá"))
+
+    code = retrieval.main(["--chunk-strategy", "fixed"])
+
+    assert code != 0
+    output = capsys.readouterr()
+    assert "FIXED_CHUNKS_ENABLED" in output.out + output.err
+
+
 # ---------------------------------------------------------------------------
 # Phân rã câu hỏi (2026-12-06-query-decomposition)
 # ---------------------------------------------------------------------------

@@ -395,6 +395,8 @@ export interface ExperimentConfig {
   /** QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (không lọc cứng). */
   audience_priority_enabled: boolean;
   chunk_strategy: "fixed" | "legal";
+  /** Bộ đoạn chia cố định (đường cơ sở thực nghiệm); tắt thì chunk_strategy chỉ nhận legal. */
+  fixed_chunks_enabled: boolean;
 }
 
 /** Phần GET /config tab Tham số đọc (mục 2.7.1, env-to-admin-config). */

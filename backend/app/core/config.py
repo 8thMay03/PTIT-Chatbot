@@ -298,6 +298,9 @@ class Settings(BaseSettings):
     advisory_enabled: bool = Field(default=True, alias="ADVISORY_ENABLED")
     retrieval_mode: Literal["vector", "bm25", "hybrid"] = Field(default="hybrid", alias="RETRIEVAL_MODE")
     chunk_strategy: Literal["fixed", "legal"] = Field(default="legal", alias="CHUNK_STRATEGY")
+    # Bộ đoạn chia cố định chỉ là đường cơ sở thực nghiệm (ADR 0002): tắt thì mọi luồng chia
+    # đoạn chỉ sinh bộ legal và CHUNK_STRATEGY chỉ nhận legal.
+    fixed_chunks_enabled: bool = Field(default=False, alias="FIXED_CHUNKS_ENABLED")
     cache_enabled: bool = Field(default=True, alias="CACHE_ENABLED")
     cache_ttl_days: int = Field(default=7, ge=1, le=90, alias="CACHE_TTL_DAYS")
     # Số câu hỏi liên quan sinh sau mỗi câu trả lời (CN04); 0 = tắt.
@@ -741,6 +744,7 @@ def get_runtime_config_dict() -> dict:
             "cache_enabled": settings.cache_enabled,
             "audience_priority_enabled": settings.audience_priority_enabled,
             "chunk_strategy": settings.chunk_strategy,
+            "fixed_chunks_enabled": settings.fixed_chunks_enabled,
         },
         "guardrails": {
             "scope_enabled": settings.guardrail_scope_enabled,
@@ -925,6 +929,24 @@ def _validate_experiment_choices(payload: dict) -> None:
         value = experiment.get(key)
         if value is not None and value not in allowed:
             raise ConfigValidationError(f"{key} phải là một trong: {', '.join(allowed)}.")
+    fixed_enabled = experiment.get("fixed_chunks_enabled")
+    if fixed_enabled is None:
+        fixed_enabled = settings.fixed_chunks_enabled
+    if experiment.get("chunk_strategy") == "fixed" and not fixed_enabled:
+        raise ConfigValidationError(
+            "Bộ đoạn chia cố định đang tắt: bật FIXED_CHUNKS_ENABLED trước khi chọn chunk_strategy = fixed."
+        )
+
+
+def enforce_fixed_chunks_flag() -> bool:
+    """Đưa ``chunk_strategy`` về ``legal`` khi cờ bộ đoạn cố định tắt; trả True nếu đã đổi.
+
+    Cờ tắt thì kho không sinh bộ ``fixed``: để ``fixed`` thì truy xuất trả rỗng.
+    """
+    if settings.fixed_chunks_enabled or settings.chunk_strategy != "fixed":
+        return False
+    settings.chunk_strategy = "legal"
+    return True
 
 
 def update_runtime_config(payload: dict) -> dict:
@@ -1064,6 +1086,7 @@ def update_runtime_config(payload: dict) -> dict:
         "reranker_enabled",
         "cache_enabled",
         "audience_priority_enabled",
+        "fixed_chunks_enabled",
     ):
         if experiment.get(key) is not None:
             setattr(settings, key, bool(experiment[key]))
@@ -1071,6 +1094,8 @@ def update_runtime_config(payload: dict) -> dict:
     for key in EXPERIMENT_CHOICES:
         if experiment.get(key) is not None:
             setattr(settings, key, experiment[key])
+    # Tắt cờ khi đang đo bộ fixed: quay về legal trong cùng lần lưu.
+    enforce_fixed_chunks_flag()
     if settings.chunk_strategy != previous_strategy:
         _invalidate_keyword_index()
 
@@ -1119,6 +1144,7 @@ def reset_runtime_config() -> dict:
             continue
         if hasattr(settings, field_name) and hasattr(fresh, field_name):
             setattr(settings, field_name, getattr(fresh, field_name))
+    enforce_fixed_chunks_flag()
     # CHUNK_STRATEGY có thể đã quay về mặc định: chỉ mục BM25 phải dựng lại theo bộ đoạn mới.
     _invalidate_keyword_index()
     return get_runtime_config_dict()

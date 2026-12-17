@@ -1,27 +1,27 @@
-"""Bổ sung offset, ``section_path`` cho bộ đoạn ``legal`` và tạo bộ ``fixed`` cho kho đã chia đoạn.
+"""Bổ sung offset, ``section_path`` cho bộ đoạn ``legal`` và đồng bộ bộ ``fixed`` theo ``FIXED_CHUNKS_ENABLED``.
 
-Tài liệu được chia đoạn trước khi có bộ ``fixed`` (task 2026-12-05-fixed-chunks-offsets)
-chỉ có bộ ``legal`` với ``start_offset``/``end_offset``/``section_path`` NULL. "Chia lại
-đoạn toàn kho" sẽ nhúng lại cả bộ ``legal``; script này thì:
+"Chia lại đoạn toàn kho" nhúng lại cả bộ ``legal``; script này không nhúng lại bộ
+``legal`` mà:
 
 - định vị **chính các đoạn legal đang lưu** trong ``documents.extracted_text`` (không chia
   lại), chỉ ``UPDATE`` đoạn có offset/``section_path`` khác giá trị hiện tại và nội dung
   không đổi; ``embedding``/``embedding_signature`` giữ nguyên;
-- tài liệu chưa có đoạn ``fixed`` thì chia cửa sổ cố định và nhúng bằng mô hình đang chạy
-  (có ``embedding_signature``).
+- cờ ``FIXED_CHUNKS_ENABLED`` bật (chạy thực nghiệm): tài liệu chưa có đoạn ``fixed`` thì
+  chia cửa sổ cố định và nhúng bằng mô hình đang chạy (có ``embedding_signature``);
+- cờ tắt (mặc định, ADR 0002): xóa mọi đoạn ``fixed`` của mọi tài liệu, kể cả tài liệu
+  không ``active``; không cần mô hình nhúng.
 
-Chỉ xử lý tài liệu ``active`` có ``extracted_text`` và đã có bộ ``legal``. Bỏ qua
-``processing``/``needs_review`` (văn bản chưa duyệt hoặc mới hơn bộ legal, offset sẽ lệch)
-và ``superseded`` (không dùng cho truy xuất). Mỗi tài liệu một giao dịch, nên chạy lại sau
-khi bị ngắt vẫn sạch; chạy lần hai không ghi gì.
+Offset và bộ ``fixed`` mới chỉ xử lý tài liệu ``active`` có ``extracted_text`` và đã có bộ
+``legal``. Bỏ qua ``processing``/``needs_review`` (văn bản chưa duyệt hoặc mới hơn bộ legal,
+offset sẽ lệch) và ``superseded`` (không dùng cho truy xuất). Mỗi tài liệu một giao dịch,
+nên chạy lại sau khi bị ngắt vẫn sạch; chạy lần hai không ghi gì.
 
-Backend đang chạy giữ chỉ mục BM25 trong bộ nhớ: sau khi ghi, khởi động lại backend
-(hoặc đổi ``CHUNK_STRATEGY`` trên trang Cấu hình) để nạp lại.
+Backend đang chạy giữ chỉ mục BM25 trong bộ nhớ: sau khi ghi, khởi động lại backend để nạp lại.
 
-Ví dụ (chạy trong container backend để dùng đúng mô hình nhúng)::
+Ví dụ (chạy trong container backend để dùng đúng cấu hình và mô hình nhúng)::
 
     python -m scripts.backfill_chunks                       # dry-run: chỉ báo cáo
-    python -m scripts.backfill_chunks --apply               # ghi offset và tạo bộ fixed
+    python -m scripts.backfill_chunks --apply               # ghi offset, tạo hoặc xóa bộ fixed theo cờ
     python -m scripts.backfill_chunks --apply --document-id <id>
 """
 
@@ -32,7 +32,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, undefer
 
 from app.core.config import settings
@@ -59,6 +59,8 @@ class DocumentBackfill:
 class BackfillReport:
     documents: list[DocumentBackfill] = field(default_factory=list)
     skipped: Counter = field(default_factory=Counter)
+    # Cờ tắt: số đoạn fixed của từng tài liệu (sẽ xóa khi dry-run, đã xóa khi --apply).
+    fixed_deletions: dict[str, int] = field(default_factory=dict)
 
     @property
     def offset_updates(self) -> int:
@@ -67,6 +69,10 @@ class BackfillReport:
     @property
     def fixed_created(self) -> int:
         return sum(item.fixed_created for item in self.documents)
+
+    @property
+    def fixed_deleted(self) -> int:
+        return sum(self.fixed_deletions.values())
 
 
 def select_documents(
@@ -154,7 +160,9 @@ def backfill(
             report.documents.append(item)
             has_fixed = any(row.chunk_strategy == "fixed" for row in rows)
             fixed_records, fixed_payload = (
-                ([], []) if has_fixed else _fixed_chunk_records(document.id, document.source_path, document.parsed_text)
+                _fixed_chunk_records(document.id, document.source_path, document.parsed_text)
+                if settings.fixed_chunks_enabled and not has_fixed
+                else ([], [])
             )
             item.fixed_planned = len(fixed_records)
             if not apply:
@@ -167,47 +175,95 @@ def backfill(
             session.commit()
         if fixed_records and apply:
             pipeline._replace_vectors([], fixed_payload, embeddings)
+    if not settings.fixed_chunks_enabled:
+        delete_fixed_sets(
+            session_factory, pipeline, report, apply=apply, document_id=document_id, dataset_id=dataset_id
+        )
     return report
+
+
+def delete_fixed_sets(
+    session_factory: Callable[[], Session],
+    pipeline: IngestionPipeline,
+    report: BackfillReport,
+    *,
+    apply: bool,
+    document_id: str | None,
+    dataset_id: str | None,
+) -> None:
+    """Cờ tắt: xóa bộ ``fixed`` của mọi tài liệu (mọi trạng thái), không đụng bộ ``legal``."""
+    query = select(Chunk.document_id).where(Chunk.chunk_strategy == "fixed").distinct()
+    if document_id is not None:
+        query = query.where(Chunk.document_id == document_id)
+    if dataset_id is not None:
+        query = query.join(Document, Document.id == Chunk.document_id).where(Document.dataset_id == dataset_id)
+    with session_factory() as session:
+        document_ids = sorted(session.scalars(query))
+
+    for current_id in document_ids:
+        in_fixed_set = (Chunk.document_id == current_id, Chunk.chunk_strategy == "fixed")
+        with session_factory() as session:
+            vector_ids = list(session.scalars(select(Chunk.vector_id).where(*in_fixed_set)))
+            if apply:
+                session.execute(delete(Chunk).where(*in_fixed_set))
+                session.commit()
+        report.fixed_deletions[current_id] = len(vector_ids)
+        if apply:
+            pipeline._replace_vectors(vector_ids, [], [])
 
 
 def format_report(report: BackfillReport, *, apply: bool) -> str:
     lines: list[str] = []
     for item in report.documents:
-        fixed = item.fixed_created if apply else item.fixed_planned
-        lines.append(
+        line = (
             f"- {item.document_id} ({item.title}): định vị {item.located}/{item.legal_chunks} đoạn legal, "
-            f"{len(item.offset_updates)} đoạn cần ghi offset, {fixed} đoạn fixed {'đã tạo' if apply else 'sẽ tạo'}"
+            f"{len(item.offset_updates)} đoạn cần ghi offset"
         )
+        if settings.fixed_chunks_enabled:
+            fixed = item.fixed_created if apply else item.fixed_planned
+            line += f", {fixed} đoạn fixed {'đã tạo' if apply else 'sẽ tạo'}"
+        lines.append(line)
+    for current_id, count in report.fixed_deletions.items():
+        lines.append(f"- {current_id}: {count} đoạn fixed {'đã xóa' if apply else 'sẽ xóa'}")
     for reason, count in sorted(report.skipped.items()):
         lines.append(f"- Bỏ qua {count} tài liệu: {reason}")
     total_legal = sum(item.legal_chunks for item in report.documents)
     located = sum(item.located for item in report.documents)
+    if settings.fixed_chunks_enabled:
+        fixed_total = report.fixed_created if apply else sum(i.fixed_planned for i in report.documents)
+        fixed_summary = f"{fixed_total} đoạn fixed"
+    else:
+        fixed_summary = f"{report.fixed_deleted} đoạn fixed {'đã xóa' if apply else 'sẽ xóa'}"
     lines.append(
         f"Tổng: {len(report.documents)} tài liệu, định vị {located}/{total_legal} đoạn legal, "
-        f"{report.offset_updates} đoạn cần ghi offset, "
-        f"{report.fixed_created if apply else sum(i.fixed_planned for i in report.documents)} đoạn fixed."
+        f"{report.offset_updates} đoạn cần ghi offset, {fixed_summary}."
     )
     return "\n".join(lines)
 
 
 def _load_runtime_like_backend() -> None:
-    """Áp cấu hình admin đã lưu và mô hình nhúng đã chọn như lifespan của backend.
+    """Áp cấu hình admin đã lưu (gồm ``FIXED_CHUNKS_ENABLED``) như lifespan của backend.
 
-    Nhờ vậy ``CHUNK_SIZE``/``CHUNK_OVERLAP`` của bộ fixed và chữ ký vector khớp với server;
-    lệch chữ ký thì vector mới bị coi là của mô hình khác và bị loại khỏi tìm kiếm.
+    Cờ bật thì nạp thêm mô hình nhúng đã chọn, để ``CHUNK_SIZE``/``CHUNK_OVERLAP`` của bộ
+    fixed và chữ ký vector khớp với server; lệch chữ ký thì vector mới bị coi là của mô hình
+    khác và bị loại khỏi tìm kiếm. Cờ tắt chỉ xóa đoạn nên không cần mô hình nhúng.
     """
     from app.core.config_store import load_persisted_config
     from app.core.model_profiles import load_selected_embedding_at_startup
     from app.embeddings import embedding_runtime
 
     load_persisted_config()
-    load_selected_embedding_at_startup()
-    embedding_runtime.warm_up()
+    if settings.fixed_chunks_enabled:
+        load_selected_embedding_at_startup()
+        embedding_runtime.warm_up()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Ghi offset/section_path cho bộ legal và tạo bộ fixed (không nhúng lại bộ legal)."
+        description=(
+            "Ghi offset/section_path cho bộ legal và đồng bộ bộ fixed theo FIXED_CHUNKS_ENABLED "
+            "(bật: tạo bộ fixed còn thiếu, tắt: xóa bộ fixed); không nhúng lại bộ legal."
+        )
     )
     parser.add_argument("--apply", action="store_true", help="Ghi vào DB (mặc định chỉ dry-run).")
     parser.add_argument("--document-id", help="Chỉ xử lý một tài liệu.")
@@ -236,8 +292,8 @@ def main(
     print(format_report(report, apply=args.apply))
     if not args.apply:
         print("Dry-run: chưa ghi DB (thêm --apply để ghi).")
-    elif report.offset_updates or report.fixed_created:
-        print("Đã ghi. Khởi động lại backend (hoặc đổi CHUNK_STRATEGY) để nạp lại chỉ mục BM25.")
+    elif report.offset_updates or report.fixed_created or report.fixed_deleted:
+        print("Đã ghi. Khởi động lại backend để nạp lại chỉ mục BM25.")
     return 0
 
 

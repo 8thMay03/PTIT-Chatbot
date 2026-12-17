@@ -75,6 +75,13 @@ export function DocumentPage({ id }: { id: string }) {
     return () => controller.abort();
   }, [id, strategy, reloadKey]);
 
+  // Bộ fixed là tùy chọn thực nghiệm (FIXED_CHUNKS_ENABLED): chỉ hiện tab khi tài liệu còn đoạn fixed.
+  const hasFixed = (counts.fixed ?? 0) > 0;
+  // Chia lại khi cờ tắt xóa bộ fixed: đang ở tab đó thì quay về bộ legal.
+  useEffect(() => {
+    if (chunks !== null && strategy === "fixed" && !hasFixed) setStrategy("legal");
+  }, [chunks, strategy, hasFixed]);
+
   const group = groups.find((g) => g.id === meta?.group_id);
   const shown = chunks?.chunks ?? [];
   // Chỉ đánh dấu khi nửa trái đang hiện bản Markdown; đoạn đang trỏ không thuộc
@@ -184,7 +191,7 @@ export function DocumentPage({ id }: { id: string }) {
             <Tabs value={strategy} onValueChange={(next) => setStrategy(next as ChunkStrategy)}>
               <TabsList>
                 <TabsTrigger value="legal">Theo Điều, Khoản ({counts.legal ?? 0})</TabsTrigger>
-                <TabsTrigger value="fixed">Chia cố định ({counts.fixed ?? 0})</TabsTrigger>
+                {hasFixed ? <TabsTrigger value="fixed">Chia cố định ({counts.fixed})</TabsTrigger> : null}
               </TabsList>
             </Tabs>
           </CardHeader>

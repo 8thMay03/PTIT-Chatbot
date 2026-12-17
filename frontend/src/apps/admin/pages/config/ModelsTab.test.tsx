@@ -506,6 +506,7 @@ describe("ConfigPage — tab", () => {
         cache_enabled: true,
         audience_priority_enabled: true,
         chunk_strategy: "legal",
+        fixed_chunks_enabled: false,
       },
     });
     mockModels.registry.mockResolvedValue(makeRegistry());

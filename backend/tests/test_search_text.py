@@ -73,6 +73,7 @@ def test_pipeline_embeds_configured_field(
     tmp_path: Path, monkeypatch, embedding_input_field: str
 ) -> None:
     monkeypatch.setattr(settings, "embedding_input_field", embedding_input_field)
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", True)
     engine = _memory_engine()
     _patch_pipeline_sessions(monkeypatch, engine)
     embedding_model = RecordingEmbeddingModel()

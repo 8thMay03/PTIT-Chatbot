@@ -1,3 +1,5 @@
+import type { ExperimentConfig } from "@/api/types";
+
 type FlagKey =
   | "normalization_enabled"
   | "follow_up_rewrite_enabled"
@@ -8,7 +10,8 @@ type FlagKey =
   | "query_decomposition_enabled"
   | "reranker_enabled"
   | "cache_enabled"
-  | "audience_priority_enabled";
+  | "audience_priority_enabled"
+  | "fixed_chunks_enabled";
 type ChoiceKey = "retrieval_mode" | "chunk_strategy";
 
 export type ConfigRow =
@@ -20,7 +23,8 @@ export type ConfigRow =
       name: string;
       component: string;
       note?: string;
-      options: Array<{ value: string; label: string }>;
+      // `requires`: lựa chọn chỉ hiện khi cờ đó bật.
+      options: Array<{ value: string; label: string; requires?: FlagKey }>;
     };
 
 // Bảng 2.25: cờ, giá trị, thành phần chịu tác động.
@@ -89,13 +93,41 @@ export const CONFIG_ROWS: ConfigRow[] = [
     label: "Cách chia đoạn",
     name: "CHUNK_STRATEGY",
     component: "bộ đoạn được truy xuất",
-    note: "Chưa có tác dụng, đang chờ bộ đoạn chia cố định",
+    note: "Lựa chọn Cố định chỉ có khi bật Bộ đoạn chia cố định.",
     options: [
-      { value: "fixed", label: "Cố định" },
+      { value: "fixed", label: "Cố định", requires: "fixed_chunks_enabled" },
       { value: "legal", label: "Theo Điều, Khoản" },
     ],
   },
+  {
+    kind: "flag",
+    key: "fixed_chunks_enabled",
+    label: "Bộ đoạn chia cố định",
+    name: "FIXED_CHUNKS_ENABLED",
+    component: "bộ chia đoạn",
+    note: "Đường cơ sở thực nghiệm. Bật cờ chưa tạo đoạn: chạy đồng bộ bộ đoạn cố định (scripts.backfill_chunks --apply) hoặc chia lại đoạn toàn kho. Tắt thì Cách chia đoạn về Theo Điều, Khoản.",
+  },
 ];
+
+type ChoiceOption = Extract<ConfigRow, { kind: "choice" }>["options"][number];
+
+/** Lựa chọn còn hiện: bỏ lựa chọn có cờ `requires` đang tắt. */
+export function visibleOptions(options: ChoiceOption[], config: ExperimentConfig): ChoiceOption[] {
+  return options.filter((option) => !option.requires || config[option.requires]);
+}
+
+/** Tắt cờ mà lựa chọn đang chọn phụ thuộc vào thì về lựa chọn đầu tiên còn hiện (như backend). */
+export function resetChoicesMissingFlag(config: ExperimentConfig): ExperimentConfig {
+  let next = config;
+  for (const row of CONFIG_ROWS) {
+    if (row.kind !== "choice") continue;
+    const visible = visibleOptions(row.options, next);
+    if (visible.length && !visible.some((option) => option.value === next[row.key])) {
+      next = { ...next, [row.key]: visible[0].value } as ExperimentConfig;
+    }
+  }
+  return next;
+}
 
 export const MODEL_KINDS = [
   { kind: "llm", label: "LLM" },

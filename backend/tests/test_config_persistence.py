@@ -645,3 +645,62 @@ def test_a1_flags_reset_to_defaults(admin_client, config_store_db) -> None:
     assert response.status_code == 200
     assert _rows(config_store_db) == {}
     assert settings.bm25_segmentation_enabled is _INITIAL_SETTINGS["bm25_segmentation_enabled"]
+
+
+# ==========================================
+# Bộ đoạn chia cố định (FIXED_CHUNKS_ENABLED, ADR 0002)
+# ==========================================
+def test_fixed_strategy_is_rejected_while_fixed_chunks_disabled(admin_client, config_store_db, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", False)
+    monkeypatch.setattr(settings, "chunk_strategy", "legal")
+
+    response = admin_client.put("/api/config", json={"experiment": {"chunk_strategy": "fixed"}})
+
+    assert response.status_code == 422
+    assert "FIXED_CHUNKS_ENABLED" in response.json()["detail"]
+    assert settings.chunk_strategy == "legal"
+    assert "chunk_strategy" not in _rows(config_store_db)
+
+
+def test_enabling_fixed_chunks_with_fixed_strategy_in_one_save_persists(admin_client, config_store_db, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", False)
+    monkeypatch.setattr(settings, "chunk_strategy", "legal")
+
+    response = admin_client.put(
+        "/api/config", json={"experiment": {"fixed_chunks_enabled": True, "chunk_strategy": "fixed"}}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["experiment"]["fixed_chunks_enabled"] is True
+    assert response.json()["experiment"]["chunk_strategy"] == "fixed"
+    assert admin_client.get("/api/config").json()["experiment"]["fixed_chunks_enabled"] is True
+    assert "fixed_chunks_enabled" in config_store.PERSISTED_FIELDS
+
+
+def test_disabling_fixed_chunks_moves_strategy_back_to_legal(admin_client, config_store_db, monkeypatch) -> None:
+    from app.retrieval import bm25 as bm25_module
+
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", True)
+    monkeypatch.setattr(settings, "chunk_strategy", "fixed")
+    before = bm25_module._cache_generation
+
+    response = admin_client.put("/api/config", json={"experiment": {"fixed_chunks_enabled": False}})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["experiment"]["chunk_strategy"] == "legal"
+    assert settings.chunk_strategy == "legal"
+    assert bm25_module._cache_generation > before
+
+
+def test_startup_falls_back_to_legal_when_saved_fixed_strategy_has_flag_off(config_store_db, caplog) -> None:
+    with config_store_db() as session:
+        session.add(AppConfigOverride(key="chunk_strategy", value="fixed"))
+        session.add(AppConfigOverride(key="fixed_chunks_enabled", value=False))
+        session.commit()
+
+    with caplog.at_level("WARNING", logger="app.core.config_store"):
+        config_store.load_persisted_config()
+
+    assert settings.fixed_chunks_enabled is False
+    assert settings.chunk_strategy == "legal"
+    assert "FIXED_CHUNKS_ENABLED" in caplog.text

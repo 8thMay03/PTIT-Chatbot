@@ -137,7 +137,8 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `CHUNK_STRATEGY` | `legal` | Chatbot | `legal` (theo Chương/Điều/Khoản) \| `fixed` (cửa sổ cố định). |
+| `CHUNK_STRATEGY` | `legal` | Chatbot | `legal` (theo Chương/Điều/Khoản) \| `fixed` (cửa sổ cố định). Chỉ nhận `fixed` khi bật `FIXED_CHUNKS_ENABLED`; khởi động với `fixed` mà cờ tắt thì dùng `legal` và ghi cảnh báo. |
+| `FIXED_CHUNKS_ENABLED` | `false` | Chatbot | Bộ đoạn chia cố định, đường cơ sở thực nghiệm (ADR 0002). Tắt: nạp, trích xuất lại và chia lại đoạn chỉ sinh, nhúng bộ `legal`; chia lại một tài liệu thì xóa bộ `fixed` cũ của nó. Bật: sinh cả hai bộ như trước. Bật cờ không tự tạo đoạn: chạy `python -m scripts.backfill_chunks --apply` (tắt cờ thì script xóa mọi đoạn `fixed`, không nhúng lại `legal`) hoặc chia lại đoạn toàn kho, rồi khởi động lại backend. |
 | `CHUNK_SIZE` | `2048` | chỉ đọc | Kích thước đoạn cha (ký tự). Kích thước của index và các bộ eval D26. |
 | `CHUNK_OVERLAP` | `256` | chỉ đọc | Chồng lấp giữa các đoạn cha. |
 | `PARENT_CHILD_CHUNKING_ENABLED` | `true` | chỉ đọc | Tách đoạn cha thành đoạn con để truy xuất, trả đoạn cha làm ngữ cảnh. |

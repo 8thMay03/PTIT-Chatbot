@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ExperimentConfig } from "@/api/types";
-import { CONFIG_ROWS } from "@/apps/admin/lib/configRows";
+import { CONFIG_ROWS, visibleOptions, resetChoicesMissingFlag } from "@/apps/admin/lib/configRows";
 
 interface Props {
   config: ExperimentConfig | null;
@@ -32,7 +32,9 @@ export function ExperimentFlagsCard({ config, onChange }: Props) {
                     <Switch
                       checked={config[row.key]}
                       aria-label={row.label}
-                      onCheckedChange={(checked) => onChange((prev) => (prev ? { ...prev, [row.key]: checked } : prev))}
+                      onCheckedChange={(checked) =>
+                        onChange((prev) => (prev ? resetChoicesMissingFlag({ ...prev, [row.key]: checked }) : prev))
+                      }
                     />
                   ) : (
                     <ToggleGroup
@@ -47,7 +49,7 @@ export function ExperimentFlagsCard({ config, onChange }: Props) {
                         }
                       }}
                     >
-                      {row.options.map((option) => {
+                      {visibleOptions(row.options, config).map((option) => {
                         const selected = config[row.key] === option.value;
                         return (
                           <ToggleGroupItem

@@ -780,6 +780,7 @@ def _handbook_text(articles: int = 6) -> str:
 def test_chunk_document_stores_legal_and_fixed_sets_with_offsets(tmp_path: Path, monkeypatch) -> None:
     engine = _memory_engine()
     _patch_sessions(monkeypatch, engine)
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", True)
     store = RecordingVectorStore()
     pipeline = IngestionPipeline(embedding_model=HashEmbeddingModel(), vector_store=store)
     source = tmp_path / "quy-che.md"
@@ -813,6 +814,48 @@ def test_chunk_document_stores_legal_and_fixed_sets_with_offsets(tmp_path: Path,
     assert sorted(store.added) == sorted(row.id for row in rows)
 
 
+def test_chunk_document_only_stores_legal_set_when_fixed_chunks_disabled(tmp_path: Path, monkeypatch) -> None:
+    engine = _memory_engine()
+    _patch_sessions(monkeypatch, engine)
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", False)
+    store = RecordingVectorStore()
+    pipeline = IngestionPipeline(embedding_model=HashEmbeddingModel(), vector_store=store)
+    source = tmp_path / "quy-che.md"
+    source.write_text(_handbook_text(), encoding="utf-8")
+
+    item = _parse_and_chunk(pipeline, source)
+
+    with sessionmaker(bind=engine)() as session:
+        rows = session.scalars(select(Chunk).where(Chunk.document_id == item["id"])).all()
+    assert rows and {row.chunk_strategy for row in rows} == {"legal"}
+    assert len(rows) == item["chunk_count"]
+    # Chỉ nhúng bộ legal: không vector nào của bộ cố định.
+    assert sorted(store.added) == sorted(row.id for row in rows)
+
+
+def test_rechunking_with_fixed_chunks_disabled_removes_old_fixed_set(tmp_path: Path, monkeypatch) -> None:
+    engine = _memory_engine()
+    _patch_sessions(monkeypatch, engine)
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", True)
+    store = RecordingVectorStore()
+    pipeline = IngestionPipeline(embedding_model=HashEmbeddingModel(), vector_store=store)
+    source = tmp_path / "quy-che.md"
+    source.write_text(_handbook_text(), encoding="utf-8")
+    item = _parse_and_chunk(pipeline, source)
+    with sessionmaker(bind=engine)() as session:
+        old_fixed = set(session.scalars(select(Chunk.vector_id).where(Chunk.chunk_strategy == "fixed")))
+    assert old_fixed
+
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", False)
+    result = pipeline.chunk_documents(DATASET_ID)
+
+    with sessionmaker(bind=engine)() as session:
+        strategies = set(session.scalars(select(Chunk.chunk_strategy).where(Chunk.document_id == item["id"])))
+    assert strategies == {"legal"}
+    assert old_fixed <= set(store.deleted)
+    assert result["chunks"] == item["chunk_count"]
+
+
 def test_chunk_records_truncate_section_path_to_column_length() -> None:
     long_heading = "Mục " + "rất dài " * 80
     text = f"# {long_heading}\n\n## Điều 1\n\nNội dung điều một quy định về học phí của sinh viên."
@@ -832,6 +875,7 @@ def test_chunk_records_truncate_section_path_to_column_length() -> None:
 
 def test_fixed_chunks_skip_table_coverage_check(caplog, monkeypatch) -> None:
     monkeypatch.setattr(settings, "chunk_size", 120)
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", True)
     rows = "\n".join(f"|{i}|Học phần số {i}|3|HK{i % 8 + 1}|" for i in range(40))
     text = f"# Kế hoạch\n\n|TT|Học phần|TC|HK|\n|-|-|-|-|\n{rows}"
 

@@ -309,6 +309,25 @@ describe("DocumentPage", () => {
     expect(labels).not.toContain("Xóa tài liệu");
   });
 
+  it.each([
+    ["bằng 0", { legal: 1, fixed: 0 }],
+    ["vắng", { legal: 1 }],
+  ])("không có tab Chia cố định khi số đoạn fixed %s", async (_label, counts) => {
+    mockDocuments.chunks.mockResolvedValue({
+      total: 1,
+      chunks: [{ id: "ck1", chunk_index: 0, section_path: "Điều 1", text: "Đoạn theo điều", chunk_strategy: "legal" }],
+      strategy_counts: counts,
+    });
+
+    await act(async () => {
+      root.render(<DocumentPage id="doc1" />);
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Đoạn theo điều"));
+    expect(container.textContent).toContain("Theo Điều, Khoản (1)");
+    expect(container.textContent).not.toContain("Chia cố định");
+  });
+
   it("chọn chiến lược chia cố định thì tải bộ đoạn đó từ API và đếm theo strategy_counts", async () => {
     const byStrategy = {
       legal: { id: "ck1", chunk_index: 0, section_path: "Chương I > Điều 1", text: "Đoạn theo điều", chunk_strategy: "legal" },

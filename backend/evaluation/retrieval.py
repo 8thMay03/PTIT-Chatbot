@@ -983,6 +983,24 @@ def resolve_output(output: Path | None, mode: str) -> Path:
     return DEFAULT_OUTPUT_DIR / f"baseline_{mode}.json"
 
 
+def count_fixed_chunks() -> int:
+    """Số đoạn ``fixed`` truy xuất được (bỏ tài liệu đã thay thế/đã xóa như bộ truy xuất)."""
+    from sqlalchemy import func, select
+
+    from app.db import session as db_session
+    from app.db.models import Chunk, Document
+    from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
+
+    query = (
+        select(func.count())
+        .select_from(Chunk)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(Chunk.chunk_strategy == "fixed", Document.status.not_in(INACTIVE_DOCUMENT_STATUSES))
+    )
+    with db_session.SessionLocal() as session:
+        return int(session.scalar(query) or 0)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     # Console Windows mặc định cp1252 không in được tiếng Việt khi stdout bị chuyển hướng.
@@ -990,11 +1008,20 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     if args.compare is not None:
         return compare_reports(args.compare[0], args.compare[1])
-    if args.chunk_strategy is not None:
-        from app.core.config import settings
+    from app.core.config import settings
 
+    if args.chunk_strategy is not None:
         # Vector store và BM25 đọc chiến lược lúc truy vấn nên đặt trước khi dựng retriever là đủ.
         settings.chunk_strategy = args.chunk_strategy
+    # Chặn theo kho, không theo cờ của tiến trình này: bộ đánh giá có thể chạy ngoài container
+    # với cấu hình khác backend.
+    if settings.chunk_strategy == "fixed" and not count_fixed_chunks():
+        print(
+            "Kho không có đoạn fixed nào: bật FIXED_CHUNKS_ENABLED rồi chạy "
+            "`python -m scripts.backfill_chunks --apply` (hoặc chia lại đoạn toàn kho) trước khi đo bộ fixed.",
+            file=sys.stderr,
+        )
+        return 2
 
     report, dataset_path = evaluate_with_dataset(
         args.mode, args.dataset, args.top_k, args.embedding_cache, args.limit, args.perturb, args.seed, args.split

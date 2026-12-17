@@ -578,7 +578,12 @@ class IngestionPipeline:
         if parsed.text is None:
             raise DocumentStateError("Tài liệu chưa có bản parse đã lưu; hãy parse lại trước khi chia đoạn.")
 
-        report(4, "Đang chia đoạn theo Chương, Điều, Khoản và theo cửa sổ cố định")
+        report(
+            4,
+            "Đang chia đoạn theo Chương, Điều, Khoản và theo cửa sổ cố định"
+            if settings.fixed_chunks_enabled
+            else "Đang chia đoạn theo Chương, Điều, Khoản",
+        )
         chunk_records, chunks_payload = _document_chunk_records(parsed.id, parsed.source_path, parsed.title, parsed.text)
         report(12, f"Đã chia {_strategy_summary(chunk_records)}, đang nhúng vector")
         chunk_records, embeddings = self._embed(
@@ -1285,15 +1290,20 @@ def _document_record(
 def _document_chunk_records(
     document_id: str, source_path: str, document_title: str, text: str
 ) -> tuple[list[ChunkRecord], list[dict]]:
-    """Cả hai bộ đoạn của một tài liệu: ``legal`` (theo cấu trúc) rồi ``fixed`` (cửa sổ cố định)."""
+    """Bộ đoạn ``legal`` (theo cấu trúc), thêm bộ ``fixed`` (cửa sổ cố định) khi ``FIXED_CHUNKS_ENABLED``."""
     legal_records, legal_payload = _chunk_records(document_id, source_path, document_title, text)
+    if not settings.fixed_chunks_enabled:
+        return legal_records, legal_payload
     fixed_records, fixed_payload = _fixed_chunk_records(document_id, source_path, text)
     return legal_records + fixed_records, legal_payload + fixed_payload
 
 
 def _strategy_summary(chunk_records: list[ChunkRecord]) -> str:
     legal = sum(1 for record in chunk_records if record.chunk_strategy == "legal")
-    return f"{legal} đoạn theo cấu trúc và {len(chunk_records) - legal} đoạn cố định"
+    fixed = len(chunk_records) - legal
+    if not fixed:
+        return f"{legal} đoạn theo cấu trúc"
+    return f"{legal} đoạn theo cấu trúc và {fixed} đoạn cố định"
 
 
 def _chunk_records(
