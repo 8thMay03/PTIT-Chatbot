@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 
 from app.ingestion.cleaner import clean_text
@@ -14,9 +14,46 @@ _HTML_TR = re.compile(r"<tr\b[^>]*>.*?</tr\s*>", re.IGNORECASE | re.DOTALL)
 _HTML_TBODY = re.compile(r"<tbody\b[^>]*>.*?</tbody\s*>", re.IGNORECASE | re.DOTALL)
 _HTML_TR_OPEN = re.compile(r"<tr\b[^>]*>", re.IGNORECASE)
 
-# Sentence units end at ".", ";", "!", "?" followed by whitespace, or at a newline.
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?;])\s+|\n+")
+# Dấu kết câu trên cùng một dòng; chỉ là ranh giới khi không nằm trong ngoặc/liên kết.
+_TERMINATORS = frozenset(".!?;")
 _PARAGRAPH_SPLIT = re.compile(r"\n{2,}")
+_OPEN_BRACKETS = {"(": ")", "[": "]"}
+_CLOSE_BRACKETS = {")": "(", "]": "["}
+# Từ viết tắt không kết thúc câu: học hàm/học vị, chức danh, địa danh, cơ quan, tham
+# chiếu thông dụng trong kho tài liệu trường (so khớp không phân biệt hoa thường).
+# ``hcm`` không nằm ở đây: ``TP.HCM`` được nhận nhờ ``TP`` đứng trước, nên dấu chấm
+# cuối ``TP.HCM.`` vẫn kết thúc câu.
+_ABBREVIATIONS = frozenset(
+    {
+        "gs", "pgs", "ts", "ths", "bs", "ks", "cn", "ds", "dr", "mr", "ms", "prof",
+        "tp", "tt", "qđ", "nđ", "ttg", "hv", "đh", "bgdđt", "btc", "ubnd", "hđnd",
+        "xhcn", "ktx", "clb", "bm", "stt", "no", "fig", "tr", "vd", "v",
+    }
+)
+# Số thứ tự dạng thập phân (``1``, ``2.1``) dùng chung cho nhãn và tiền tố nhãn.
+_NUMBER = r"\d{1,3}(?:\.\d{1,3})*"
+# Nhãn số thứ tự / số La Mã ở đầu dòng hoặc đầu mục (``1.``, ``2.1.``, ``II.``).
+_NUMBER_LABEL = re.compile(rf"^{_NUMBER}$")
+# Nhãn số thứ tự kèm dấu chấm đứng trước nhãn Điểm ("22. iii)", "9. đ)"); công cụ
+# kiểm định dùng lại.
+NUMBER_PREFIX = re.compile(rf"^{_NUMBER}\.\s+")
+# Mã chuẩn đầu ra (``LO1.``, ``PI1.1.``, ``CLO1.``, ``PLO1.``): chữ + số, không kết
+# thúc câu ở bất kỳ đâu trên dòng.
+_CODE_LABEL = re.compile(r"^[A-Za-z]{2,5}\d{1,3}(?:\.\d{1,3})*$")
+_UPPER_ROMAN = re.compile(r"^[IVXLC]{1,6}$")
+_LOWER_ROMAN = re.compile(r"^(?:i|ii|iii|iv|v|vi|vii|viii|ix|x)$")
+# Nhãn Điểm/mục con hợp lệ: "a) ", "a. ", "đ) ", "i – ", "+) " (công cụ kiểm định dùng lại).
+POINT_LABEL = re.compile(
+    r"^(?:[a-zđ][).]|(?:i|ii|iii|iv|v|vi|vii|viii|ix|x)\s*[).–—-]|[+*-]\))\s"
+)
+# Thứ tự ưu tiên khi phải hạ cấp cắt một câu/dòng vượt ngân sách.
+_CLAUSE_BREAKS = ("; ", ": ", ", ")
+# Ký tự Markdown nhấn mạnh quanh một từ (``**PGS.``, ``_TS._``).
+_EMPHASIS = "*_"
+# Cụm dấu chấm dẫn của biểu mẫu ("Tên em là:……"); dòng có nhiều cụm là ô trống.
+_LEADER_RUNS = re.compile(r"(?:\.{4,}|…{2,})")
+# Đoạn dài hơn ngưỡng này được tách tiếp thành câu/dòng khi cần mượn phần tử.
+_ELEMENT_PARAGRAPH_LIMIT = 240
 
 # Children/parents shorter than this merge into their neighbour inside the same
 # section whenever the size budget allows (RAG-06 default, configurable).
@@ -193,7 +230,7 @@ def split_parent_child(
         # Khoản đang mở chạy qua mọi child của section, kể cả khi section có nhiều parent.
         open_clause: str | None = None
         for parent_body in parent_bodies:
-            parent_text = f"{heading_context}{parent_body}".strip()
+            parent_text = f"{heading_context}{parent_body}"
             child_budget = child_size - len(heading_context)
             child_context = heading_context if child_budget > 0 else ""
             if child_budget <= 0:
@@ -204,7 +241,7 @@ def split_parent_child(
                 child_bodies = [parent_body]
 
             for child_index, child_body in enumerate(child_bodies):
-                child_text = f"{child_context}{child_body}".strip()
+                child_text = f"{child_context}{child_body}"
                 units = extract_legal_units(section.heading, section.section_path, child_text, open_clause)
                 open_clause = units.last_clause
                 output.append(
@@ -242,7 +279,7 @@ def _split_markdown_sections(text: str) -> list[Section]:
             if current_lines:
                 sections.append(
                     Section(
-                        text="\n".join(current_lines).strip(),
+                        text=_trim_block("\n".join(current_lines)),
                         heading=current_heading,
                         heading_level=current_level,
                         section_path=current_path,
@@ -263,7 +300,7 @@ def _split_markdown_sections(text: str) -> list[Section]:
     if current_lines:
         sections.append(
             Section(
-                text="\n".join(current_lines).strip(),
+                text=_trim_block("\n".join(current_lines)),
                 heading=current_heading,
                 heading_level=current_level,
                 section_path=current_path,
@@ -279,7 +316,11 @@ def _split_body_pieces(
     chunk_overlap: int,
     min_len: int = 0,
 ) -> list[str]:
-    """Split a heading-less body into size-bounded pieces at block boundaries."""
+    """Chia thân mục (đã bỏ dòng tiêu đề) thành các mảnh vừa ngân sách tại ranh giới khối.
+
+    Cân bằng mảnh ngắn chạy trước, gối đầu chạy sau cùng: mảnh đuôi đã được gộp lại
+    sẽ không còn mang phần gối đầu trùng lặp với mảnh trước.
+    """
     if not body.strip():
         return []
 
@@ -292,26 +333,31 @@ def _split_body_pieces(
         return [compact]
 
     pieces: list[str] = []
+    owners: list[int] = []
     current = ""
+    current_owner = -1
     intro_threshold = min(200, max(1, chunk_size // 3))
 
-    for block in blocks:
-        if _is_markdown_table(block) or _is_html_table(block):
+    for block_index, block in enumerate(blocks):
+        if _is_table(block):
             table_budget = chunk_size
             prefix = ""
-            if current and not _is_markdown_table(current) and not _is_html_table(current):
+            prefix_owner = current_owner
+            if current and not _is_table(current):
                 if len(current) <= intro_threshold:
                     prefix = current
                     table_budget = chunk_size - len(prefix) - (2 if prefix else 0)
                     current = ""
                 else:
                     pieces.append(current)
+                    owners.append(current_owner)
                     current = ""
 
             if table_budget <= 0:
                 table_budget = chunk_size
                 if prefix:
                     pieces.append(prefix)
+                    owners.append(prefix_owner)
                     prefix = ""
 
             if len(block) > table_budget:
@@ -320,99 +366,168 @@ def _split_body_pieces(
                     table_pieces[0] = f"{prefix}\n\n{table_pieces[0]}".strip()
                 elif prefix:
                     pieces.append(prefix)
+                    owners.append(prefix_owner)
                 pieces.extend(table_pieces)
+                owners.extend([block_index] * len(table_pieces))
             else:
                 merged = f"{prefix}\n\n{block}".strip() if prefix else block
                 if len(merged) <= chunk_size:
                     pieces.append(merged)
+                    owners.append(prefix_owner if prefix else block_index)
                 else:
                     if prefix:
                         pieces.append(prefix)
+                        owners.append(prefix_owner)
                     pieces.append(block)
+                    owners.append(block_index)
             continue
 
         if len(block) > chunk_size:
             if current:
                 pieces.append(current)
+                owners.append(current_owner)
                 current = ""
-            pieces.extend(_split_long_block(block, chunk_size, chunk_overlap))
+            block_pieces = _split_long_block(block, chunk_size, chunk_overlap)
+            pieces.extend(block_pieces)
+            owners.extend([block_index] * len(block_pieces))
             continue
 
         candidate = f"{current}\n\n{block}".strip() if current else block
         if len(candidate) <= chunk_size:
             current = candidate
+            if current_owner < 0:
+                current_owner = block_index
             continue
 
         if current:
             pieces.append(current)
+            owners.append(current_owner)
         current = block
-
+        current_owner = block_index
     if current:
         pieces.append(current)
+        owners.append(current_owner)
 
-    pieces = [piece for piece in pieces if piece.strip()]
+    kept = [(piece, owner) for piece, owner in zip(pieces, owners) if piece.strip()]
+    pieces = [piece for piece, _owner in kept]
+    owners = [owner for _piece, owner in kept]
     if min_len > 0:
-        pieces = _merge_short_pieces(pieces, chunk_size, min_len)
-    return pieces
+        pieces, owners = _merge_short_pieces(pieces, chunk_size, min_len, body, owners)
+    return _apply_text_overlap(pieces, chunk_size, chunk_overlap, body, owners)
 
 
-def _merge_short_pieces(pieces: list[str], limit: int, min_len: int) -> list[str]:
+def _merge_short_pieces(
+    pieces: list[str],
+    limit: int,
+    min_len: int,
+    source: str,
+    owners: list[int],
+) -> tuple[list[str], list[int]]:
     """Fold pieces shorter than ``min_len`` into their neighbour, same section.
 
-    A trailing fragment first tries to join the previous piece outright; when the
-    two do not fit together, trailing blocks/sentences migrate backwards until the
-    tail reaches ``min_len``. Pieces therefore stay within ``limit`` and a piece
-    ends up under ``min_len`` only when the whole body was that short.
+    A leading fragment (e.g. a heading line the extractor left unmarked) first tries
+    to pull the head of the next piece into itself; a trailing fragment tries to join
+    the previous piece outright, else trailing blocks/sentences migrate backwards
+    until the tail reaches ``min_len``. Pieces therefore stay within ``limit`` and a
+    piece ends up under ``min_len`` only when the whole body was that short.
+
+    Mọi chỗ ghép đều dùng dấu nối **gốc** trong ``source`` (``" "`` giữa hai câu cùng
+    dòng, ``\\n`` giữa hai dòng, ``\\n\\n`` qua dòng trống) để không làm phẳng danh sách.
+    ``owners`` cho biết mỗi mảnh đến từ khối nào (chỉ số block trong thân) để bước gối
+    đầu sau đó không vượt ranh giới khối.
     """
     if min_len <= 0 or len(pieces) <= 1:
-        return pieces
+        return pieces, owners
 
-    merged = [pieces[0]]
-    for piece in pieces[1:]:
-        prev = merged[-1]
+    pieces, owners = _balance_leading_short(pieces, limit, min_len, source, owners)
+    joiners = _piece_joiners(source, pieces)
+    # Mỗi mục giữ dấu nối gốc của mảnh đầu tiên trong nó, để vòng gộp đuôi dùng lại.
+    merged: list[tuple[str, str, int]] = [(pieces[0], "", owners[0])]
+    for index in range(1, len(pieces)):
+        piece, joiner, owner = pieces[index], joiners[index], owners[index]
+        prev = merged[-1][0]
         if len(prev) >= min_len:
-            merged.append(piece)
-        elif len(prev) + 2 + len(piece) <= limit:
-            merged[-1] = f"{prev}\n\n{piece}"
-        elif _is_markdown_table(piece) or _is_html_table(piece):
+            merged.append((piece, joiner, owner))
+        elif len(prev) + len(joiner) + len(piece) <= limit:
+            merged[-1] = (f"{prev}{joiner}{piece}", merged[-1][1], merged[-1][2])
+        elif _is_table(piece):
             # Tables legitimately exceed the soft budget; their leading note
             # (e.g. "Chi tiết xem tại …") folds into the first table piece.
-            merged[-1] = f"{prev}\n\n{piece}"
+            merged[-1] = (f"{prev}{joiner}{piece}", merged[-1][1], merged[-1][2])
         else:
-            moved = _steal_leading_units(prev, piece, limit, min_len)
+            moved = _steal_leading_elements(prev, piece, limit, min_len, joiner)
             if moved is None:
-                merged.append(piece)
+                merged.append((piece, joiner, owner))
             else:
-                merged[-1], piece = moved
-                merged.append(piece)
+                merged[-1] = (moved[0], merged[-1][1], merged[-1][2])
+                merged.append((moved[1], joiner, owner))
 
     guard = 0
-    while len(merged) >= 2 and len(merged[-1]) < min_len and guard < 100:
+    while len(merged) >= 2 and len(merged[-1][0]) < min_len and guard < 100:
         guard += 1
-        prev, last = merged[-2], merged[-1]
-        if len(prev) + 2 + len(last) <= limit:
-            merged[-2:] = [f"{prev}\n\n{last}"]
+        prev, last = merged[-2][0], merged[-1][0]
+        joiner = merged[-1][1]
+        if len(prev) + len(joiner) + len(last) <= limit:
+            merged[-2:] = [(f"{prev}{joiner}{last}", merged[-2][1], merged[-2][2])]
             break
         if _is_short_table_tail(last):
             # Mảnh bảng cuối ít hơn 3 hàng dữ liệu: gộp vào mảnh trước khi vừa
             # hard limit (AC-04), thay vì để lại child cụt.
             _, hard_limit = _table_split_limits(limit)
-            if len(prev) + 2 + len(last) <= hard_limit:
-                merged[-2:] = [f"{prev}\n\n{last}"]
+            if len(prev) + len(joiner) + len(last) <= hard_limit:
+                merged[-2:] = [(f"{prev}{joiner}{last}", merged[-2][1], merged[-2][2])]
                 break
-        if (_is_markdown_table(prev) or _is_html_table(prev)) and not (
-            _is_markdown_table(last) or _is_html_table(last)
-        ):
+        if _is_table(prev) and not _is_table(last):
             # Keep a short trailing note attached to its table instead of
             # emitting a near-empty chunk.
-            merged[-2:] = [f"{prev}\n\n{last}"]
+            merged[-2:] = [(f"{prev}{joiner}{last}", merged[-2][1], merged[-2][2])]
             break
-        moved = _steal_trailing_unit(prev, last, limit, min_len)
+        moved = _steal_trailing_element(prev, last, limit, min_len, joiner)
         if moved is None:
             break
-        merged[-2:] = [moved[0], moved[1]]
+        merged[-2:] = [
+            (moved[0], merged[-2][1], merged[-2][2]),
+            (moved[1], merged[-1][1], merged[-1][2]),
+        ]
 
-    return [piece for piece in merged if piece.strip()]
+    kept = [(piece, owner) for piece, _joiner, owner in merged if piece.strip()]
+    return [piece for piece, _owner in kept], [owner for _piece, owner in kept]
+
+
+def _piece_joiners(source: str, pieces: list[str]) -> list[str]:
+    """Dấu nối gốc đứng ngay trước mỗi mảnh trong ``source`` (phần tử đầu là ``""``)."""
+    joiners: list[str] = []
+    cursor = 0
+    for index, piece in enumerate(pieces):
+        position = _locate_piece(source, piece, cursor)
+        joiners.append("" if index == 0 else _joiner_before(source, position))
+        if position >= 0:
+            cursor = position + max(1, len(piece.split("\n", 1)[0]))
+    return joiners
+
+
+def _balance_leading_short(
+    pieces: list[str],
+    limit: int,
+    min_len: int,
+    source: str,
+    owners: list[int],
+) -> tuple[list[str], list[int]]:
+    """Kéo phần đầu mảnh kế tiếp vào mảnh đầu tiên khi nó ngắn hơn ``min_len``.
+
+    Mảnh đầu thường là dòng tiêu đề mà bản trích xuất để quên dấu ``#``; nếu không
+    gộp, nó đứng riêng thành một đoạn cụt dưới ngưỡng tối thiểu.
+    """
+    if len(pieces) < 2 or len(pieces[0]) >= min_len:
+        return pieces, owners
+    joiner = _piece_joiners(source, pieces[:2])[1]
+    moved = _steal_leading_elements(pieces[0], pieces[1], limit, min_len, joiner)
+    if moved is None:
+        return pieces, owners
+    head, rest = moved
+    if rest.strip():
+        return [head, rest, *pieces[2:]], [owners[0], owners[1], *owners[2:]]
+    return [head, *pieces[2:]], [owners[0], *owners[2:]]
 
 
 def _is_short_table_tail(text: str) -> bool:
@@ -425,68 +540,526 @@ def _is_short_table_tail(text: str) -> bool:
     return False
 
 
-def _steal_trailing_unit(prev: str, last: str, limit: int, min_len: int) -> tuple[str, str] | None:
+def _steal_trailing_element(
+    prev: str, last: str, limit: int, min_len: int, joiner: str = "\n\n"
+) -> tuple[str, str] | None:
     """Move the last block/sentence of ``prev`` to the front of ``last``.
 
     Refuses to shrink ``prev`` below ``min_len`` — rebalancing must not push the
-    shortness problem onto the previous piece.
+    shortness problem onto the previous piece. ``joiner`` is the original separator
+    between the two pieces in the source.
     """
-    units, separator = _split_units(prev)
-    if len(units) < 2:
+    elements, _default_joiner = _piece_elements(prev)
+    if len(elements) < 2:
         return None
 
-    unit = units.pop()
-    new_prev = separator.join(units).strip()
-    new_last = f"{unit}{separator}{last}".strip()
-    if not new_prev or len(new_prev) < min_len or len(new_last) > limit:
+    element = elements.pop()
+    new_prev = _render(elements).rstrip()
+    new_last = f"{element.text}{joiner}{last}"
+    if not new_prev.strip() or len(new_prev) < min_len or len(new_last) > limit:
         return None
     return new_prev, new_last
 
 
-def _steal_leading_units(prev: str, piece: str, limit: int, min_len: int) -> tuple[str, str] | None:
-    """Move leading blocks/sentences of ``piece`` back into ``prev`` until it reaches ``min_len``."""
-    if _is_markdown_table(piece) or _is_html_table(piece):
+def _steal_leading_elements(
+    prev: str, piece: str, limit: int, min_len: int, joiner: str = "\n\n"
+) -> tuple[str, str] | None:
+    """Move leading blocks/sentences of ``piece`` back into ``prev`` until it reaches ``min_len``.
+
+    ``joiner`` is the original separator between ``prev`` and ``piece`` in the source.
+    """
+    if _is_table(piece):
         return None
-    units, separator = _split_units(piece)
-    if len(units) < 2:
+    elements, _default_joiner = _piece_elements(piece)
+    if len(elements) < 2:
         return None
 
     new_prev = prev
-    while len(new_prev) < min_len and units:
-        candidate = f"{new_prev}{separator}{units[0]}".strip()
+    moved = 0
+    while len(new_prev) < min_len and moved < len(elements) - 1:
+        element = elements[moved]
+        # Phần tử đầu nối với ``prev`` bằng dấu nối gốc giữa hai mảnh; các phần tử
+        # sau nối theo dấu nối gốc của chính chúng trong ``piece``.
+        gap = joiner if moved == 0 else (element.joiner or "\n")
+        candidate = f"{new_prev}{gap}{element.text}"
         if len(candidate) > limit:
             break
         new_prev = candidate
-        units.pop(0)
+        moved += 1
 
-    if not units or len(new_prev) == len(prev):
+    if not moved:
         return None
-    return new_prev, separator.join(units).strip()
+    # Bỏ khoảng trắng/dòng trống ở cuối, giữ nguyên thụt lề đầu dòng.
+    return new_prev, _render(elements[moved:]).rstrip()
 
 
-def _split_units(text: str) -> tuple[list[str], str]:
-    """Split a piece into movable units: paragraphs (\\n\\n) or sentences (space).
+@dataclass(frozen=True)
+class _Element:
+    """Một phần tử chia đoạn: dòng hoặc câu cùng dòng, kèm dấu nối gốc.
 
-    Pieces containing a table move only as a whole: rebalancing must never cut
-    a table row or glue it to neighbouring text with a space.
+    ``joiner`` là dấu nối đứng trước phần tử khi ghép với phần tử liền trước trong
+    cùng khối: ``"\\n"`` giữa hai dòng, ``" "`` giữa hai câu của cùng một dòng.
+    ``cut`` đánh dấu mảnh cắt dở của một câu/dòng siêu dài (không dùng làm gối đầu).
     """
-    blocks = [block for block in _PARAGRAPH_SPLIT.split(text) if block.strip()]
-    if len(blocks) > 1 and not any(_is_markdown_table(block) or _is_html_table(block) for block in blocks):
-        return blocks, "\n\n"
 
-    if any(_is_markdown_table(block) or _is_html_table(block) for block in blocks):
-        return [text], "\n\n"
-
-    if not (_is_markdown_table(text) or _is_html_table(text)):
-        sentences = _split_sentences(text)
-        if len(sentences) > 1:
-            return sentences, " "
-    return [text], "\n\n"
+    text: str
+    joiner: str = ""
+    cut: bool = False
 
 
-def _split_sentences(text: str) -> list[str]:
-    """Split text at sentence boundaries (., ;, !, ?, newline), keeping terminators."""
-    return [unit.strip() for unit in _SENTENCE_SPLIT.split(text) if unit.strip()]
+def _render(elements: list[_Element]) -> str:
+    """Ghép phần tử thành văn bản, dùng đúng dấu nối gốc giữa các phần tử."""
+    parts: list[str] = []
+    for position, element in enumerate(elements):
+        if position:
+            parts.append(element.joiner or "\n")
+        parts.append(element.text)
+    return "".join(parts)
+
+
+def _line_elements(text: str) -> list[_Element]:
+    """Phần tử theo dòng: giữ thụt lề đầu dòng, chỉ bỏ khoảng trắng thừa ở cuối dòng."""
+    elements: list[_Element] = []
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        elements.append(_Element(text=line.rstrip(), joiner="\n" if elements else ""))
+    return elements
+
+
+def _is_form_line(line: str) -> bool:
+    """Dòng ô trống biểu mẫu: từ hai cụm dấu chấm dẫn trở lên (``Tên:…… Sinh ngày:……``).
+
+    Hàng bảng không tính: bảng có luật chia riêng và không được kéo dài quá ngân sách.
+    """
+    if line.lstrip().startswith("|"):
+        return False
+    return len(_LEADER_RUNS.findall(line)) > 1
+
+
+def _sentence_elements(line: str, joiner: str) -> list[_Element]:
+    """Tách một dòng thành các câu hoàn chỉnh; các câu cùng dòng nối bằng dấu cách."""
+    if _is_form_line(line):
+        return [_Element(text=line.rstrip(), joiner=joiner)]
+    sentences = _split_sentences_on_line(line)
+    if len(sentences) <= 1:
+        return [_Element(text=line.rstrip(), joiner=joiner)]
+    indent = line[: len(line) - len(line.lstrip())]
+    return [
+        _Element(
+            text=f"{indent}{sentence}" if index == 0 else sentence,
+            joiner=joiner if index == 0 else " ",
+        )
+        for index, sentence in enumerate(sentences)
+    ]
+
+
+def _block_elements(text: str, limit: int) -> list[_Element]:
+    """Phần tử của một khối: mỗi dòng một phần tử; chỉ dòng dài hơn ``limit`` mới tách câu.
+
+    ``limit=0`` tách mọi dòng thành câu (để cân bằng và gối đầu mượn được từng câu).
+    Dòng ô trống biểu mẫu luôn giữ nguyên một phần tử (``_sentence_elements`` lo).
+    """
+    elements: list[_Element] = []
+    for element in _line_elements(text):
+        if len(element.text) > limit:
+            elements.extend(_sentence_elements(element.text, element.joiner))
+        else:
+            elements.append(element)
+    return elements
+
+
+def _piece_elements(text: str) -> tuple[list[_Element], str]:
+    """Phần tử có thể mượn của một mảnh, kèm dấu nối mặc định giữa hai mảnh.
+
+    Mảnh tách theo đoạn (dòng trống) thì dấu nối mặc định là ``\\n\\n``, theo dòng là
+    ``\\n``, theo câu cùng dòng là dấu cách. Mảnh chứa bảng chỉ di chuyển nguyên khối:
+    cân bằng độ dài không được xé hàng bảng.
+    """
+    if _is_table(text):
+        return [_Element(text=text)], "\n\n"
+    blocks = [block.strip() for block in _PARAGRAPH_SPLIT.split(text) if block.strip()]
+    if any(_is_table(block) for block in blocks):
+        return [_Element(text=text)], "\n\n"
+    if len(blocks) > 1:
+        # Đoạn cách dòng trống: giữ nguyên thụt lề đầu mỗi đoạn (chỉ bỏ dòng trống).
+        # Đoạn nào tự nó vẫn quá dài thì tách tiếp thành câu/dòng để mảnh ngắn còn mượn được.
+        elements: list[_Element] = []
+        for index, block in enumerate(_paragraph_texts(text)):
+            joiner = "\n\n" if index else ""
+            if len(block) <= _ELEMENT_PARAGRAPH_LIMIT:
+                elements.append(_Element(text=block, joiner=joiner))
+                continue
+            nested = _block_elements(block, limit=0)
+            if nested:
+                # Phần tử đầu của đoạn nối với đoạn trước qua dòng trống.
+                nested[0] = replace(nested[0], joiner=joiner)
+            elements.extend(nested)
+        return elements, "\n\n"
+    return _block_elements(text, limit=0), "\n"
+
+
+def _paragraph_texts(text: str) -> list[str]:
+    """Các đoạn cách nhau bằng dòng trống, giữ nguyên thụt lề và bỏ dòng trống hai đầu."""
+    return [_trim_block(block) for block in _PARAGRAPH_SPLIT.split(text) if block.strip()]
+
+
+def _pack_elements(
+    elements: list[_Element], limit: int, reserve: int = 0
+) -> list[list[_Element]]:
+    """Đóng gói phần tử vào các mảnh <= ``limit``, cộng đúng dấu nối giữa chúng.
+
+    ``reserve`` chừa chỗ cho phần gối đầu sẽ ghép vào đầu mỗi mảnh (trừ mảnh đầu),
+    nên mảnh sau khi có gối đầu vẫn không vượt ``limit``. Phần tử tự nó dài hơn
+    ``limit`` mới bị cắt nhỏ; phần tử chỉ vượt ngân sách còn lại thì đứng riêng một
+    mảnh (vẫn <= ``limit``) thay vì bị xé thành câu.
+    """
+    pieces: list[list[_Element]] = []
+    current: list[_Element] = []
+    current_len = 0
+    budget = max(1, limit)
+    for element in elements:
+        if len(element.text) > limit:
+            # Phần tử siêu dài: chỉ ghép phần đứng trước vào mảnh đầu khi còn đủ chỗ
+            # cho một mảnh tử tế; nếu không thì tách phần tử với ngân sách đầy đủ để
+            # mảnh đầu không bị cụt dưới ngưỡng tối thiểu.
+            joiner = element.joiner or "\n"
+            room = limit - current_len - (len(joiner) if current else 0)
+            carried = bool(current) and room >= limit // 2
+            if current and not carried:
+                pieces.append(current)
+                current, current_len = [], 0
+                room = limit
+            fragments = _split_oversized_text(element.text, max(1, room))
+            if carried and fragments:
+                first = fragments.pop(0)
+                current.append(_Element(text=first, joiner=joiner))
+                pieces.append(current)
+                current, current_len = [], 0
+            for fragment in fragments:
+                pieces.append([_Element(text=fragment, cut=True)])
+            budget = max(1, limit - reserve)
+            continue
+
+        addition = len(element.text) + (len(element.joiner or "\n") if current else 0)
+        if current and current_len + addition > budget:
+            pieces.append(current)
+            current = [element]
+            current_len = len(element.text)
+            budget = max(1, limit - reserve)
+        else:
+            current.append(element)
+            current_len += addition
+    if current:
+        pieces.append(current)
+    return pieces
+
+
+def _split_oversized_text(text: str, limit: int) -> list[str]:
+    """Cắt một câu/dòng dài hơn ngân sách, không cắt ngang từ khi còn lựa chọn."""
+    fragments: list[str] = []
+    rest = text.strip()
+    while len(rest) > limit:
+        cut = _clause_cut(rest, limit)
+        fragment = rest[:cut].strip()
+        if fragment:
+            fragments.append(fragment)
+        rest = rest[cut:].lstrip()
+    rest = rest.strip()
+    if rest:
+        fragments.append(rest)
+    return fragments
+
+
+def _clause_cut(text: str, limit: int) -> int:
+    """Vị trí cắt gần giới hạn nhất khi một câu/dòng vượt ngân sách.
+
+    Ưu tiên điểm ngắt mệnh đề **gần giới hạn nhất** (``;``, ``:``, ``,``) nằm ngoài
+    ngoặc/liên kết Markdown; thứ tự ``;`` > ``:`` > ``,`` chỉ dùng để phân xử khi các
+    ứng viên nằm sát nhau trong đoạn cuối của ngân sách. Không có điểm ngắt mệnh đề
+    thì lùi về khoảng trắng (ngoài ngoặc trước, rồi bất kỳ), cuối cùng mới cắt cứng.
+    """
+    window = text[:limit]
+    depth = bracket_depth(window)
+    position = _best_clause_break(window, depth, limit)
+    if position > 0:
+        return position
+    position = _rfind_outside(window, " ", depth)
+    if position > 0:
+        return position
+    position = window.rfind(" ", 1)
+    if position > 0:
+        return position
+    return limit
+
+
+def _best_clause_break(text: str, depth: list[int], limit: int) -> int:
+    """Điểm ngắt mệnh đề gần cuối cửa sổ nhất, ưu tiên ``;`` rồi ``:`` rồi ``,`` khi sát nhau."""
+    # Ngưỡng "sát nhau": 25% cuối của ngân sách. Trong khoảng này thứ tự ưu tiên quyết
+    # định; ngoài khoảng, điểm nào gần giới hạn hơn thì thắng.
+    near = max(1, limit // 4)
+    best = -1
+    for marker in _CLAUSE_BREAKS:
+        position = _rfind_outside(text, marker, depth)
+        if position <= 0:
+            continue
+        if best < 0 or position + len(marker) > best + len(_marker_at(text, best)):
+            best = position
+    if best < 0:
+        return -1
+    best_end = best + len(_marker_at(text, best))
+    # Trong đoạn cuối của ngân sách, thứ tự ưu tiên ``;`` > ``:`` > ``,`` thắng.
+    for marker in _CLAUSE_BREAKS:
+        position = _rfind_outside(text, marker, depth)
+        if position <= 0:
+            continue
+        if position + len(marker) >= limit - near and position + len(marker) >= best_end - near:
+            return position + len(marker)
+    return best_end
+
+
+def _marker_at(text: str, position: int) -> str:
+    """Dấu ngắt mệnh đề (kèm khoảng trắng) bắt đầu tại ``position``, hoặc ``""``."""
+    for marker in _CLAUSE_BREAKS:
+        if text.startswith(marker, position):
+            return marker
+    return ""
+
+
+def _rfind_outside(text: str, marker: str, depth: list[int]) -> int:
+    """Vị trí cuối cùng của ``marker`` trong ``text`` mà không nằm trong ngoặc đang mở."""
+    position = text.rfind(marker, 1)
+    while position > 0 and depth[position]:
+        position = text.rfind(marker, 1, position)
+    return position
+
+
+def _apply_text_overlap(
+    pieces: list[str],
+    limit: int,
+    overlap: int,
+    source: str,
+    owners: list[int],
+) -> list[str]:
+    """Ghép phần gối đầu nguyên dòng/câu của mảnh trước vào đầu mảnh sau.
+
+    Gối đầu chỉ áp giữa hai mảnh liên tiếp **trong cùng một khối dài** (``owners``
+    bằng nhau): không vượt ranh giới đoạn, Khoản hay parent. Mảnh bảng không nhận
+    gối đầu vì hàng bảng chỉ đi cùng header của chính nó.
+
+    Dấu nối giữa phần gối đầu và mảnh hiện tại là dấu nối **gốc** trong ``source``:
+    ``" "`` khi hai câu cùng một dòng, ``"\\n"``/``"\\n\\n"`` khi qua dòng/đoạn mới.
+    """
+    if overlap <= 0 or len(pieces) < 2:
+        return pieces
+
+    output = [pieces[0]]
+    cursor = 0
+    for index in range(1, len(pieces)):
+        piece, prev = pieces[index], pieces[index - 1]
+        position = _locate_piece(source, piece, cursor)
+        joiner = _joiner_before(source, position)
+        if position >= 0:
+            cursor = position + 1
+        if owners[index] != owners[index - 1] or _is_table(piece):
+            output.append(piece)
+            continue
+        tail = _overlap_tail(prev, piece, limit, overlap, joiner)
+        output.append(f"{tail}{joiner}{piece}" if tail else piece)
+    return output
+
+
+def _locate_piece(source: str, piece: str, cursor: int) -> int:
+    """Vị trí dòng đầu của ``piece`` trong ``source``, tìm từ ``cursor``; -1 nếu không thấy."""
+    if not piece.strip():
+        return -1
+    first_line = piece.split("\n", 1)[0]
+    for candidate in (first_line, first_line.strip()):
+        if candidate:
+            position = source.find(candidate, cursor)
+            if position >= 0:
+                return position
+    return -1
+
+
+def _joiner_before(source: str, position: int) -> str:
+    """Dấu nối gốc đứng ngay trước vị trí ``position`` trong ``source``."""
+    if position <= 0:
+        return "\n"
+    if source[position - 1] != "\n":
+        return " "
+    return "\n\n" if position >= 2 and source[position - 2] == "\n" else "\n"
+
+
+def _overlap_tail(prev: str, piece: str, limit: int, overlap: int, joiner: str) -> str:
+    """Đuôi nguyên dòng/câu của ``prev`` vừa ngân sách gối đầu và vừa chỗ trống trong ``piece``.
+
+    Ngân sách kích thước tính cả ``joiner`` sẽ đứng giữa phần gối đầu và ``piece``.
+    """
+    elements, _default_joiner = _piece_elements(prev)
+    if not elements or elements[-1].cut:
+        return ""
+    tail: list[_Element] = []
+    for element in reversed(elements):
+        if element.cut:
+            break
+        candidate = [element, *tail]
+        rendered = _render(candidate)
+        if len(rendered) > overlap:
+            break
+        if len(f"{rendered}{joiner}{piece}") > limit:
+            break
+        if _starts_with_element(piece, rendered):
+            # Đuôi đã mở đầu mảnh hiện tại: ghép nữa sẽ lặp trong cùng một đoạn.
+            break
+        tail = candidate
+    # ``_render`` dùng dấu nối gốc giữa các phần tử trong đuôi (dấu cách giữa hai câu
+    # cùng dòng, xuống dòng giữa hai dòng); dấu nối tới ``piece`` do ``joiner`` lo.
+    return _render(tail) if tail else ""
+
+
+def _starts_with_element(piece: str, tail: str) -> bool:
+    """True khi ``piece`` bắt đầu bằng ``tail`` (bỏ qua khác biệt thụt lề đầu mỗi dòng)."""
+    lines = piece.split("\n")
+    tail_lines = tail.split("\n")
+    if len(tail_lines) > len(lines):
+        return False
+    return all(
+        lines[index].lstrip().startswith(tail_lines[index].lstrip())
+        for index in range(len(tail_lines))
+    )
+
+
+def _split_sentences_on_line(line: str) -> list[str]:
+    """Tách một dòng thành các câu, giữ dấu kết câu.
+
+    Dấu ``.``/``;``/``!``/``?`` theo sau khoảng trắng chỉ là ranh giới câu khi không
+    nằm trong ngoặc/liên kết Markdown đang mở và không phải dấu của từ viết tắt,
+    nhãn số thứ tự hay mã chuẩn đầu ra. ``;`` luôn là ranh giới hợp lệ (mệnh đề sau
+    dấu chấm phẩy là một câu mới, kể cả khi bản trích xuất viết thường chữ đầu).
+    """
+    sentences: list[str] = []
+    start = 0
+    for index in _sentence_breaks(line):
+        sentence = line[start : index + 1].strip()
+        if sentence:
+            sentences.append(sentence)
+        start = index + 1
+
+    tail = line[start:].strip()
+    if tail:
+        sentences.append(tail)
+    return _merge_lowercase_continuations(sentences)
+
+
+def _sentence_breaks(line: str) -> list[int]:
+    """Vị trí các dấu kết câu thật sự trên dòng, theo thứ tự."""
+    breaks: list[int] = []
+    depth = bracket_depth(line)
+    for index, char in enumerate(line):
+        if char not in _TERMINATORS or depth[index]:
+            continue
+        if index + 1 >= len(line) or not line[index + 1].isspace():
+            continue
+        if char == "." and not _dot_ends_sentence(line, index):
+            continue
+        breaks.append(index)
+    return breaks
+
+
+def bracket_depth(text: str) -> list[int]:
+    """Độ sâu ngoặc/liên kết Markdown tại từng vị trí (0 = ngoài mọi cặp đang mở).
+
+    Công cụ kiểm định dùng lại để nhận ``; `` nằm trong ngoặc.
+    """
+    depth: list[int] = []
+    stack: list[str] = []
+    for char in text:
+        depth.append(len(stack))
+        if char in _OPEN_BRACKETS:
+            stack.append(char)
+        elif char in _CLOSE_BRACKETS and stack and stack[-1] == _CLOSE_BRACKETS[char]:
+            stack.pop()
+    return depth
+
+
+def _merge_lowercase_continuations(sentences: list[str]) -> list[str]:
+    """Gộp mảnh mở đầu bằng chữ thường vào câu trước khi ranh giới trước là ``.``/``!``/``?``.
+
+    Câu tiếng Việt mở đầu bằng chữ hoa, nên chữ thường ngay sau dấu chấm thường là
+    một từ viết tắt bị bỏ sót. Ranh giới sau ``;`` không bị gộp: dấu chấm phẩy tách
+    mệnh đề thật, kể cả khi bản trích xuất viết thường chữ đầu mệnh đề sau.
+    """
+    merged: list[str] = []
+    for sentence in sentences:
+        if merged and _starts_lowercase_continuation(merged[-1], sentence):
+            merged[-1] = f"{merged[-1]} {sentence}"
+        else:
+            merged.append(sentence)
+    return merged
+
+
+def _starts_lowercase_continuation(previous: str, sentence: str) -> bool:
+    """Mảnh là phần tiếp của câu trước, không phải một câu/mục mới."""
+    if not sentence or not sentence[0].islower():
+        return False
+    if POINT_LABEL.match(sentence):
+        return False
+    # ``previous`` đã được strip nên ký tự cuối là dấu kết câu vừa tách.
+    return previous[-1:] in ".!?"
+
+
+def _dot_ends_sentence(line: str, index: int) -> bool:
+    """Dấu chấm tại ``index`` có kết thúc câu không (không phải viết tắt/nhãn số)."""
+    word_start = index
+    while word_start > 0 and not line[word_start - 1].isspace():
+        word_start -= 1
+    word = line[word_start:index].strip("\"'“”‘’()[]{}")
+    # Bỏ nhấn mạnh Markdown quanh từ để nhận ``**PGS.``, ``**1.``, ``_TS._``.
+    word = word.strip(_EMPHASIS)
+    if not word:
+        return True
+
+    lowered = word.casefold()
+    if lowered in _ABBREVIATIONS:
+        return False
+    parts = [part for part in lowered.split(".") if part]
+    if len(parts) > 1 and all(
+        part in _ABBREVIATIONS or (len(part) == 1 and part.isalpha()) for part in parts
+    ):
+        return False
+    if len(word) == 1 and word.isalpha() and word.isupper():
+        return False
+    if _CODE_LABEL.match(word):
+        # Mã chuẩn đầu ra không kết thúc câu ở bất kỳ đâu trên dòng.
+        return False
+    return not (_is_ordinal_label(word) and _at_segment_start(line, word_start))
+
+
+def _is_ordinal_label(word: str) -> bool:
+    """Nhãn số thứ tự, số La Mã hoặc số thập phân (``1.``, ``2.1.``, ``II.``)."""
+    return bool(
+        _NUMBER_LABEL.match(word)
+        or _UPPER_ROMAN.match(word)
+        or _LOWER_ROMAN.match(word)
+    )
+
+
+def _at_segment_start(line: str, word_start: int) -> bool:
+    """Từ bắt đầu một dòng/mục/câu (đứng sau đầu dòng, gạch đầu dòng hoặc dấu kết câu).
+
+    Nhấn mạnh Markdown quanh nhãn (``**1.``, ``_II._``) được bỏ qua để nhãn vẫn
+    được nhận là nhãn ở đầu mục.
+    """
+    position = word_start
+    while position > 0 and (line[position - 1].isspace() or line[position - 1] in _EMPHASIS):
+        position -= 1
+    if position == 0:
+        return True
+    previous = line[position - 1]
+    if previous in ".!?;:":
+        return True
+    return previous in "-*+" and (position == 1 or line[position - 2].isspace())
 
 
 def _split_section(
@@ -513,7 +1086,7 @@ def _split_section(
     for offset, piece in enumerate(pieces):
         if not piece.strip():
             continue
-        text = f"{heading_context}{piece}".strip()
+        text = f"{heading_context}{piece}"
         units = extract_legal_units(section.heading, section.section_path, text, open_clause)
         open_clause = units.last_clause
         chunks.append(_build_chunk(text, section, start_index + offset, units))
@@ -524,8 +1097,22 @@ def _separate_heading(section: Section) -> tuple[str, str]:
     """Return the leading markdown heading and substantive section body separately."""
     lines = section.text.splitlines()
     if lines and _parse_heading(lines[0]):
-        return lines[0].strip(), "\n".join(lines[1:]).strip()
-    return "", section.text.strip()
+        return lines[0].strip(), _trim_block("\n".join(lines[1:]))
+    return "", _trim_block(section.text)
+
+
+def _trim_block(text: str) -> str:
+    """Bỏ dòng trống đầu/cuối và khoảng trắng thừa cuối dòng, giữ thụt lề đầu dòng.
+
+    Thụt lề của dòng đầu khối mang nghĩa cấu trúc danh sách con, nên chỉ khoảng trắng
+    thừa ở cuối dòng bị bỏ; dòng trống hai đầu bị cắt để nối khối bằng ``\\n\\n``.
+    """
+    lines = [line.rstrip() for line in text.split("\n")]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines)
 
 
 def _split_blocks(text: str) -> list[str]:
@@ -536,8 +1123,8 @@ def _split_blocks(text: str) -> list[str]:
     index = 0
 
     def flush_current() -> None:
-        block = "\n".join(current).strip()
-        if block and not _is_horizontal_rule(block):
+        block = _trim_block("\n".join(current))
+        if block.strip() and not _is_horizontal_rule(block):
             blocks.append(block)
         current.clear()
 
@@ -764,6 +1351,11 @@ def _is_html_table(text: str) -> bool:
     return bool(_HTML_TABLE_START.match(text.lstrip()))
 
 
+def _is_table(text: str) -> bool:
+    """Khối là bảng Markdown hoặc bảng HTML."""
+    return _is_markdown_table(text) or _is_html_table(text)
+
+
 def _split_oversized_table_block(text: str, chunk_size: int, chunk_overlap: int) -> list[str]:
     if _is_markdown_table(text):
         return _split_long_table(text, chunk_size)
@@ -921,7 +1513,7 @@ def count_recognized_tables(cleaned_text: str) -> int:
     return sum(
         1
         for block in _split_blocks(cleaned_text)
-        if _is_markdown_table(block) or _is_html_table(block)
+        if _is_table(block)
     )
 
 
@@ -1072,7 +1664,7 @@ def find_table_coverage_issues(
 
     prose_pipe_lines: set[str] = set()
     for block in blocks:
-        if _is_markdown_table(block) or _is_html_table(block):
+        if _is_table(block):
             continue
         for line in block.splitlines():
             stripped = line.strip()
@@ -1249,85 +1841,21 @@ def _split_html_rows(source: str) -> list[str]:
 
 
 def _split_long_block(text: str, chunk_size: int, chunk_overlap: int) -> list[str]:
-    """Split an oversized prose block at sentence boundaries, never mid-word."""
-    units = _split_sentences(text)
-    if not units:
+    """Chia một khối văn xuôi vượt ngân sách theo dòng/câu, không cắt ngang từ.
+
+    Mảnh được đóng gói trên dãy phần tử (giữ dấu nối gốc) và chừa chỗ cho phần gối
+    đầu; gộp mảnh ngắn và gối đầu do ``_split_body_pieces`` làm sau khi đã có đủ mọi
+    mảnh của thân, nên không có dòng nào bị lặp hai lần trong cùng một đoạn.
+    """
+    elements = _block_elements(text, chunk_size)
+    if not elements:
         return []
 
-    pieces = _pack_units(units, chunk_size)
-    return _apply_sentence_overlap(pieces, chunk_size, chunk_overlap)
-
-
-def _pack_units(units: list[str], limit: int) -> list[str]:
-    """Greedily pack sentence units into pieces of at most ``limit`` characters."""
-    pieces: list[str] = []
-    current = ""
-    for unit in units:
-        if len(unit) > limit:
-            if current:
-                pieces.append(current)
-                current = ""
-            pieces.extend(_split_oversized_unit(unit, limit))
-            continue
-
-        candidate = f"{current} {unit}" if current else unit
-        if len(candidate) <= limit:
-            current = candidate
-        else:
-            pieces.append(current)
-            current = unit
-
-    if current:
-        pieces.append(current)
-    return pieces
-
-
-def _split_oversized_unit(unit: str, limit: int) -> list[str]:
-    """Cut an unbreakable unit at whitespace so no piece starts mid-word."""
-    pieces: list[str] = []
-    rest = unit
-    while len(rest) > limit:
-        cut = rest.rfind(" ", 1, limit + 1)
-        if cut <= 0:
-            cut = limit
-        piece = rest[:cut].strip()
-        if piece:
-            pieces.append(piece)
-        rest = rest[cut:].lstrip()
-
-    rest = rest.strip()
-    if rest:
-        pieces.append(rest)
-    return pieces
-
-
-def _apply_sentence_overlap(pieces: list[str], chunk_size: int, chunk_overlap: int) -> list[str]:
-    """Prepend a word-aligned tail of the previous piece when overlap is enabled."""
-    if chunk_overlap <= 0 or len(pieces) < 2:
-        return pieces
-
-    output = [pieces[0]]
-    for piece in pieces[1:]:
-        tail = _tail_at_word_boundary(output[-1], chunk_overlap)
-        if not tail:
-            output.append(piece)
-            continue
-        candidate = f"{tail} {piece}"
-        output.append(candidate if len(candidate) <= chunk_size else piece)
-    return output
-
-
-def _tail_at_word_boundary(text: str, overlap: int) -> str:
-    """Return up to ``overlap`` trailing characters, starting at a word boundary."""
-    if overlap <= 0 or len(text) <= overlap:
-        return ""
-    start = len(text) - overlap
-    if not text[start - 1].isspace():
-        space = text.find(" ", start)
-        if space == -1:
-            return ""
-        start = space + 1
-    return text[start:]
+    pieces = [
+        _render(piece)
+        for piece in _pack_elements(elements, chunk_size, reserve=max(0, chunk_overlap))
+    ]
+    return [piece for piece in pieces if piece.strip()]
 
 
 def _build_chunk(text: str, section: Section, index: int, units: LegalUnits) -> Chunk:
