@@ -573,6 +573,8 @@ class ExperimentConfigPayload(BaseModel):
     # QT4: ưu tiên đoạn đúng khóa, ngành (không lọc cứng).
     audience_priority_enabled: bool = True
     chunk_strategy: Literal["fixed", "legal"] = "legal"
+    # Tắt thì chỉ có bộ đoạn legal và chunk_strategy chỉ nhận legal (ADR 0002).
+    fixed_chunks_enabled: bool = False
 
 
 class UpdateExperimentConfig(BaseModel):
@@ -588,6 +590,7 @@ class UpdateExperimentConfig(BaseModel):
     cache_enabled: bool | None = None
     audience_priority_enabled: bool | None = None
     chunk_strategy: Literal["fixed", "legal"] | None = None
+    fixed_chunks_enabled: bool | None = None
 
 
 class FullConfigResponse(BaseModel):

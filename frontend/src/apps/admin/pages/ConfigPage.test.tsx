@@ -36,6 +36,22 @@ function buttonByText(scope: Element, text: string): HTMLButtonElement | undefin
   return [...scope.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === text);
 }
 
+const EXPERIMENT = {
+  normalization_enabled: true,
+  follow_up_rewrite_enabled: true,
+  query_correction_enabled: false,
+  query_rewrite_use_llm: false,
+  multi_query_enabled: true,
+  multi_query_use_llm: false,
+  query_decomposition_enabled: false,
+  retrieval_mode: "hybrid",
+  reranker_enabled: true,
+  cache_enabled: true,
+  audience_priority_enabled: true,
+  chunk_strategy: "legal",
+  fixed_chunks_enabled: false,
+};
+
 describe("ConfigPage", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -49,22 +65,7 @@ describe("ConfigPage", () => {
         disconnect() {}
       };
     }
-    mockExperiment.get.mockResolvedValue({
-      experiment: {
-        normalization_enabled: true,
-        follow_up_rewrite_enabled: true,
-        query_correction_enabled: false,
-        query_rewrite_use_llm: false,
-        multi_query_enabled: true,
-        multi_query_use_llm: false,
-        query_decomposition_enabled: false,
-        retrieval_mode: "hybrid",
-        reranker_enabled: true,
-        cache_enabled: true,
-        audience_priority_enabled: true,
-        chunk_strategy: "legal",
-      },
-    });
+    mockExperiment.get.mockResolvedValue({ experiment: EXPERIMENT });
     mockModels.registry.mockResolvedValue({
       profiles: [{ id: "p1", kind: "llm", name: "Qwen 7B", provider: "ollama" }],
       active: { llm: null, embedding: null, reranker: null },
@@ -163,14 +164,53 @@ describe("ConfigPage", () => {
     expect(container.querySelector('[aria-label="Thay đổi chưa lưu"]')?.textContent).toContain("1 thay đổi chưa lưu");
   });
 
-  it("hiển thị ghi chú chưa có tác dụng dưới mục Cách chia đoạn", async () => {
+  it("ẩn lựa chọn Cố định của Cách chia đoạn khi bộ đoạn cố định đang tắt", async () => {
     await act(async () => {
       root.render(<ConfigPage />);
     });
 
-    const toggle = await vi.waitFor(() => container.querySelector('[aria-label="Cách chia đoạn"]'));
-    expect(toggle).not.toBeNull();
-    expect(container.textContent).toContain("Chưa có tác dụng, đang chờ bộ đoạn chia cố định");
+    const toggle = await vi.waitFor(() => {
+      const el = container.querySelector('[aria-label="Cách chia đoạn"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(buttonByText(toggle, "Theo Điều, Khoản")).toBeDefined();
+    expect(buttonByText(toggle, "Cố định")).toBeUndefined();
+    expect(container.textContent).toContain("FIXED_CHUNKS_ENABLED");
+    expect(container.textContent).toContain("Bật cờ chưa tạo đoạn");
+  });
+
+  it("bật bộ đoạn cố định thì hiện lựa chọn Cố định, tắt lại thì Cách chia đoạn về Theo Điều, Khoản", async () => {
+    mockExperiment.get.mockResolvedValue({
+      experiment: { ...EXPERIMENT, fixed_chunks_enabled: true, chunk_strategy: "fixed" },
+    });
+    mockExperiment.save.mockImplementation((payload) => Promise.resolve({ experiment: payload }));
+
+    await act(async () => {
+      root.render(<ConfigPage />);
+    });
+
+    const toggle = await vi.waitFor(() => {
+      const el = container.querySelector('[aria-label="Cách chia đoạn"]');
+      expect(el && buttonByText(el, "Cố định")).toBeTruthy();
+      return el!;
+    });
+    expect(buttonByText(toggle, "Cố định")?.getAttribute("data-state")).toBe("on");
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Bộ đoạn chia cố định"]')!.click();
+    });
+
+    expect(buttonByText(toggle, "Cố định")).toBeUndefined();
+    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    await act(async () => {
+      buttonByText(bar, "Lưu cấu hình")!.click();
+    });
+    await vi.waitFor(() =>
+      expect(mockExperiment.save).toHaveBeenCalledWith(
+        expect.objectContaining({ fixed_chunks_enabled: false, chunk_strategy: "legal" })
+      )
+    );
   });
 
   it("bật/tắt các bước LLM trước truy xuất và lưu cùng cờ thực nghiệm", async () => {

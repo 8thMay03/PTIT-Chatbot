@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.core.config import (
     _INITIAL_SETTINGS,
     ConfigValidationError,
+    enforce_fixed_chunks_flag,
     get_runtime_config_dict,
     reset_runtime_config,
     settings,
@@ -101,6 +102,7 @@ PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
         "audience_priority_enabled",
         "retrieval_mode",
         "chunk_strategy",
+        "fixed_chunks_enabled",
         "cache_enabled",
         "retrieval_min_vector_score",
         "retrieval_min_group_vector_score",
@@ -345,7 +347,12 @@ def load_persisted_config() -> None:
             applied = load_overrides(session)
     except SQLAlchemyError as exc:
         logger.warning("Không đọc được cấu hình đã lưu trong DB, dùng .env: %s", exc)
-        return
+        applied = []
+    if enforce_fixed_chunks_flag():
+        logger.warning(
+            "CHUNK_STRATEGY = fixed nhưng FIXED_CHUNKS_ENABLED đang tắt: dùng legal. "
+            "Bật FIXED_CHUNKS_ENABLED và đồng bộ bộ đoạn cố định nếu cần đo bộ fixed."
+        )
     if applied:
         # Chỉ ghi tên trường, không ghi giá trị (có thể là API key).
         logger.info("Đã áp %d cấu hình đã lưu từ DB: %s", len(applied), ", ".join(sorted(applied)))

@@ -107,7 +107,23 @@ def test_bm25_rebuilds_when_strategy_changes_without_invalidation(monkeypatch) -
     assert all(item["chunk_strategy"] == "fixed" and item["start_offset"] == 0 for item in fixed[:1])
 
 
+def test_vector_and_bm25_search_use_legal_set_while_fixed_chunks_disabled(monkeypatch) -> None:
+    factory = _factory()
+    store = _seed(factory)
+    monkeypatch.setattr(bm25_module, "SessionLocal", factory)
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", False)
+    monkeypatch.setattr(settings, "chunk_strategy", "legal")
+
+    with pytest.raises(config_module.ConfigValidationError):
+        config_module.update_runtime_config({"experiment": {"chunk_strategy": "fixed"}})
+
+    vector = store.search(HashEmbeddingModel().embed(["Học phí tín chỉ"])[0], top_k=10)
+    keyword = BM25Search().search("học phí tín chỉ", top_k=5)
+    assert {item["chunk_strategy"] for item in vector + keyword} == {"legal"}
+
+
 def test_changing_strategy_in_runtime_config_invalidates_bm25(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "fixed_chunks_enabled", True)
     monkeypatch.setattr(settings, "chunk_strategy", "legal")
     before = bm25_module._cache_generation
 

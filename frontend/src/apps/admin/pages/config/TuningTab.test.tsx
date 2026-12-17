@@ -33,6 +33,7 @@ function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfi
       cache_enabled: true,
       audience_priority_enabled: true,
       chunk_strategy: "legal",
+      fixed_chunks_enabled: false,
     },
     llm: { temperature: 0, timeout: 30, max_retries: 2 },
     retrieval: {

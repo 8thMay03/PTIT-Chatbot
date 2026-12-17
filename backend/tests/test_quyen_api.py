@@ -838,7 +838,7 @@ def test_config_experiment_flags_round_trip_and_clear_cache(api_db, admin_client
             "normalization_enabled", "follow_up_rewrite_enabled", "retrieval_mode",
             "reranker_enabled", "cache_enabled", "chunk_strategy",
             "query_correction_enabled", "query_rewrite_use_llm", "multi_query_enabled", "multi_query_use_llm",
-            "query_decomposition_enabled", "audience_priority_enabled",
+            "query_decomposition_enabled", "audience_priority_enabled", "fixed_chunks_enabled",
         }
         response = admin_client.put("/api/config", json={"experiment": {"retrieval_mode": "vector", "cache_enabled": False}})
         assert response.status_code == 200, response.text
