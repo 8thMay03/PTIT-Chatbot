@@ -32,7 +32,12 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.ingestion.chunker import POINT_LABEL, find_table_coverage_issues
+from app.ingestion.chunker import (
+    NUMBER_PREFIX,
+    POINT_LABEL,
+    bracket_depth,
+    find_table_coverage_issues,
+)
 from app.ingestion.cleaner import _drop_noise_lines, clean_text, is_noise_line
 
 ERROR_CODES = frozenset(
@@ -59,8 +64,6 @@ _TRUNCATED_HEAD = re.compile(r"^[)\],;.]")
 _TRUNCATED_LABEL = re.compile(r"^(?:[-*+]\s+)?([^()\n]{1,20})\)")
 # Dấu đầu dòng Markdown đứng trước một đầu mục.
 _BULLET = re.compile(r"^[-*+]\s+")
-# Nhãn số thứ tự đứng trước nhãn Điểm: "22. iii)", "9. đ)".
-_NUMBER_PREFIX = re.compile(r"^\d{1,3}(?:\.\d{1,3})*\.\s+")
 # Heading "Điều N." ở đầu dòng trong parent (post RAG-05 mọi Điều đều là heading).
 _ARTICLE_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+Điều\s+\d+\s*[.:]?", re.IGNORECASE)
 _MAX_FINDINGS_PER_CODE = 20
@@ -124,7 +127,7 @@ def check_mid_word_start(
     # Mảnh cụt luôn thắng mọi miễn trừ (kể cả ``; ``): dạng ``<số>)`` chỉ hợp lệ khi nó
     # thật sự mở đầu một dòng mục trong ngữ cảnh.
     if _TRUNCATED_HEAD.match(first_line) or _is_truncated_label(first_line):
-        if not _starts_parent_line(first_line, document_text or parent_text):
+        if not _starts_line_in(first_line, document_text or parent_text):
             return Finding(
                 "chunk_starts_mid_word", ref, f"mở đầu bằng mảnh cụt: {first_line[:40]!r}"
             )
@@ -136,23 +139,25 @@ def check_mid_word_start(
     # Chữ thường hợp lệ khi nó vốn mở đầu một dòng trong tài liệu trích xuất, trong
     # parent của chính đoạn, trong phần đứng trước parent, hoặc ngay sau ``; `` thật.
     contexts = [document_text] if document_text else [parent_text, preceding_text]
-    if any(_starts_parent_line(first_line, context) for context in contexts):
+    if any(_starts_line_in(first_line, context) for context in contexts):
         return None
     if any(_starts_after_semicolon(first_line, context) for context in contexts if context):
         return None
     return Finding("chunk_starts_mid_word", ref, f"bắt đầu chữ thường: {first_line[:40]!r}")
 
 
-def _starts_parent_line(first_line: str, parent_text: str) -> bool:
-    """True khi ``first_line`` mở đầu một dòng của ``parent_text``.
+def _starts_line_in(first_line: str, context: str) -> bool:
+    """True khi ``first_line`` mở đầu một dòng của ``context``.
 
-    So khớp trên dạng NFC: văn bản **trích xuất** có thể ở NFD còn đoạn đã qua
-    cleaner/chunker, nên so khớp thô sẽ trượt dù nội dung giống hệt.
+    ``context`` là văn bản đối chiếu: văn bản **trích xuất** của cả tài liệu, parent
+    của chính đoạn hoặc parent liền trước. So khớp trên dạng NFC: văn bản **trích
+    xuất** có thể ở NFD còn đoạn đã qua cleaner/chunker, nên so khớp thô sẽ trượt dù
+    nội dung giống hệt.
     """
-    if not parent_text:
+    if not context:
         return False
     target = unicodedata.normalize("NFC", first_line)
-    for line in parent_text.splitlines():
+    for line in context.splitlines():
         if unicodedata.normalize("NFC", line.strip()).startswith(target):
             return True
     return False
@@ -169,7 +174,7 @@ def _is_truncated_label(first_line: str) -> bool:
     chạy trên chính chuỗi đã bỏ đó — nhờ vậy ``22. Tổ hợp 3)`` (mảnh cụt nằm *sau*
     nhãn số) vẫn bị phát hiện.
     """
-    text = _NUMBER_PREFIX.sub("", _BULLET.sub("", first_line))
+    text = NUMBER_PREFIX.sub("", _BULLET.sub("", first_line))
     if POINT_LABEL.match(text):
         return False
     match = _TRUNCATED_LABEL.match(text)
@@ -179,9 +184,9 @@ def _is_truncated_label(first_line: str) -> bool:
     return text.find("(") == -1 or text.find("(") > close
 
 
-def _starts_after_semicolon(first_line: str, parent_text: str) -> bool:
-    """True khi ``first_line`` đứng ngay sau ``; `` thật (ngoài ngoặc/liên kết) trong parent."""
-    text = unicodedata.normalize("NFC", parent_text)
+def _starts_after_semicolon(first_line: str, context: str) -> bool:
+    """True khi ``first_line`` đứng ngay sau ``; `` thật (ngoài ngoặc/liên kết) trong ``context``."""
+    text = unicodedata.normalize("NFC", context)
     target = unicodedata.normalize("NFC", first_line)
     position = text.find(target)
     while position >= 0:
@@ -194,21 +199,8 @@ def _starts_after_semicolon(first_line: str, parent_text: str) -> bool:
 
 def _inside_brackets(text: str) -> bool:
     """True khi ``text`` kết thúc bên trong một cặp ngoặc/liên kết Markdown đang mở."""
-    depth = _bracket_depth(text)
+    depth = bracket_depth(text)
     return bool(depth) and depth[-1] > 0
-
-
-def _bracket_depth(text: str) -> list[int]:
-    """Độ sâu ngoặc/liên kết Markdown tại từng vị trí (0 = ngoài mọi cặp đang mở)."""
-    depth: list[int] = []
-    stack: list[str] = []
-    for char in text:
-        depth.append(len(stack))
-        if char in "([":
-            stack.append(char)
-        elif char in ")]" and stack and stack[-1] == {")": "(", "]": "["}[char]:
-            stack.pop()
-    return depth
 
 
 def check_short_chunk(ref: str, text: str, parent_text: str, min_chars: int) -> Finding | None:
@@ -312,18 +304,22 @@ def check_table_documents(groups: list[TableDocGroup]) -> list[Finding]:
 def check_chunks(views: list[ChunkView], min_chars: int = DEFAULT_MIN_CHARS) -> list[Finding]:
     findings: list[Finding] = []
     seen_parents: set[str] = set()
-    # Parent trước trong cùng tài liệu + section: dự phòng khi ChunkView không mang
-    # văn bản trích xuất của cả tài liệu.
-    previous_parent: dict[tuple[str, str], str] = {}
+    # Theo từng tài liệu + section: parent hiện tại và parent liền trước nó. Mọi đoạn
+    # con của một parent (không chỉ đoạn con đầu) đối chiếu với parent liền trước —
+    # dự phòng khi ChunkView không mang văn bản trích xuất của cả tài liệu.
+    current_parent: dict[tuple[str, str], str] = {}
+    preceding_parent: dict[tuple[str, str], str] = {}
     for view in views:
         key = (view.ref.split("::", 1)[0], view.section_path)
-        preceding = previous_parent.get(key, "")
         if view.parent_ref not in seen_parents:
             seen_parents.add(view.parent_ref)
             finding = check_parent_spans_articles(view.parent_ref, view.parent_text)
             if finding:
                 findings.append(finding)
-            previous_parent[key] = view.parent_text
+            if key in current_parent:
+                preceding_parent[key] = current_parent[key]
+            current_parent[key] = view.parent_text
+        preceding = preceding_parent.get(key, "")
         for finding in (
             check_mid_word_start(
                 view.ref, view.text, view.parent_text, view.document_text, preceding

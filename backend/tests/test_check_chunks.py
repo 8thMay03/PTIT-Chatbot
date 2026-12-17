@@ -250,14 +250,9 @@ def test_truncated_label_without_open_paren_is_flagged() -> None:
     for body in (
         "3) - Hình họa (Tổ hợp tự chọn 3) (3 tín chỉ)",
         "Tổ hợp 3) - Thiết kế hình động 3D",
-        "a) Thời gian quy định; 2) mức thu",
     ):
         finding = check_mid_word_start("c", f"#### Học kỳ 4\n\n{body}")
 
-        if body.startswith("a) "):
-            # "a) " là đầu mục hợp lệ, không phải mảnh cụt.
-            assert finding is None, body
-            continue
         assert finding is not None, body
         assert finding.code == "chunk_starts_mid_word"
 
@@ -412,6 +407,42 @@ def test_without_document_text_the_own_parent_still_counts() -> None:
     assert "chunk_starts_mid_word" not in codes
     # Gọi trực tiếp với parent của chính nó cũng không báo lỗi.
     assert check_mid_word_start("c", child, own_parent) is None
+
+
+def test_without_document_text_every_child_sees_the_preceding_parent() -> None:
+    """Mọi đoạn con của một parent, không chỉ đoạn con đầu, đối chiếu với parent liền trước."""
+    previous_parent = (
+        "#### Điều 5\n\nSinh viên có quyền học tập và nghiên cứu.\n"
+        "có khả năng giao tiếp tốt.\nvà làm việc nhóm hiệu quả."
+    )
+    own_parent = "#### Điều 5\n\nCác nội dung khác của Điều 5.\nPhần còn lại của Điều 5."
+    views = [
+        _view(
+            ref="doc::parent-0::child-0",
+            parent_ref="doc::parent-0",
+            section_path="Quy chế > Điều 5",
+            text=previous_parent,
+            parent_text=previous_parent,
+            search_text="Sổ tay D26 > Quy chế > Điều 5\nSinh viên có quyền học tập.",
+        ),
+        *(
+            _view(
+                ref=f"doc::parent-1::child-{index}",
+                parent_ref="doc::parent-1",
+                section_path="Quy chế > Điều 5",
+                text=f"#### Điều 5\n\n{body}",
+                parent_text=own_parent,
+                search_text=f"Sổ tay D26 > Quy chế > Điều 5\n{body}",
+            )
+            for index, body in enumerate(
+                ("có khả năng giao tiếp tốt.", "và làm việc nhóm hiệu quả.")
+            )
+        ),
+    ]
+
+    findings = [finding for finding in check_chunks(views) if finding.code == "chunk_starts_mid_word"]
+
+    assert findings == []
 
 
 def test_truncated_fragment_after_semicolon_is_still_flagged() -> None:

@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 
 from app.ingestion.cleaner import clean_text
@@ -30,8 +30,13 @@ _ABBREVIATIONS = frozenset(
         "xhcn", "ktx", "clb", "bm", "stt", "no", "fig", "tr", "vd", "v",
     }
 )
+# Số thứ tự dạng thập phân (``1``, ``2.1``) dùng chung cho nhãn và tiền tố nhãn.
+_NUMBER = r"\d{1,3}(?:\.\d{1,3})*"
 # Nhãn số thứ tự / số La Mã ở đầu dòng hoặc đầu mục (``1.``, ``2.1.``, ``II.``).
-_NUMBER_LABEL = re.compile(r"^\d{1,3}(?:\.\d{1,3})*$")
+_NUMBER_LABEL = re.compile(rf"^{_NUMBER}$")
+# Nhãn số thứ tự kèm dấu chấm đứng trước nhãn Điểm ("22. iii)", "9. đ)"); công cụ
+# kiểm định dùng lại.
+NUMBER_PREFIX = re.compile(rf"^{_NUMBER}\.\s+")
 # Mã chuẩn đầu ra (``LO1.``, ``PI1.1.``, ``CLO1.``, ``PLO1.``): chữ + số, không kết
 # thúc câu ở bất kỳ đâu trên dòng.
 _CODE_LABEL = re.compile(r"^[A-Za-z]{2,5}\d{1,3}(?:\.\d{1,3})*$")
@@ -311,7 +316,7 @@ def _split_body_pieces(
     chunk_overlap: int,
     min_len: int = 0,
 ) -> list[str]:
-    """Split a heading-less body into size-bounded pieces at block boundaries.
+    """Chia thân mục (đã bỏ dòng tiêu đề) thành các mảnh vừa ngân sách tại ranh giới khối.
 
     Cân bằng mảnh ngắn chạy trước, gối đầu chạy sau cùng: mảnh đuôi đã được gộp lại
     sẽ không còn mang phần gối đầu trùng lặp với mảnh trước.
@@ -334,11 +339,11 @@ def _split_body_pieces(
     intro_threshold = min(200, max(1, chunk_size // 3))
 
     for block_index, block in enumerate(blocks):
-        if _is_markdown_table(block) or _is_html_table(block):
+        if _is_table(block):
             table_budget = chunk_size
             prefix = ""
             prefix_owner = current_owner
-            if current and not _is_markdown_table(current) and not _is_html_table(current):
+            if current and not _is_table(current):
                 if len(current) <= intro_threshold:
                     prefix = current
                     table_budget = chunk_size - len(prefix) - (2 if prefix else 0)
@@ -415,8 +420,8 @@ def _merge_short_pieces(
     pieces: list[str],
     limit: int,
     min_len: int,
-    source: str = "",
-    owners: list[int] | None = None,
+    source: str,
+    owners: list[int],
 ) -> tuple[list[str], list[int]]:
     """Fold pieces shorter than ``min_len`` into their neighbour, same section.
 
@@ -431,8 +436,6 @@ def _merge_short_pieces(
     ``owners`` cho biết mỗi mảnh đến từ khối nào (chỉ số block trong thân) để bước gối
     đầu sau đó không vượt ranh giới khối.
     """
-    if owners is None:
-        owners = [-1] * len(pieces)
     if min_len <= 0 or len(pieces) <= 1:
         return pieces, owners
 
@@ -447,12 +450,12 @@ def _merge_short_pieces(
             merged.append((piece, joiner, owner))
         elif len(prev) + len(joiner) + len(piece) <= limit:
             merged[-1] = (f"{prev}{joiner}{piece}", merged[-1][1], merged[-1][2])
-        elif _is_markdown_table(piece) or _is_html_table(piece):
+        elif _is_table(piece):
             # Tables legitimately exceed the soft budget; their leading note
             # (e.g. "Chi tiết xem tại …") folds into the first table piece.
             merged[-1] = (f"{prev}{joiner}{piece}", merged[-1][1], merged[-1][2])
         else:
-            moved = _steal_leading_units(prev, piece, limit, min_len, joiner)
+            moved = _steal_leading_elements(prev, piece, limit, min_len, joiner)
             if moved is None:
                 merged.append((piece, joiner, owner))
             else:
@@ -474,14 +477,12 @@ def _merge_short_pieces(
             if len(prev) + len(joiner) + len(last) <= hard_limit:
                 merged[-2:] = [(f"{prev}{joiner}{last}", merged[-2][1], merged[-2][2])]
                 break
-        if (_is_markdown_table(prev) or _is_html_table(prev)) and not (
-            _is_markdown_table(last) or _is_html_table(last)
-        ):
+        if _is_table(prev) and not _is_table(last):
             # Keep a short trailing note attached to its table instead of
             # emitting a near-empty chunk.
             merged[-2:] = [(f"{prev}{joiner}{last}", merged[-2][1], merged[-2][2])]
             break
-        moved = _steal_trailing_unit(prev, last, limit, min_len, joiner)
+        moved = _steal_trailing_element(prev, last, limit, min_len, joiner)
         if moved is None:
             break
         merged[-2:] = [
@@ -509,20 +510,18 @@ def _balance_leading_short(
     pieces: list[str],
     limit: int,
     min_len: int,
-    source: str = "",
-    owners: list[int] | None = None,
+    source: str,
+    owners: list[int],
 ) -> tuple[list[str], list[int]]:
     """Kéo phần đầu mảnh kế tiếp vào mảnh đầu tiên khi nó ngắn hơn ``min_len``.
 
     Mảnh đầu thường là dòng tiêu đề mà bản trích xuất để quên dấu ``#``; nếu không
     gộp, nó đứng riêng thành một đoạn cụt dưới ngưỡng tối thiểu.
     """
-    if owners is None:
-        owners = [-1] * len(pieces)
     if len(pieces) < 2 or len(pieces[0]) >= min_len:
         return pieces, owners
     joiner = _piece_joiners(source, pieces[:2])[1]
-    moved = _steal_leading_units(pieces[0], pieces[1], limit, min_len, joiner)
+    moved = _steal_leading_elements(pieces[0], pieces[1], limit, min_len, joiner)
     if moved is None:
         return pieces, owners
     head, rest = moved
@@ -541,7 +540,7 @@ def _is_short_table_tail(text: str) -> bool:
     return False
 
 
-def _steal_trailing_unit(
+def _steal_trailing_element(
     prev: str, last: str, limit: int, min_len: int, joiner: str = "\n\n"
 ) -> tuple[str, str] | None:
     """Move the last block/sentence of ``prev`` to the front of ``last``.
@@ -550,35 +549,35 @@ def _steal_trailing_unit(
     shortness problem onto the previous piece. ``joiner`` is the original separator
     between the two pieces in the source.
     """
-    units, _default_joiner = _piece_elements(prev)
-    if len(units) < 2:
+    elements, _default_joiner = _piece_elements(prev)
+    if len(elements) < 2:
         return None
 
-    unit = units.pop()
-    new_prev = _trim_tail(_render(units))
-    new_last = f"{unit.text}{joiner}{last}"
+    element = elements.pop()
+    new_prev = _render(elements).rstrip()
+    new_last = f"{element.text}{joiner}{last}"
     if not new_prev.strip() or len(new_prev) < min_len or len(new_last) > limit:
         return None
     return new_prev, new_last
 
 
-def _steal_leading_units(
+def _steal_leading_elements(
     prev: str, piece: str, limit: int, min_len: int, joiner: str = "\n\n"
 ) -> tuple[str, str] | None:
     """Move leading blocks/sentences of ``piece`` back into ``prev`` until it reaches ``min_len``.
 
     ``joiner`` is the original separator between ``prev`` and ``piece`` in the source.
     """
-    if _is_markdown_table(piece) or _is_html_table(piece):
+    if _is_table(piece):
         return None
-    units, _default_joiner = _piece_elements(piece)
-    if len(units) < 2:
+    elements, _default_joiner = _piece_elements(piece)
+    if len(elements) < 2:
         return None
 
     new_prev = prev
     moved = 0
-    while len(new_prev) < min_len and moved < len(units) - 1:
-        element = units[moved]
+    while len(new_prev) < min_len and moved < len(elements) - 1:
+        element = elements[moved]
         # Phần tử đầu nối với ``prev`` bằng dấu nối gốc giữa hai mảnh; các phần tử
         # sau nối theo dấu nối gốc của chính chúng trong ``piece``.
         gap = joiner if moved == 0 else (element.joiner or "\n")
@@ -590,12 +589,8 @@ def _steal_leading_units(
 
     if not moved:
         return None
-    return new_prev, _trim_tail(_render(units[moved:]))
-
-
-def _trim_tail(text: str) -> str:
-    """Bỏ khoảng trắng/dòng trống ở cuối, giữ nguyên thụt lề đầu dòng."""
-    return text.rstrip()
+    # Bỏ khoảng trắng/dòng trống ở cuối, giữ nguyên thụt lề đầu dòng.
+    return new_prev, _render(elements[moved:]).rstrip()
 
 
 @dataclass(frozen=True)
@@ -660,10 +655,14 @@ def _sentence_elements(line: str, joiner: str) -> list[_Element]:
 
 
 def _block_elements(text: str, limit: int) -> list[_Element]:
-    """Phần tử của một khối: mỗi dòng một phần tử; chỉ dòng vượt ngân sách mới tách câu."""
+    """Phần tử của một khối: mỗi dòng một phần tử; chỉ dòng dài hơn ``limit`` mới tách câu.
+
+    ``limit=0`` tách mọi dòng thành câu (để cân bằng và gối đầu mượn được từng câu).
+    Dòng ô trống biểu mẫu luôn giữ nguyên một phần tử (``_sentence_elements`` lo).
+    """
     elements: list[_Element] = []
     for element in _line_elements(text):
-        if len(element.text) > limit and not _is_form_line(element.text):
+        if len(element.text) > limit:
             elements.extend(_sentence_elements(element.text, element.joiner))
         else:
             elements.append(element)
@@ -677,10 +676,10 @@ def _piece_elements(text: str) -> tuple[list[_Element], str]:
     ``\\n``, theo câu cùng dòng là dấu cách. Mảnh chứa bảng chỉ di chuyển nguyên khối:
     cân bằng độ dài không được xé hàng bảng.
     """
-    if _is_markdown_table(text) or _is_html_table(text):
+    if _is_table(text):
         return [_Element(text=text)], "\n\n"
     blocks = [block.strip() for block in _PARAGRAPH_SPLIT.split(text) if block.strip()]
-    if any(_is_markdown_table(block) or _is_html_table(block) for block in blocks):
+    if any(_is_table(block) for block in blocks):
         return [_Element(text=text)], "\n\n"
     if len(blocks) > 1:
         # Đoạn cách dòng trống: giữ nguyên thụt lề đầu mỗi đoạn (chỉ bỏ dòng trống).
@@ -691,20 +690,13 @@ def _piece_elements(text: str) -> tuple[list[_Element], str]:
             if len(block) <= _ELEMENT_PARAGRAPH_LIMIT:
                 elements.append(_Element(text=block, joiner=joiner))
                 continue
-            nested = _sentence_lines(block, joiner)
+            nested = _block_elements(block, limit=0)
+            if nested:
+                # Phần tử đầu của đoạn nối với đoạn trước qua dòng trống.
+                nested[0] = replace(nested[0], joiner=joiner)
             elements.extend(nested)
         return elements, "\n\n"
-    return _sentence_lines(text, ""), "\n"
-
-
-def _sentence_lines(text: str, first_joiner: str) -> list[_Element]:
-    """Phần tử câu/dòng của một khối, dấu nối của phần tử đầu là ``first_joiner``."""
-    elements: list[_Element] = []
-    for element in _line_elements(text):
-        elements.extend(_sentence_elements(element.text, element.joiner))
-    if elements and first_joiner:
-        elements[0] = _Element(text=elements[0].text, joiner=first_joiner)
-    return elements
+    return _block_elements(text, limit=0), "\n"
 
 
 def _paragraph_texts(text: str) -> list[str]:
@@ -788,7 +780,7 @@ def _clause_cut(text: str, limit: int) -> int:
     thì lùi về khoảng trắng (ngoài ngoặc trước, rồi bất kỳ), cuối cùng mới cắt cứng.
     """
     window = text[:limit]
-    depth = _bracket_depth(window)
+    depth = bracket_depth(window)
     position = _best_clause_break(window, depth, limit)
     if position > 0:
         return position
@@ -846,8 +838,8 @@ def _apply_text_overlap(
     pieces: list[str],
     limit: int,
     overlap: int,
-    source: str = "",
-    owners: list[int] | None = None,
+    source: str,
+    owners: list[int],
 ) -> list[str]:
     """Ghép phần gối đầu nguyên dòng/câu của mảnh trước vào đầu mảnh sau.
 
@@ -858,8 +850,6 @@ def _apply_text_overlap(
     Dấu nối giữa phần gối đầu và mảnh hiện tại là dấu nối **gốc** trong ``source``:
     ``" "`` khi hai câu cùng một dòng, ``"\\n"``/``"\\n\\n"`` khi qua dòng/đoạn mới.
     """
-    if owners is None:
-        owners = list(range(len(pieces)))
     if overlap <= 0 or len(pieces) < 2:
         return pieces
 
@@ -871,11 +861,7 @@ def _apply_text_overlap(
         joiner = _joiner_before(source, position)
         if position >= 0:
             cursor = position + 1
-        if (
-            owners[index] != owners[index - 1]
-            or _is_markdown_table(piece)
-            or _is_html_table(piece)
-        ):
+        if owners[index] != owners[index - 1] or _is_table(piece):
             output.append(piece)
             continue
         tail = _overlap_tail(prev, piece, limit, overlap, joiner)
@@ -885,7 +871,7 @@ def _apply_text_overlap(
 
 def _locate_piece(source: str, piece: str, cursor: int) -> int:
     """Vị trí dòng đầu của ``piece`` trong ``source``, tìm từ ``cursor``; -1 nếu không thấy."""
-    if not source or not piece.strip():
+    if not piece.strip():
         return -1
     first_line = piece.split("\n", 1)[0]
     for candidate in (first_line, first_line.strip()):
@@ -969,7 +955,7 @@ def _split_sentences_on_line(line: str) -> list[str]:
 def _sentence_breaks(line: str) -> list[int]:
     """Vị trí các dấu kết câu thật sự trên dòng, theo thứ tự."""
     breaks: list[int] = []
-    depth = _bracket_depth(line)
+    depth = bracket_depth(line)
     for index, char in enumerate(line):
         if char not in _TERMINATORS or depth[index]:
             continue
@@ -981,8 +967,11 @@ def _sentence_breaks(line: str) -> list[int]:
     return breaks
 
 
-def _bracket_depth(text: str) -> list[int]:
-    """Độ sâu ngoặc/liên kết Markdown tại từng vị trí (0 = ngoài mọi cặp đang mở)."""
+def bracket_depth(text: str) -> list[int]:
+    """Độ sâu ngoặc/liên kết Markdown tại từng vị trí (0 = ngoài mọi cặp đang mở).
+
+    Công cụ kiểm định dùng lại để nhận ``; `` nằm trong ngoặc.
+    """
     depth: list[int] = []
     stack: list[str] = []
     for char in text:
@@ -1362,6 +1351,11 @@ def _is_html_table(text: str) -> bool:
     return bool(_HTML_TABLE_START.match(text.lstrip()))
 
 
+def _is_table(text: str) -> bool:
+    """Khối là bảng Markdown hoặc bảng HTML."""
+    return _is_markdown_table(text) or _is_html_table(text)
+
+
 def _split_oversized_table_block(text: str, chunk_size: int, chunk_overlap: int) -> list[str]:
     if _is_markdown_table(text):
         return _split_long_table(text, chunk_size)
@@ -1519,7 +1513,7 @@ def count_recognized_tables(cleaned_text: str) -> int:
     return sum(
         1
         for block in _split_blocks(cleaned_text)
-        if _is_markdown_table(block) or _is_html_table(block)
+        if _is_table(block)
     )
 
 
@@ -1670,7 +1664,7 @@ def find_table_coverage_issues(
 
     prose_pipe_lines: set[str] = set()
     for block in blocks:
-        if _is_markdown_table(block) or _is_html_table(block):
+        if _is_table(block):
             continue
         for line in block.splitlines():
             stripped = line.strip()

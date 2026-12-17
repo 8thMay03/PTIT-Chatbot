@@ -1,8 +1,8 @@
 """Chia đoạn theo cấu trúc không cắt ngang giữa câu và giữ nguyên cấu trúc dòng.
 
-Kiểm thử chỉ đi qua giao diện công khai: ``split_parent_child``/``split_text`` trả
-danh sách **đoạn**, ``locate_chunks`` định vị chúng trên văn bản trích xuất. Không
-gọi trực tiếp hàm tách khối/câu/đóng gói/gối đầu bên trong module.
+Seam 1 của spec: kiểm thử chỉ đi qua giao diện công khai — ``split_parent_child``/
+``split_text`` trả danh sách **đoạn**, ``locate_chunks`` định vị chúng trên văn bản
+trích xuất. Không gọi trực tiếp hàm tách khối/câu/đóng gói/gối đầu bên trong module.
 """
 
 from __future__ import annotations
@@ -52,9 +52,15 @@ def _children(text: str, **options) -> list[ParentChildChunk]:
 
 
 def _body(chunk_text: str) -> str:
-    """Thân đoạn: bỏ dòng tiêu đề chép vào đầu (cách thân bằng một dòng trống)."""
-    _head, separator, rest = chunk_text.partition("\n\n")
-    return rest if separator else chunk_text
+    """Thân đoạn: bỏ dòng tiêu đề Markdown chép vào đầu và dòng trống ngay sau nó.
+
+    Khác ``scripts.check_chunks.chunk_body`` (strip cả hai đầu), thụt lề đầu dòng
+    đầu tiên của thân được giữ nguyên để kiểm tra cấu trúc danh sách con.
+    """
+    head, _newline, rest = chunk_text.partition("\n")
+    if not head.lstrip().startswith("#"):
+        return chunk_text
+    return rest.lstrip("\n")
 
 
 def _prose(seed: str, sentences: int = 6) -> str:
@@ -66,7 +72,7 @@ def _prose(seed: str, sentences: int = 6) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Seam 1: danh sách học phần nhiều cấp (Học kỳ 4)
+# Danh sách học phần nhiều cấp (Học kỳ 4)
 # ---------------------------------------------------------------------------
 
 
@@ -138,7 +144,7 @@ def test_multilevel_course_list_child_offsets_start_at_line_starts() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Seam 1: văn xuôi tiếng Việt dài có gối đầu
+# Văn xuôi tiếng Việt dài có gối đầu
 # ---------------------------------------------------------------------------
 
 
@@ -411,7 +417,7 @@ def test_long_final_sentence_is_not_cut_for_overlap() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Seam 1: tách câu an toàn trước viết tắt, số mục, ngoặc, liên kết Markdown
+# Tách câu an toàn trước viết tắt, số mục, ngoặc, liên kết Markdown
 # ---------------------------------------------------------------------------
 
 
@@ -566,7 +572,7 @@ def test_tp_hcm_compound_abbreviation_still_ends_a_sentence() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Seam 1: câu đơn lẻ siêu dài vượt kích thước tối đa
+# Câu đơn lẻ siêu dài vượt kích thước tối đa
 # ---------------------------------------------------------------------------
 
 
@@ -621,7 +627,7 @@ def test_oversized_long_parenthetical_never_hard_cuts_mid_syllable() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Seam 1: cân bằng đoạn ngắn cuối mục trên danh sách nhiều dòng
+# Cân bằng đoạn ngắn cuối mục trên danh sách nhiều dòng
 # ---------------------------------------------------------------------------
 
 
@@ -685,7 +691,7 @@ def test_single_level_mode_keeps_list_lines_and_safe_sentences() -> None:
 
     assert len(chunks) > 1
     for chunk in chunks:
-        body = chunk.text.split("\n", 1)[1] if "\n" in chunk.text else chunk.text
+        body = _body(chunk.text)
         assert not body.lstrip().startswith(")")
         assert not any(
             line.count("(3 tín chỉ)") > 1 and "- " in line for line in body.splitlines()
