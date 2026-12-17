@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from app.core.config import settings
 from scripts.check_chunks import (
     ChunkView,
     TableDocGroup,
@@ -170,5 +173,333 @@ def test_views_from_data_dry_run_builds_clean_views(tmp_path: Path) -> None:
     assert stats["documents"] == 1
     assert stats["chunks"] == len(views) == 1
     assert views[0].search_text.startswith("huong-dan-bhyt > Quy trình BHYT\n")
+    assert check_chunks(views) == []
+    assert check_table_documents(groups) == []
+
+
+# ---------------------------------------------------------------------------
+# Kiểm tra đầu đoạn trên thân đoạn (bỏ dòng tiêu đề chép kèm)
+# ---------------------------------------------------------------------------
+
+
+def test_lowercase_body_after_heading_is_flagged() -> None:
+    finding = check_mid_word_start(
+        "c",
+        "#### Học kỳ 4\n\nkiện tốt nghiệp phải hoàn thành trước ngày 30 tháng 6.",
+    )
+
+    assert finding is not None
+    assert finding.code == "chunk_starts_mid_word"
+
+
+def test_truncated_parenthesis_body_is_flagged() -> None:
+    for body in (
+        "3) (3 tín chỉ) - Hình họa (Tổ hợp tự chọn 3) (3 tín chỉ)",
+        ") và nộp hồ sơ trước hạn quy định của Học viện.",
+        "] được áp dụng cho mọi sinh viên.",
+        ", đạt chuẩn ngoại ngữ trước khi xét tốt nghiệp.",
+    ):
+        finding = check_mid_word_start("c", f"#### Học kỳ 4\n\n{body}")
+
+        assert finding is not None, body
+        assert finding.code == "chunk_starts_mid_word"
+
+
+def test_uppercase_vietnamese_body_is_not_flagged() -> None:
+    for body in (
+        "Điều kiện xét tốt nghiệp do Học viện quy định.",
+        "Đề nghị sinh viên nộp hồ sơ đúng hạn.",
+        "Đối với sinh viên khóa 2026, học phí nộp theo học kỳ.",
+        "Ứng viên nộp hồ sơ trực tuyến.",
+        "Ăn ở tại ký túc xá theo quy định.",
+        "Ơn nghĩa của thầy cô luôn được ghi nhớ.",
+        "Ưu tiên sinh viên có hoàn cảnh khó khăn.",
+    ):
+        assert check_mid_word_start("c", f"#### Học kỳ 4\n\n{body}") is None, body
+
+
+def test_valid_point_and_roman_starts_are_not_flagged() -> None:
+    for body in (
+        "a) Thời gian đăng ký học phần bắt đầu từ tuần 1.",
+        "đ) Trách nhiệm của sinh viên trong học kỳ.",
+        "ii – Phát huy truyền thống của Học viện.",
+        "https://daotao.ptit.edu.vn/huong-dan",
+    ):
+        assert check_mid_word_start("c", f"#### Học kỳ 4\n\n{body}") is None, body
+
+
+def test_lowercase_line_that_already_starts_a_parent_line_is_not_flagged() -> None:
+    parent = "#### Học kỳ 4\n\ncác học phần tự chọn được chia theo tổ hợp\nvà sinh viên chọn một tổ hợp."
+    text = "#### Học kỳ 4\n\nvà sinh viên chọn một tổ hợp."
+
+    assert check_mid_word_start("c", text, parent) is None
+
+
+def test_lowercase_continuation_inside_a_sentence_is_flagged() -> None:
+    parent = "#### Học kỳ 4\n\nSinh viên hoàn thành các học phần kiện tốt nghiệp đúng hạn."
+    text = "#### Học kỳ 4\n\nkiện tốt nghiệp đúng hạn."
+
+    finding = check_mid_word_start("c", text, parent)
+
+    assert finding is not None
+    assert finding.code == "chunk_starts_mid_word"
+
+
+def test_truncated_label_without_open_paren_is_flagged() -> None:
+    # Không có "(" nào: ")" phải được coi là đứng trước mọi "(" (tức là mảnh cụt).
+    for body in (
+        "3) - Hình họa (Tổ hợp tự chọn 3) (3 tín chỉ)",
+        "Tổ hợp 3) - Thiết kế hình động 3D",
+        "a) Thời gian quy định; 2) mức thu",
+    ):
+        finding = check_mid_word_start("c", f"#### Học kỳ 4\n\n{body}")
+
+        if body.startswith("a) "):
+            # "a) " là đầu mục hợp lệ, không phải mảnh cụt.
+            assert finding is None, body
+            continue
+        assert finding is not None, body
+        assert finding.code == "chunk_starts_mid_word"
+
+
+def test_truncated_label_with_spaces_before_paren_is_flagged() -> None:
+    for body in (
+        "Tổ hợp 3) - Thiết kế hình động 3D (3 tín chỉ)",
+        "chọn 1) và chọn 2)",
+        "English Certificate)",
+    ):
+        finding = check_mid_word_start("c", f"#### Học kỳ 4\n\n{body}")
+
+        assert finding is not None, body
+        assert finding.code == "chunk_starts_mid_word"
+
+
+def test_truncated_label_that_is_a_real_point_label_is_not_flagged() -> None:
+    # Nhãn Điểm hợp lệ, kể cả khi đứng sau một nhãn số thứ tự, không phải mảnh cụt.
+    for body in (
+        "a) Thời gian đăng ký học phần bắt đầu từ tuần 1.",
+        "đ) Trách nhiệm của sinh viên trong học kỳ.",
+        "22. iii) Chỗ ở: Miễn 100% phí lưu trú tại ký túc xá.",
+        "9. đ) Số tiền học lại, học cải thiện được quy định riêng.",
+        "- b) Hộ cận nghèo theo chuẩn quy định của Chính phủ.",
+        "+) Đối với các thí sinh đã có tài khoản đăng ký.",
+    ):
+        assert check_mid_word_start("c", f"#### Học kỳ 4\n\n{body}") is None, body
+
+
+def test_lowercase_after_semicolon_in_parent_is_not_flagged() -> None:
+    parent = (
+        "#### Điều 5. Quyền của sinh viên\n\n"
+        "Sinh viên được góp ý kiến và giám sát hoạt động giáo dục; "
+        "đề đạt nguyện vọng lên Thủ trưởng cơ sở giáo dục."
+    )
+    text = (
+        "#### Điều 5. Quyền của sinh viên\n\n"
+        "đề đạt nguyện vọng lên Thủ trưởng cơ sở giáo dục."
+    )
+
+    assert check_mid_word_start("c", text, parent) is None
+
+
+def test_lowercase_after_semicolon_inside_parenthesis_is_flagged() -> None:
+    parent = (
+        "#### Điều 5. Quyền của sinh viên\n\n"
+        "Sinh viên được hưởng chế độ (học bổng; miễn giảm học phí) theo quy định."
+    )
+    text = "#### Điều 5. Quyền của sinh viên\n\nmiễn giảm học phí) theo quy định."
+
+    finding = check_mid_word_start("c", text, parent)
+
+    assert finding is not None
+    assert finding.code == "chunk_starts_mid_word"
+
+
+def test_lowercase_after_period_or_dash_in_parent_is_flagged() -> None:
+    # Các miễn trừ cũ (sau ".", "!", "?", ":", "-", "*", "+") đã bị bỏ.
+    for parent in (
+        "#### Mục\n\nSinh viên nộp hồ sơ. và nhận kết quả sau ba ngày.",
+        "#### Mục\n\nSinh viên nộp hồ sơ - và nhận kết quả sau ba ngày.",
+        "#### Mục\n\nSinh viên nộp hồ sơ: và nhận kết quả sau ba ngày.",
+    ):
+        finding = check_mid_word_start("c", "#### Mục\n\nvà nhận kết quả sau ba ngày.", parent)
+
+        assert finding is not None, parent
+        assert finding.code == "chunk_starts_mid_word"
+
+
+def test_child_starting_its_parent_checks_the_extracted_document() -> None:
+    # Mảnh cắt dở rơi đúng chỗ nối giữa hai parent của cùng section: nó là dòng đầu
+    # của parent sau nên kiểm tra bên trong parent sau không phát hiện được. Phải đối
+    # chiếu với văn bản trích xuất của cả tài liệu.
+    document_text = (
+        "#### Điều 5. Quyền của sinh viên\n\n"
+        "Sinh viên được góp ý kiến và giám sát hoạt động giáo dục và các điều kiện đảm bảo chất lượng "
+        "giáo dục; trực tiếp hoặc thông qua đại diện hợp pháp kiến nghị các giải pháp."
+    )
+    parent = (
+        "#### Điều 5. Quyền của sinh viên\n\n"
+        "giáo dục; trực tiếp hoặc thông qua đại diện hợp pháp kiến nghị các giải pháp."
+    )
+    text = parent
+
+    finding = check_mid_word_start("c", text, parent, document_text)
+
+    assert finding is not None
+    assert finding.code == "chunk_starts_mid_word"
+
+
+def test_child_starting_its_parent_at_a_real_line_start_is_not_flagged() -> None:
+    document_text = (
+        "#### Điều 5. Quyền của sinh viên\n\nSinh viên được góp ý kiến.\n"
+        "đề đạt nguyện vọng lên Thủ trưởng."
+    )
+    parent = "#### Điều 5. Quyền của sinh viên\n\nđề đạt nguyện vọng lên Thủ trưởng."
+
+    assert check_mid_word_start("c", parent, parent, document_text) is None
+
+
+def test_first_parent_of_a_section_is_not_flagged_for_lowercase_start() -> None:
+    parent = "#### Chuẩn đầu ra\n\ncó thể sử dụng các định nghĩa, khái niệm cơ bản làm nền tảng."
+
+    assert check_mid_word_start("c", parent, parent) is None
+
+
+def test_check_chunks_passes_the_extracted_document_text() -> None:
+    document_text = (
+        "#### Điều 5. Quyền\n\nSinh viên được góp ý kiến và giám sát hoạt động giáo dục "
+        "và các điều kiện đảm bảo chất lượng giáo dục; trực tiếp hoặc thông qua đại diện kiến nghị."
+    )
+    view = _view(
+        ref="doc::parent-1::child-0",
+        parent_ref="doc::parent-1",
+        section_path="Quy chế > Điều 5. Quyền",
+        text="#### Điều 5. Quyền\n\ngiáo dục; trực tiếp hoặc thông qua đại diện kiến nghị.",
+        parent_text="#### Điều 5. Quyền\n\ngiáo dục; trực tiếp hoặc thông qua đại diện kiến nghị.",
+        search_text="Sổ tay D26 > Quy chế > Điều 5. Quyền\ngiáo dục; trực tiếp.",
+        document_text=document_text,
+    )
+
+    codes = [finding.code for finding in check_chunks([view])]
+
+    assert "chunk_starts_mid_word" in codes
+
+
+def test_without_document_text_the_own_parent_still_counts() -> None:
+    """Hồi quy 4a: thiếu ``document_text`` thì kiểm tra cả parent của chính đoạn."""
+    previous_parent = "#### Điều 5\n\nSinh viên có quyền học tập và nghiên cứu."
+    own_parent = "#### Điều 5\n\ncó khả năng giao tiếp tốt.\nCác nội dung khác."
+    child = "#### Điều 5\n\ncó khả năng giao tiếp tốt."
+
+    first = _view(
+        ref="doc::parent-0::child-0",
+        parent_ref="doc::parent-0",
+        section_path="Quy chế > Điều 5",
+        text=previous_parent,
+        parent_text=previous_parent,
+        search_text="Sổ tay D26 > Quy chế > Điều 5\nSinh viên có quyền học tập.",
+    )
+    second = _view(
+        ref="doc::parent-1::child-0",
+        parent_ref="doc::parent-1",
+        section_path="Quy chế > Điều 5",
+        text=child,
+        parent_text=own_parent,
+        search_text="Sổ tay D26 > Quy chế > Điều 5\ncó khả năng giao tiếp tốt.",
+    )
+
+    codes = [finding.code for finding in check_chunks([first, second])]
+
+    assert "chunk_starts_mid_word" not in codes
+    # Gọi trực tiếp với parent của chính nó cũng không báo lỗi.
+    assert check_mid_word_start("c", child, own_parent) is None
+
+
+def test_truncated_fragment_after_semicolon_is_still_flagged() -> None:
+    """Hồi quy 4b: dạng ``<số>)`` chỉ hợp lệ khi nó mở đầu một dòng mục thật."""
+    parent = "#### Học kỳ 4\n\nSinh viên chọn tổ hợp; 3) (3 tín chỉ) - Hình họa"
+    child = "#### Học kỳ 4\n\n3) (3 tín chỉ) - Hình họa"
+
+    finding = check_mid_word_start("c", child, parent)
+
+    assert finding is not None
+    assert finding.code == "chunk_starts_mid_word"
+
+
+def test_truncated_fragment_that_is_a_real_list_line_is_not_flagged() -> None:
+    parent = "#### Học kỳ 4\n\n3) (3 tín chỉ) - Hình họa\nTiếp theo"
+    child = "#### Học kỳ 4\n\n3) (3 tín chỉ) - Hình họa"
+
+    assert check_mid_word_start("c", child, parent) is None
+
+
+def test_truncated_label_after_a_number_prefix_is_flagged() -> None:
+    """Hồi quy 4c: biểu thức phải chạy trên chuỗi đã bỏ nhãn số, không phải chuỗi gốc."""
+    finding = check_mid_word_start("c", "#### Mục\n\n22. Tổ hợp tự chọn số 3) (3 tín chỉ)")
+
+    assert finding is not None
+    assert finding.code == "chunk_starts_mid_word"
+
+
+def test_views_from_data_reports_no_findings_on_sample_documents(tmp_path: Path) -> None:
+    (tmp_path / "chuong-trinh.md").write_text(
+        "# Chương trình đào tạo\n\n"
+        "#### Học kỳ 4\n"
+        "- Tư tưởng Hồ Chí Minh (2 tín chỉ)\n"
+        "- **Các học phần tự chọn:**\n"
+        + "\n".join(
+            f"  - Học phần tự chọn {index} (Tổ hợp tự chọn {index % 4 + 1}) (3 tín chỉ)"
+            for index in range(1, 17)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "quy-che.md").write_text(
+        "# Quy chế\n\n## Điều 1. Phạm vi\n\n"
+        "Điều kiện xét tốt nghiệp do Học viện quy định chi tiết tại quy chế này.\n",
+        encoding="utf-8",
+    )
+
+    views, _stats, groups = views_from_data(tmp_path)
+
+    assert check_chunks(views) == []
+    assert check_table_documents(groups) == []
+
+
+@pytest.mark.corpus
+def test_sample_documents_folder_has_no_violations(tmp_path: Path) -> None:
+    """Rà soát không ghi DB trên **mọi** tệp Markdown của thư mục tài liệu mẫu.
+
+    Thư mục mẫu trộn ``.md`` với PDF/DOCX (bản scan chưa OCR thì không đọc được), nên
+    chỉ sao các tệp ``.md`` — giữ nguyên đường dẫn tương đối — sang ``tmp_path`` rồi
+    dry-run trên đó; nhờ vậy không tệp Markdown nào bị bỏ sót.
+    """
+    sample = Path(settings.documents_path) / "crawled"
+    if not sample.is_dir():
+        pytest.skip("Thiếu thư mục tài liệu mẫu data/crawled (thư mục bị gitignore).")
+    markdown_files = sorted(sample.rglob("*.md"))
+    if not markdown_files:
+        pytest.skip("Thư mục tài liệu mẫu không có tệp Markdown nào.")
+    for source in markdown_files:
+        target = tmp_path / source.relative_to(sample)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+    views, stats, groups = views_from_data(tmp_path)
+
+    assert stats["documents"] == len(markdown_files)
+    assert check_chunks(views) == []
+    assert check_table_documents(groups) == []
+
+
+@pytest.mark.corpus
+def test_converted_corpus_has_no_violations() -> None:
+    """Rà soát không ghi DB trên kho tài liệu đã trích xuất (backend/storage/converted)."""
+    converted = Path(settings.converted_documents_path)
+    if not converted.is_dir() or not any(converted.glob("*.md")):
+        pytest.skip("Thiếu kho tài liệu đã trích xuất backend/storage/converted.")
+
+    views, stats, groups = views_from_data(converted)
+
+    assert stats["documents"] > 0
     assert check_chunks(views) == []
     assert check_table_documents(groups) == []
