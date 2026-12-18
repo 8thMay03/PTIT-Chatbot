@@ -168,7 +168,7 @@ from app.generation.refusal import is_refusal
 from app.guardrails import filter_safe_history, refusal_answer
 from app.ingestion import ingestion_pipeline
 from app.suggestions.answering import answer_once, no_context_answer_for, sources_with_document_info
-from app.suggestions.store import row_sources
+from app.suggestions.store import load_pool_chunks, row_related_pool, row_sources
 from app.suggestions.verifier import check_related, find_served_answer, related_history
 from app.ingestion.jobs import ParseJob, ParseJobConflict, parse_jobs
 from app.ingestion.pipeline import DatasetConflict as PipelineDatasetConflict
@@ -2458,6 +2458,8 @@ class _ServedSuggestion:
     answer: str
     sources: list[dict]
     rewritten_question: str | None
+    # Id đoạn của tập để bốc lưu cùng lượt chạy thử, theo thứ tự hạng; rỗng ở dòng cũ.
+    related_pool: tuple[str, ...] = ()
 
 
 def _lookup_suggestion_answer(
@@ -2468,7 +2470,12 @@ def _lookup_suggestion_answer(
             row = find_served_answer(session, request.message, turn.history, turn.user_context)
             if row is None:
                 return None
-            return _ServedSuggestion(answer=row.answer, sources=row_sources(row), rewritten_question=row.rewritten_question)
+            return _ServedSuggestion(
+                answer=row.answer,
+                sources=row_sources(row),
+                rewritten_question=row.rewritten_question,
+                related_pool=tuple(row_related_pool(row)),
+            )
     except Exception:
         # Tra lỗi thì trả lời như bình thường; không chặn lượt hỏi.
         logger.exception("Không tra được câu trả lời đã chạy thử")
@@ -2492,9 +2499,9 @@ def _stream_suggestion_answer(
     ttft_ms = turn.elapsed_ms()
     state.deltas.append(served.answer)
     yield _ndjson({"type": "delta", "content": served.answer})
-    # Ticket 03 mới lưu tập để bốc cùng câu trả lời đã chạy thử; chưa có thì lượt bấm tạm thời
-    # không có câu hỏi liên quan và không phát `related_pending`.
-    candidates: list[str] = []
+    # Câu trả lời đã có sẵn nên sinh câu hỏi liên quan sau khi phát nội dung, trước `done`.
+    related_debug: dict[str, Any] = {}
+    candidates = _served_related_candidates(session_factory, served, request.message, budget, related_debug)
     contexts = [
         {"chunk_id": source.get("chunk_id"), "text": source.get("excerpt"), "citation_id": source.get("citation_id")}
         for source in sources
@@ -2506,6 +2513,7 @@ def _stream_suggestion_answer(
         answer=served.answer,
         assistant_metadata={"sources": _serialize_sources(sources), "steps": state.steps_log},
         contexts=contexts,
+        retrieval_debug={"related": related_debug} if related_debug else None,
         answer_status=ANSWERED,
         rewritten_question=served.rewritten_question,
         ttft_ms=ttft_ms,
@@ -2526,6 +2534,34 @@ def _stream_suggestion_answer(
     })
     if candidates:
         yield from _verify_related(turn, session_factory, request.message, served.answer, candidates)
+
+
+def _served_related_candidates(
+    session_factory: Callable[[], Session],
+    served: _ServedSuggestion,
+    message: str,
+    budget: LLMBudget | None,
+    trace: dict[str, Any],
+) -> list[str]:
+    """Câu hỏi liên quan của lượt bấm: bốc từ tập để bốc đã lưu cùng câu trả lời đã chạy thử.
+
+    Dòng cũ không lưu tập để bốc thì không có câu hỏi liên quan và không ghi vết. ``rank`` trong
+    vết là vị trí trong tập đã lưu, không phải trong phần còn tải được.
+    """
+    if not served.related_pool:
+        return []
+    try:
+        with session_factory() as session:
+            pool = load_pool_chunks(session, list(served.related_pool))
+    except Exception:
+        logger.exception("Không tải được tập để bốc của câu trả lời đã chạy thử")
+        return []
+    candidates = _related_candidates(served.rewritten_question or message, pool, budget, trace=trace)
+    positions = {chunk_id: rank for rank, chunk_id in enumerate(served.related_pool, start=1)}
+    trace["pool_size"] = len(served.related_pool)
+    for item in trace.get("picked") or []:
+        item["rank"] = positions.get(item["chunk_id"], item["rank"])
+    return candidates
 
 
 def _read_cache_epochs(session_factory: Callable[[], Session]) -> dict[str, int]:
