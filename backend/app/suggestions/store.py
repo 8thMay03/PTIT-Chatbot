@@ -21,6 +21,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Dataset, Document, SuggestionAnswer
+from app.retrieval.audience import MISMATCH
 from app.suggestions.answering import CHECK_ANSWERED, CHECK_ERROR, AnswerOutcome
 
 KIND_POPULAR = "popular"
@@ -102,6 +103,18 @@ def is_stale(row: SuggestionAnswer, epochs_now: dict[str, int]) -> bool:
     return any(epochs_now.get(group_id) != epoch for group_id, epoch in snapshot.items())
 
 
+def related_pool_ids(related_pool: list[dict] | None) -> list[str]:
+    """Id đoạn của tập để bốc, bỏ đoạn sai đối tượng, giữ thứ tự hạng."""
+    ids: list[str] = []
+    for chunk in related_pool or []:
+        if chunk.get("audience_match") == MISMATCH:
+            continue
+        chunk_id = chunk.get("chunk_id")
+        if chunk_id is not None and str(chunk_id):
+            ids.append(str(chunk_id))
+    return ids
+
+
 def save_result(
     session: Session,
     *,
@@ -112,6 +125,7 @@ def save_result(
     outcome: AnswerOutcome | None,
     suggested_question_id: str | None = None,
     error: str | None = None,
+    related_pool: list[dict] | None = None,
 ) -> SuggestionAnswer:
     """Ghi (hoặc ghi đè) kết quả một lượt chạy thử; ``outcome`` None nghĩa là lỗi kỹ thuật."""
     row = session.scalar(select(SuggestionAnswer).where(SuggestionAnswer.content_key == key))
@@ -121,6 +135,7 @@ def save_result(
     cohort, major = profile
     status = outcome.check_status if outcome is not None else CHECK_ERROR
     sources = outcome.sources if outcome is not None and status == CHECK_ANSWERED else []
+    pool = related_pool if related_pool is not None else (outcome.related_pool if outcome is not None else None)
     row.kind = kind
     row.suggested_question_id = suggested_question_id
     row.question = normalize_question(question)
@@ -130,6 +145,9 @@ def save_result(
     row.answer = outcome.answer if outcome is not None else ""
     row.sources = json.dumps(sources, ensure_ascii=False, default=str)
     row.rewritten_question = outcome.rewritten_question if outcome is not None else None
+    row.related_pool = (
+        json.dumps(related_pool_ids(pool), ensure_ascii=False) if pool is not None else None
+    )
     row.group_epochs = json.dumps(epochs_snapshot(session, status, sources))
     row.attempts = (row.attempts or 0) + 1 if status == CHECK_ERROR else 0
     row.created_at = datetime.now(timezone.utc)
@@ -147,6 +165,12 @@ def find_fresh(session: Session, key: str) -> SuggestionAnswer | None:
 
 def row_sources(row: SuggestionAnswer) -> list[dict]:
     return _load_json(row.sources, [])
+
+
+def row_related_pool(row: SuggestionAnswer) -> list[str]:
+    """Danh sách id đoạn đã lưu của tập để bốc; dòng cũ (NULL/rỗng) trả danh sách rỗng."""
+    value = _load_json(row.related_pool, [])
+    return [str(chunk_id) for chunk_id in value if chunk_id] if isinstance(value, list) else []
 
 
 def delete_for_questions(session: Session, question_ids: Iterable[str]) -> None:

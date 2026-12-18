@@ -168,7 +168,7 @@ from app.generation.refusal import is_refusal
 from app.guardrails import filter_safe_history, refusal_answer
 from app.ingestion import ingestion_pipeline
 from app.suggestions.answering import answer_once, no_context_answer_for, sources_with_document_info
-from app.suggestions.store import row_sources
+from app.suggestions.store import row_related_pool, row_sources
 from app.suggestions.verifier import check_related, find_served_answer, related_history
 from app.ingestion.jobs import ParseJob, ParseJobConflict, parse_jobs
 from app.ingestion.pipeline import DatasetConflict as PipelineDatasetConflict
@@ -2354,16 +2354,32 @@ def _related_candidates(
     related_pool: list[dict],
     budget: LLMBudget | None,
     trace: dict[str, Any] | None = None,
+    *,
+    ranks: list[int] | None = None,
+    pool_size: int | None = None,
 ) -> list[str]:
     """Bốc đoạn từ tập để bốc rồi sinh câu hỏi liên quan; tắt chạy thử thì không có câu nào.
 
     ``trace`` (nếu truyền vào) nhận khối ``retrieval_debug.related``: số đoạn trước lọc, số đoạn
     còn lại sau lọc/loại trùng, và các đoạn đã bốc kèm hạng gốc + câu hỏi ghép theo vị trí.
+    ``ranks`` ghi hạng của từng phần tử ``related_pool`` (mặc định 1..n); lượt phục vụ dùng hạng
+    trong ``related_pool`` đã lưu sau khi đã bỏ đoạn không còn tải được.
     """
     pool = list(related_pool or [])
     eligible = eligible_related_chunks(pool)
+    if ranks is not None:
+        eligible = [
+            (ranks[position - 1] if 0 < position <= len(ranks) else position, chunk)
+            for position, chunk in eligible
+        ]
     if trace is not None:
-        trace.update({"pool_size": len(pool), "eligible": len(eligible), "picked": []})
+        trace.update(
+            {
+                "pool_size": len(pool) if pool_size is None else pool_size,
+                "eligible": len(eligible),
+                "picked": [],
+            }
+        )
     if not settings.related_check_enabled:
         return []
     picked = pick_related_chunks(pool, settings.related_questions_count)
@@ -2371,9 +2387,9 @@ def _related_candidates(
         return []
     candidates = generate_related_questions(question, picked, budget=budget)
     if trace is not None:
-        ranks = {id(chunk): rank for rank, chunk in eligible}
+        ranks_by_id = {id(chunk): rank for rank, chunk in eligible}
         trace["picked"] = [
-            {"chunk_id": chunk.get("chunk_id"), "rank": ranks[id(chunk)], "question": candidate}
+            {"chunk_id": chunk.get("chunk_id"), "rank": ranks_by_id[id(chunk)], "question": candidate}
             for chunk, candidate in zip(picked, candidates)
         ]
     return candidates
@@ -2458,6 +2474,7 @@ class _ServedSuggestion:
     answer: str
     sources: list[dict]
     rewritten_question: str | None
+    related_pool: list[str]
 
 
 def _lookup_suggestion_answer(
@@ -2468,11 +2485,54 @@ def _lookup_suggestion_answer(
             row = find_served_answer(session, request.message, turn.history, turn.user_context)
             if row is None:
                 return None
-            return _ServedSuggestion(answer=row.answer, sources=row_sources(row), rewritten_question=row.rewritten_question)
+            return _ServedSuggestion(
+                answer=row.answer,
+                sources=row_sources(row),
+                rewritten_question=row.rewritten_question,
+                related_pool=row_related_pool(row),
+            )
     except Exception:
         # Tra lỗi thì trả lời như bình thường; không chặn lượt hỏi.
         logger.exception("Không tra được câu trả lời đã chạy thử")
         return None
+
+
+def _load_saved_related_pool(
+    session_factory: Callable[[], Session], chunk_ids: list[str]
+) -> list[tuple[int, dict]]:
+    """Tải các đoạn đã lưu của tập để bốc trong một truy vấn, kèm hạng trong related_pool.
+
+    Bỏ đoạn mất, tài liệu đã xóa/bị thay và nhóm đang tắt. Lỗi đọc kho thì coi như không có
+    đoạn nào; lượt bấm vẫn phải phát câu trả lời đã chạy thử.
+    """
+    from app.db.models import Chunk, Dataset, Document
+    from app.retrieval.validity import INACTIVE_DOCUMENT_STATUSES
+    from app.vectordb.pgvector_store import _format_chunk_context
+
+    ids = [str(chunk_id) for chunk_id in chunk_ids if chunk_id]
+    if not ids:
+        return []
+    try:
+        with session_factory() as session:
+            rows = session.execute(
+                select(Chunk, Document.title, Document.file_name)
+                .join(Document, Chunk.document_id == Document.id)
+                .join(Dataset, Document.dataset_id == Dataset.id)
+                .where(
+                    Chunk.id.in_(ids),
+                    Dataset.enabled.is_(True),
+                    Document.status.not_in(INACTIVE_DOCUMENT_STATUSES),
+                )
+            ).all()
+    except Exception:
+        logger.exception("Không tải được tập để bốc của câu trả lời đã chạy thử")
+        return []
+    by_id: dict[str, dict] = {}
+    for chunk, title, file_name in rows:
+        context = _format_chunk_context(chunk, 0.0)
+        context["document_title"] = title or file_name
+        by_id[chunk.id] = context
+    return [(rank, by_id[chunk_id]) for rank, chunk_id in enumerate(ids, start=1) if chunk_id in by_id]
 
 
 def _stream_suggestion_answer(
@@ -2492,9 +2552,20 @@ def _stream_suggestion_answer(
     ttft_ms = turn.elapsed_ms()
     state.deltas.append(served.answer)
     yield _ndjson({"type": "delta", "content": served.answer})
-    # Ticket 03 mới lưu tập để bốc cùng câu trả lời đã chạy thử; chưa có thì lượt bấm tạm thời
-    # không có câu hỏi liên quan và không phát `related_pending`.
-    candidates: list[str] = []
+    # Câu trả lời đã có sẵn: sinh câu hỏi liên quan từ tập để bốc đã lưu sau khi phát nội dung,
+    # trước `done`. Không truy xuất lại; tập rỗng/NULL (dòng cũ) thì không sinh.
+    saved_pool = list(served.related_pool)
+    loaded = _load_saved_related_pool(session_factory, saved_pool)
+    trace: dict[str, Any] = {}
+    candidates = _related_candidates(
+        served.rewritten_question or request.message,
+        [chunk for _, chunk in loaded],
+        budget,
+        trace=trace,
+        ranks=[rank for rank, _ in loaded],
+        pool_size=len(saved_pool),
+    )
+    state.retrieval_debug = {"related": trace}
     contexts = [
         {"chunk_id": source.get("chunk_id"), "text": source.get("excerpt"), "citation_id": source.get("citation_id")}
         for source in sources
@@ -2506,6 +2577,7 @@ def _stream_suggestion_answer(
         answer=served.answer,
         assistant_metadata={"sources": _serialize_sources(sources), "steps": state.steps_log},
         contexts=contexts,
+        retrieval_debug=state.retrieval_debug,
         answer_status=ANSWERED,
         rewritten_question=served.rewritten_question,
         ttft_ms=ttft_ms,
