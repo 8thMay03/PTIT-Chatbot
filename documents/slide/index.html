@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Báo cáo ĐATN Nhóm 5: Hệ thống hỏi đáp thông minh hỗ trợ sinh viên ứng dụng RAG cải tiến</title>
+<style>
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; src: url('assets/fonts/inter-vietnamese-400-normal.woff2') format('woff2'); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; src: url('assets/fonts/inter-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 500; src: url('assets/fonts/inter-vietnamese-500-normal.woff2') format('woff2'); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 500; src: url('assets/fonts/inter-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; src: url('assets/fonts/inter-vietnamese-600-normal.woff2') format('woff2'); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; src: url('assets/fonts/inter-latin-600-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 700; src: url('assets/fonts/inter-vietnamese-700-normal.woff2') format('woff2'); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 700; src: url('assets/fonts/inter-latin-700-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 800; src: url('assets/fonts/inter-vietnamese-800-normal.woff2') format('woff2'); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 800; src: url('assets/fonts/inter-latin-800-normal.woff2') format('woff2'); }
+
+  :root {
+    --bg: #FAF9F6;
+    --surface: #FFFFFF;
+    --surface-soft: #F4F1EC;
+    --brand: #8F1D1A;
+    --brand-soft: #FCF3F2;
+    --ink: #1C1B1A;
+    --ink-2: #2F2C29;
+    --muted: #5E5852;
+    --border: #E5DFD7;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  .nw { white-space: nowrap; }
+  html, body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #1C1B1A;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  @page { size: 1280px 720px; margin: 0; }
+
+  .deck {
+    width: 100%; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+
+  .slide {
+    position: relative;
+    width: 1280px; height: 720px;
+    background: var(--bg);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    padding: 34px 48px 30px 48px;
+  }
+
+  .slide-visual {
+    padding: 24px 32px 22px 32px;
+  }
+
+  .deco-tr {
+    position: absolute; top: -110px; right: -100px;
+    width: 280px; height: 280px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 65%, rgba(217, 119, 87, 0.18), rgba(143, 29, 26, 0.03) 68%, transparent 74%);
+    pointer-events: none;
+  }
+  .deco-bl {
+    position: absolute; bottom: -120px; left: -110px;
+    width: 300px; height: 300px; border-radius: 50%;
+    background: radial-gradient(circle at 60% 40%, rgba(217, 119, 87, 0.12), transparent 70%);
+    pointer-events: none;
+  }
+
+  .pg-num {
+    position: absolute; right: 24px; bottom: 12px;
+    font-size: 14px; font-weight: 700; color: #9C948C;
+    font-variant-numeric: tabular-nums; z-index: 3;
+  }
+
+  .s-title {
+    position: relative; z-index: 2;
+    font-size: 40px; font-weight: 800; line-height: 1.16;
+    letter-spacing: -0.02em; color: var(--brand);
+    text-transform: uppercase;
+    margin-bottom: 18px;
+  }
+  .s-title.center { text-align: center; }
+
+  .s-body {
+    position: relative; z-index: 2;
+    flex: 1; display: flex; flex-direction: column; min-height: 0;
+  }
+
+  .card {
+    background: var(--surface); border: 1.5px solid var(--border);
+    border-radius: 18px; padding: 22px 26px;
+  }
+
+  ul.clean { list-style: none; display: flex; flex-direction: column; gap: 15px; }
+  ul.clean li {
+    position: relative; padding-left: 22px;
+    font-size: 22px; line-height: 1.38; color: var(--ink-2); font-weight: 600;
+  }
+  ul.clean li::before {
+    content: ""; position: absolute; left: 0; top: 11px;
+    width: 8px; height: 8px; border-radius: 50%; background: var(--brand);
+  }
+  .hero-dark ul.clean li, .hero-crimson ul.clean li { color: rgba(255,255,255,0.92); }
+  .hero-dark ul.clean li::before, .hero-crimson ul.clean li::before { background: rgba(255,255,255,0.85); }
+
+  /* Hero Bento Surfaces */
+  .hero-crimson {
+    background: var(--brand) !important;
+    border-color: var(--brand) !important;
+    color: #FFFFFF;
+  }
+  .hero-dark {
+    background: var(--ink) !important;
+    border-color: var(--ink) !important;
+    color: #FFFFFF;
+  }
+  .top-accent-red { border-top: 4px solid var(--brand) !important; }
+  .top-accent-dark { border-top: 4px solid var(--ink) !important; }
+
+  /* Slide 1: Cover */
+  .slide-cover { padding: 44px 60px 42px 60px; justify-content: space-between; }
+  .cover-top { display: flex; align-items: center; gap: 22px; z-index: 2; }
+  .cover-logo { height: 78px; width: auto; object-fit: contain; }
+  .cover-org .ministry { font-size: 18px; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
+  .cover-org .school { font-size: 22px; font-weight: 800; color: var(--brand); letter-spacing: 0.02em; margin-top: 4px; }
+  .cover-center { z-index: 2; text-align: center; max-width: 1140px; margin: 0 auto; }
+  .cover-badge {
+    font-size: 24px; font-weight: 800; letter-spacing: 0.06em;
+    color: var(--ink); margin-bottom: 18px;
+  }
+  .cover-title {
+    font-size: 41px; font-weight: 800; line-height: 1.26;
+    letter-spacing: -0.02em; color: var(--brand);
+  }
+  .cover-bottom {
+    z-index: 2; display: flex; justify-content: center;
+    padding-top: 20px; border-top: 1.5px solid var(--border);
+  }
+  .cover-meta {
+    display: grid; grid-template-columns: 240px auto;
+    row-gap: 10px; column-gap: 16px; font-size: 20px;
+  }
+  .cover-meta .lbl { color: var(--muted); font-weight: 600; }
+  .cover-meta .val { color: var(--ink); font-weight: 700; }
+
+  /* Slide 2: Agenda */
+  .agenda-2x2 {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 44px 56px; margin: auto 32px;
+  }
+  .agenda-item { display: flex; align-items: center; gap: 24px; }
+  .agenda-circle {
+    width: 86px; height: 86px; border-radius: 50%;
+    background: var(--brand); color: #fff;
+    font-size: 32px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .agenda-text {
+    font-size: 28px; font-weight: 800; color: var(--ink); line-height: 1.28;
+  }
+
+  /* Slide 3: Why (Context strip + self-explanatory modern bento) */
+  .why-context {
+    background: var(--surface-soft);
+    border-left: 5px solid var(--brand);
+    border-radius: 12px;
+    padding: 14px 20px;
+    font-size: 20px; font-weight: 700; color: var(--ink); line-height: 1.35;
+    margin-bottom: 18px;
+  }
+  .why-grid { display: grid; grid-template-columns: 1.12fr 1fr 1fr; gap: 22px; flex: 1; align-items: stretch; }
+  .why-card {
+    background: var(--surface); border: 1.5px solid var(--border); border-radius: 20px;
+    padding: 26px 26px; display: flex; flex-direction: column; gap: 16px;
+  }
+  .why-head { font-size: 24px; font-weight: 800; color: var(--ink); line-height: 1.24; }
+  .why-pill {
+    display: inline-flex; align-self: flex-start;
+    padding: 7px 14px; border-radius: 10px;
+    font-size: 18px; font-weight: 800; line-height: 1.2;
+    background: var(--brand-soft); color: var(--brand);
+  }
+  .hero-crimson .why-head { color: #FFFFFF; }
+  .hero-crimson .why-pill { background: rgba(255,255,255,0.18); color: #FFFFFF; }
+  .top-accent-dark .why-pill { background: var(--surface-soft); color: var(--ink); }
+
+  /* Slide 4: Asymmetric Editorial Bento */
+  .focus-grid { display: grid; grid-template-columns: 1.12fr 1fr; grid-template-rows: 1fr 1fr; gap: 20px; flex: 1; }
+  .focus-card {
+    position: relative; overflow: hidden;
+    background: var(--surface); border: 1.5px solid var(--border); border-radius: 20px;
+    padding: 26px 28px; display: flex; flex-direction: column; justify-content: center; gap: 14px;
+  }
+  .focus-idx {
+    position: absolute; top: 14px; right: 22px;
+    font-size: 46px; font-weight: 800; line-height: 1; letter-spacing: -0.03em;
+    color: rgba(143, 29, 26, 0.13);
+    pointer-events: none;
+  }
+  .hero-crimson .focus-idx { color: rgba(255, 255, 255, 0.22); }
+  .hero-dark .focus-idx { color: rgba(255, 255, 255, 0.16); }
+  .focus-card h3 { font-size: 26px; font-weight: 800; color: var(--ink); padding-right: 54px; }
+  .hero-crimson h3, .hero-dark h3 { color: #FFFFFF; }
+
+  /* Slide 5: Tech stack with SVG logos */
+  .tech-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 22px; flex: 1; }
+  .tech-card {
+    background: var(--surface); border: 1.5px solid var(--border); border-radius: 18px;
+    padding: 20px 22px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 12px;
+  }
+  .tech-logos {
+    height: 74px; display: flex; align-items: center; justify-content: center; gap: 16px;
+  }
+  .tech-name { font-size: 24px; font-weight: 800; color: var(--ink); line-height: 1.15; }
+  .tech-role { font-size: 17.5px; font-weight: 600; color: var(--muted); line-height: 1.25; }
+
+  /* Full-slide official VP diagram frame (no box-shadow) */
+  .diagram-full {
+    flex: 1; min-height: 0;
+    background: #FFFFFF; border: 1.5px solid var(--border); border-radius: 14px;
+    padding: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .diagram-full img {
+    max-width: 100%; max-height: 100%; object-fit: contain; display: block;
+    image-rendering: -webkit-optimize-contrast;
+  }
+
+  /* Slide 10: Eval 1 */
+  .eval1-layout { display: grid; grid-template-columns: 2.05fr 1fr; gap: 20px; flex: 1; min-height: 0; }
+  .kpi-stack { display: flex; flex-direction: column; gap: 16px; }
+  .kpi-card {
+    flex: 1; border-radius: 16px; padding: 18px 24px; border: 1.5px solid var(--border);
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .kpi-big { font-size: 52px; font-weight: 800; color: var(--brand); line-height: 1.04; }
+  .kpi-lbl { font-size: 20px; font-weight: 700; color: var(--ink); margin-top: 6px; line-height: 1.25; }
+
+  /* Slide 11: Eval 2 */
+  .grid-2x2 { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 20px; flex: 1; }
+  .bar-row { display: grid; grid-template-columns: 186px 1fr 94px; align-items: center; gap: 12px; margin-top: 12px; font-size: 19px; font-weight: 700; }
+  .bar-track { height: 16px; background: #EFECE9; border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; background: var(--brand); }
+
+  /* Slide 12 zoomed shell frames */
+  .shell-frame {
+    background: #FFFFFF; border: 3px solid #1C1B1A; border-radius: 20px;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+  }
+  .shell-frame img {
+    height: 100%; width: auto; display: block;
+    image-rendering: -webkit-optimize-contrast;
+  }
+
+  /* Slide 14: Two large crisp phones centered (no box-shadow) */
+  .phones-duo {
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: 68px; min-height: 0;
+  }
+  .phone-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .phone-dark {
+    background: #1C1B1A; padding: 6px; border-radius: 28px;
+    height: 552px; display: flex; align-items: center; justify-content: center;
+  }
+  .phone-dark img {
+    height: 100%; width: auto; border-radius: 22px; display: block;
+    image-rendering: -webkit-optimize-contrast;
+  }
+  .phone-light {
+    background: #FFFFFF; border: 2px solid #D8D2CA; padding: 5px; border-radius: 22px;
+    height: 565px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .phone-light img {
+    height: 100%; width: auto; border-radius: 17px; display: block;
+    image-rendering: -webkit-optimize-contrast;
+  }
+  .phone-cap { font-size: 22px; font-weight: 800; color: var(--brand); text-align: center; }
+
+  /* Slide 14: Single full-width Admin screenshot (no box-shadow) */
+  .admin-full {
+    flex: 1; min-height: 0;
+    background: #FFFFFF; border: 1.5px solid #D8D2CA; border-radius: 14px;
+    padding: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .admin-full img {
+    width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 6px;
+    image-rendering: -webkit-optimize-contrast;
+  }
+
+  /* Slide 15: Conclusion */
+  .concl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; flex: 1; }
+  .concl-col {
+    background: var(--surface); border: 1.5px solid var(--border); border-radius: 18px;
+    padding: 26px 24px; display: flex; flex-direction: column; gap: 18px;
+  }
+  .concl-h { font-size: 27px; font-weight: 800; color: var(--brand); }
+
+  /* Slide 16: Thank You */
+  .slide-end { align-items: center; justify-content: center; text-align: center; padding: 60px 80px; }
+  .end-logo { height: 92px; margin-bottom: 28px; }
+  .end-title { font-size: 52px; font-weight: 800; color: var(--brand); line-height: 1.22; max-width: 1000px; margin-bottom: 20px; }
+  .end-sub { font-size: 25px; color: var(--ink-2); font-weight: 700; }
+
+  @media screen {
+    body { overflow: hidden; }
+    .deck { position: fixed; inset: 0; overflow: hidden; }
+    .slide { display: none; transform-origin: center center; }
+    .slide.active { display: flex; }
+    .nav-hud {
+      position: fixed; bottom: 14px; right: 18px;
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(28,27,26,0.84); color: #fff;
+      padding: 6px 12px; border-radius: 999px; font-size: 13px; z-index: 999;
+    }
+    .nav-hud button {
+      background: rgba(255,255,255,0.16); border: none; color: #fff;
+      padding: 4px 10px; border-radius: 999px; cursor: pointer;
+      font-family: inherit; font-size: 13px; font-weight: 600;
+    }
+    .nav-hud button:hover { background: rgba(255,255,255,0.3); }
+  }
+
+  @media print {
+    html, body { background: #FFFFFF; width: 1280px; margin: 0; padding: 0; }
+    .deck { display: block; width: 1280px; }
+    .slide {
+      display: flex !important; transform: none !important; box-shadow: none !important;
+      width: 1280px; height: 720px; page-break-after: always; break-after: page;
+    }
+    .slide:last-of-type { page-break-after: auto; break-after: auto; }
+    .nav-hud { display: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+  <!-- SLIDE 1: BÌA -->
+  <section class="slide slide-cover active">
+    <div class="deco-tr"></div>
+    <div class="deco-bl"></div>
+
+    <div class="cover-top">
+      <img class="cover-logo" src="assets/ptit-logo.png" alt="Logo PTIT" />
+      <div class="cover-org">
+        <div class="ministry">BỘ KHOA HỌC VÀ CÔNG NGHỆ</div>
+        <div class="school">HỌC VIỆN CÔNG NGHỆ BƯU CHÍNH VIỄN THÔNG</div>
+      </div>
+    </div>
+
+    <div class="cover-center">
+      <div class="cover-badge">BÁO CÁO ĐỒ ÁN TỐT NGHIỆP ĐẠI HỌC</div>
+      <h1 class="cover-title">
+        NGHIÊN CỨU VÀ XÂY DỰNG HỆ THỐNG<br />
+        HỎI ĐÁP THÔNG MINH HỖ TRỢ SINH VIÊN<br />
+        ỨNG DỤNG KỸ THUẬT RAG CẢI TIẾN
+      </h1>
+    </div>
+
+    <div class="cover-bottom">
+      <div class="cover-meta">
+        <div class="lbl">Giảng viên hướng dẫn:</div>
+        <div class="val">TS. Đào Ngọc Phong</div>
+        <div class="lbl">Sinh viên thực hiện:</div>
+        <div class="val" style="line-height: 1.45;">
+          Nguyễn Văn Ngọc (B21DCCN567 &nbsp;·&nbsp; Lớp D21HTTT2)<br />
+          Nguyễn Quốc Khánh (B21DCCN456 &nbsp;·&nbsp; Lớp D22CNPM06)
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 2: NỘI DUNG -->
+  <section class="slide">
+    <div class="deco-tr"></div>
+    <h2 class="s-title center" style="margin-top: 10px; font-size: 46px;">NỘI DUNG</h2>
+    <div class="s-body">
+      <div class="agenda-2x2">
+        <div class="agenda-item">
+          <div class="agenda-circle">01</div>
+          <div class="agenda-text">TỔNG QUAN ĐỀ TÀI</div>
+        </div>
+        <div class="agenda-item">
+          <div class="agenda-circle">02</div>
+          <div class="agenda-text">PHÂN TÍCH VÀ THIẾT KẾ<br />HỆ THỐNG</div>
+        </div>
+        <div class="agenda-item">
+          <div class="agenda-circle">03</div>
+          <div class="agenda-text">KẾT QUẢ ĐẠT ĐƯỢC</div>
+        </div>
+        <div class="agenda-item">
+          <div class="agenda-circle">04</div>
+          <div class="agenda-text">KẾT LUẬN VÀ<br />HƯỚNG PHÁT TRIỂN</div>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">02</div>
+  </section>
+
+  <!-- SLIDE 3: LÝ DO CHỌN ĐỀ TÀI -->
+  <section class="slide">
+    <div class="deco-tr"></div>
+    <h2 class="s-title">LÝ DO CHỌN ĐỀ TÀI</h2>
+    <div class="s-body">
+      <div class="why-context">
+        Sinh viên khó tra cứu quy chế, học phí vì văn bản phân tán theo khóa, ngành;<br />khảo sát 48 câu trên chatbot <span class="nw">PTIT S-Link</span> cho thấy một số hạn chế như sau:
+      </div>
+      <div class="why-grid">
+        <div class="why-card hero-crimson">
+          <div class="why-head">Không có nguồn đối chiếu</div>
+          <div class="why-pill">0 / 48 câu trích dẫn văn bản</div>
+          <ul class="clean" style="gap: 14px;">
+            <li style="font-size: 21px;">Không dẫn tên văn bản hay<br />Điều, Khoản gốc</li>
+            <li style="font-size: 21px;">Sinh viên không thể <span class="nw">kiểm chứng</span><br />thông tin</li>
+          </ul>
+        </div>
+        <div class="why-card top-accent-red">
+          <div class="why-head">Chưa hiểu câu hỏi <span class="nw">thực tế</span></div>
+          <div class="why-pill">Từ chối 100% câu không dấu</div>
+          <ul class="clean" style="gap: 14px;">
+            <li style="font-size: 21px;">Không hiểu câu không dấu,<br />viết tắt học vụ</li>
+            <li style="font-size: 21px;">Hỏi nối tiếp dễ mất <span class="nw">ngữ cảnh</span>,<br />lệch khóa, ngành</li>
+          </ul>
+        </div>
+        <div class="why-card top-accent-dark">
+          <div class="why-head">Phản hồi chậm &amp; <span class="nw">dễ sai sót</span></div>
+          <div class="why-pill">Chờ 4,14 s mới hiện chữ</div>
+          <ul class="clean" style="gap: 14px;">
+            <li style="font-size: 21px;">Thời gian chờ câu trả lời đầu<br />còn chậm</li>
+            <li style="font-size: 21px;">Nhiều câu trả lời <span class="nw">chung chung</span><br />hoặc lỗi hiển thị</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">03</div>
+  </section>
+
+  <!-- SLIDE 4: ĐIỂM MỚI & TRỌNG TÂM -->
+  <section class="slide">
+    <div class="deco-tr"></div>
+    <h2 class="s-title">ĐIỂM MỚI &amp; TRỌNG TÂM ĐỀ TÀI</h2>
+    <div class="s-body">
+      <div class="focus-grid">
+        <div class="focus-card top-accent-red">
+          <div class="focus-idx">01</div>
+          <h3>Hiểu tiếng Việt tự nhiên</h3>
+          <ul class="clean">
+            <li>Chuẩn hóa không dấu, mở rộng viết tắt học vụ</li>
+            <li>Viết lại câu nối tiếp thành câu độc lập</li>
+          </ul>
+        </div>
+        <div class="focus-card hero-crimson">
+          <div class="focus-idx">02</div>
+          <h3>Truy xuất lai &amp; Xếp hạng lại</h3>
+          <ul class="clean">
+            <li>Chia đoạn theo Điều, Khoản (Parent-Child)</li>
+            <li>Kết hợp BM25 + pgvector (RRF)<br />và <span class="nw">Cross-Encoder</span></li>
+          </ul>
+        </div>
+        <div class="focus-card top-accent-dark">
+          <div class="focus-idx">03</div>
+          <h3>Kiểm soát ảo giác &amp; Phiên bản</h3>
+          <ul class="clean">
+            <li>Ngưỡng căn cứ từ chối khi thiếu dữ liệu</li>
+            <li>Đổi phiên bản tự ngừng bản cũ &amp; hủy cache</li>
+          </ul>
+        </div>
+        <div class="focus-card hero-dark">
+          <div class="focus-idx">04</div>
+          <h3>Nhúng trực tiếp trên Mobile</h3>
+          <ul class="clean">
+            <li>Khung chat WebView nhúng<br />trong ứng dụng của trường</li>
+            <li>Truyền danh tính qua chữ ký<br /><span class="nw">HMAC-SHA256</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">04</div>
+  </section>
+
+  <!-- SLIDE 5: CÔNG NGHỆ SỬ DỤNG (LOGO VECTOR SVG) -->
+  <section class="slide">
+    <div class="deco-tr"></div>
+    <h2 class="s-title">CÔNG NGHỆ SỬ DỤNG</h2>
+    <div class="s-body">
+      <div class="tech-grid">
+        <!-- React + TypeScript -->
+        <div class="tech-card">
+          <div class="tech-logos">
+            <svg width="70" height="70" viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="5.5" fill="#087EA4"/>
+              <g fill="none" stroke="#087EA4" stroke-width="3">
+                <ellipse cx="32" cy="32" rx="26" ry="10.5"/>
+                <ellipse cx="32" cy="32" rx="26" ry="10.5" transform="rotate(60 32 32)"/>
+                <ellipse cx="32" cy="32" rx="26" ry="10.5" transform="rotate(120 32 32)"/>
+              </g>
+            </svg>
+            <svg width="62" height="62" viewBox="0 0 64 64">
+              <rect x="4" y="4" width="56" height="56" rx="10" fill="#3178C6"/>
+              <text x="35" y="48" text-anchor="middle" font-family="Inter" font-size="30" font-weight="800" fill="#FFFFFF">TS</text>
+            </svg>
+          </div>
+          <div class="tech-name">React + TypeScript</div>
+          <div class="tech-role">Khung chat &amp; Trang quản trị</div>
+        </div>
+
+        <!-- Expo WebView -->
+        <div class="tech-card">
+          <div class="tech-logos">
+            <svg width="70" height="70" viewBox="0 0 64 64">
+              <rect x="4" y="4" width="56" height="56" rx="14" fill="#1C1B1A"/>
+              <path d="M16 46 L29.5 19 C30.6 16.8 33.4 16.8 34.5 19 L48 46 L40.5 46 L32 28.5 L23.5 46 Z" fill="#FFFFFF"/>
+            </svg>
+          </div>
+          <div class="tech-name">Expo WebView</div>
+          <div class="tech-role">Ứng dụng vỏ di động</div>
+        </div>
+
+        <!-- FastAPI -->
+        <div class="tech-card">
+          <div class="tech-logos">
+            <svg width="70" height="70" viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="28" fill="#009688"/>
+              <path d="M35.5 13 L18 35.5 L30.5 35.5 L28.5 51 L46 28.5 L33.5 28.5 Z" fill="#FFFFFF"/>
+            </svg>
+          </div>
+          <div class="tech-name">FastAPI (Python)</div>
+          <div class="tech-role">API Backend &amp; Streaming</div>
+        </div>
+
+        <!-- PostgreSQL + pgvector -->
+        <div class="tech-card">
+          <div class="tech-logos">
+            <svg width="70" height="70" viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="28" fill="#336791"/>
+              <ellipse cx="32" cy="21" rx="16" ry="6" fill="none" stroke="#FFFFFF" stroke-width="2.8"/>
+              <path d="M16 21 V42 C16 45.5 23.2 48 32 48 C40.8 48 48 45.5 48 42 V21" fill="none" stroke="#FFFFFF" stroke-width="2.8"/>
+              <path d="M16 31.5 C16 35 23.2 37.5 32 37.5 C40.8 37.5 48 35 48 31.5" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>
+            </svg>
+            <svg width="64" height="64" viewBox="0 0 64 64">
+              <rect x="4" y="4" width="56" height="56" rx="12" fill="#EEF4FA" stroke="#336791" stroke-width="2.5"/>
+              <circle cx="20" cy="44" r="5" fill="#336791"/>
+              <circle cx="44" cy="20" r="5" fill="#8F1D1A"/>
+              <circle cx="44" cy="42" r="4.5" fill="#087EA4"/>
+              <circle cx="22" cy="22" r="4.5" fill="#D97757"/>
+              <line x1="20" y1="44" x2="44" y2="20" stroke="#336791" stroke-width="2.5"/>
+              <line x1="22" y1="22" x2="44" y2="20" stroke="#8F1D1A" stroke-width="2" stroke-dasharray="3 3"/>
+              <line x1="20" y1="44" x2="44" y2="42" stroke="#087EA4" stroke-width="2" stroke-dasharray="3 3"/>
+            </svg>
+          </div>
+          <div class="tech-name">PostgreSQL + pgvector</div>
+          <div class="tech-role">CSDL quan hệ &amp; Vector HNSW</div>
+        </div>
+
+        <!-- Docling & LlamaParse -->
+        <div class="tech-card">
+          <div class="tech-logos">
+            <svg width="70" height="70" viewBox="0 0 64 64">
+              <rect x="10" y="6" width="38" height="52" rx="6" fill="#FCF1F0" stroke="#8F1D1A" stroke-width="3"/>
+              <line x1="18" y1="20" x2="40" y2="20" stroke="#8F1D1A" stroke-width="3" stroke-linecap="round"/>
+              <line x1="18" y1="30" x2="38" y2="30" stroke="#D97757" stroke-width="3" stroke-linecap="round"/>
+              <line x1="18" y1="40" x2="32" y2="40" stroke="#8F1D1A" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="45" cy="45" r="12" fill="#8F1D1A"/>
+              <path d="M40 45 L44 49 L51 41" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="tech-name">Docling &amp; LlamaParse</div>
+          <div class="tech-role">Trích xuất PDF, DOCX &amp; OCR</div>
+        </div>
+
+        <!-- GPT-4o-mini & Qwen3 -->
+        <div class="tech-card">
+          <div class="tech-logos">
+            <svg width="66" height="66" viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="28" fill="#10A37F"/>
+              <polygon points="32,14 47.5,23 47.5,41 32,50 16.5,41 16.5,23" fill="none" stroke="#FFFFFF" stroke-width="3"/>
+              <circle cx="32" cy="32" r="6" fill="#FFFFFF"/>
+              <line x1="32" y1="14" x2="32" y2="26" stroke="#FFFFFF" stroke-width="2.5"/>
+              <line x1="47.5" y1="41" x2="37" y2="35" stroke="#FFFFFF" stroke-width="2.5"/>
+              <line x1="16.5" y1="41" x2="27" y2="35" stroke="#FFFFFF" stroke-width="2.5"/>
+            </svg>
+            <svg width="66" height="66" viewBox="0 0 64 64">
+              <rect x="4" y="4" width="56" height="56" rx="14" fill="#6366F1"/>
+              <path d="M32 13 L36.8 27.2 L51 32 L36.8 36.8 L32 51 L27.2 36.8 L13 32 L27.2 27.2 Z" fill="#FFFFFF"/>
+            </svg>
+          </div>
+          <div class="tech-name">GPT-4o-mini · Qwen3</div>
+          <div class="tech-role">LLM, Embedding &amp; Reranker</div>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">05</div>
+  </section>
+
+  <!-- SLIDE 6: BIỂU ĐỒ USE CASE TỔNG QUAN (VISUAL PARADIGM) -->
+  <section class="slide slide-visual">
+    <div class="deco-tr"></div>
+    <h2 class="s-title" style="margin-bottom: 12px;">BIỂU ĐỒ USE CASE TỔNG QUAN</h2>
+    <div class="s-body">
+      <div class="diagram-full">
+        <img src="assets/uc-vp.png" alt="Biểu đồ Use Case tổng quan" />
+      </div>
+    </div>
+    <div class="pg-num">06</div>
+  </section>
+
+  <!-- SLIDE 7: KIẾN TRÚC TỔNG THỂ HỆ THỐNG (VISUAL PARADIGM) -->
+  <section class="slide slide-visual">
+    <div class="deco-tr"></div>
+    <h2 class="s-title" style="margin-bottom: 12px;">KIẾN TRÚC TỔNG THỂ HỆ THỐNG</h2>
+    <div class="s-body">
+      <div class="diagram-full">
+        <img src="assets/arch-vp.png" alt="Kiến trúc tổng thể hệ thống" />
+      </div>
+    </div>
+    <div class="pg-num">07</div>
+  </section>
+
+  <!-- SLIDE 8: LUỒNG XỬ LÝ & THUẬT TOÁN RAG CẢI TIẾN (100% VECTOR SVG) -->
+  <section class="slide slide-visual">
+    <div class="deco-tr"></div>
+    <h2 class="s-title" style="margin-bottom: 12px;">LUỒNG XỬ LÝ &amp; THUẬT TOÁN RAG CẢI TIẾN</h2>
+    <div class="s-body">
+      <div class="diagram-full" style="padding: 8px 10px;">
+        <svg viewBox="0 0 1200 560" width="100%" height="100%" style="display:block;">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#4B4641"/>
+            </marker>
+            <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#8F1D1A"/>
+            </marker>
+          </defs>
+
+          <!-- Band labels -->
+          <text x="16" y="22" font-family="Inter" font-size="14" font-weight="800" fill="#5E5852" letter-spacing="0.06em">GIAI ĐOẠN 1: TIẾP NHẬN, KIỂM SOÁT ĐẦU VÀO &amp; BỘ NHỚ ĐỆM</text>
+          <text x="206" y="272" font-family="Inter" font-size="14" font-weight="800" fill="#8F1D1A" letter-spacing="0.06em">GIAI ĐOẠN 2: TRUY XUẤT LAI, XẾP HẠNG LẠI &amp; SINH CÂU TRẢ LỜI</text>
+
+          <!-- ROW 1 -->
+          <!-- (1) Input -->
+          <rect x="16" y="38" width="204" height="88" rx="14" fill="#FFFFFF" stroke="#1C1B1A" stroke-width="2"/>
+          <text x="118" y="73" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">(1) Câu hỏi</text>
+          <text x="118" y="99" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="600" fill="#5E5852">+ Lịch sử hội thoại</text>
+
+          <line x1="220" y1="82" x2="254" y2="82" stroke="#4B4641" stroke-width="2.4" marker-end="url(#arr)"/>
+
+          <!-- (2) Normalize & Rewrite -->
+          <rect x="258" y="38" width="218" height="88" rx="14" fill="#FFFFFF" stroke="#1C1B1A" stroke-width="2"/>
+          <text x="367" y="73" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">(2) Chuẩn hóa</text>
+          <text x="367" y="99" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="600" fill="#5E5852">Viết lại câu nối tiếp</text>
+
+          <line x1="476" y1="82" x2="510" y2="82" stroke="#4B4641" stroke-width="2.4" marker-end="url(#arr)"/>
+
+          <!-- (3) Guardrail decision -->
+          <rect x="514" y="34" width="256" height="96" rx="16" fill="#F4F1EC" stroke="#5E5852" stroke-width="2"/>
+          <text x="642" y="73" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">(3) Ngoài phạm vi</text>
+          <text x="642" y="99" text-anchor="middle" font-family="Inter" font-size="16" font-weight="700" fill="#1C1B1A">hoặc chèn lệnh?</text>
+
+          <!-- (3) Yes -> Reject -->
+          <line x1="642" y1="130" x2="642" y2="168" stroke="#4B4641" stroke-width="2.2" marker-end="url(#arr)"/>
+          <text x="652" y="154" font-family="Inter" font-size="14.5" font-weight="800" fill="#5E5852">Có</text>
+          <rect x="544" y="172" width="196" height="52" rx="12" fill="#FFFFFF" stroke="#8F1D1A" stroke-width="2"/>
+          <text x="642" y="204" text-anchor="middle" font-family="Inter" font-size="16" font-weight="800" fill="#8F1D1A">Từ chối ngay</text>
+
+          <!-- (3) No -> (4) -->
+          <line x1="770" y1="82" x2="846" y2="82" stroke="#4B4641" stroke-width="2.4" marker-end="url(#arr)"/>
+          <text x="808" y="72" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#2F2C29">Không</text>
+
+          <!-- (4) Cache decision -->
+          <rect x="850" y="34" width="268" height="96" rx="16" fill="#F4F1EC" stroke="#5E5852" stroke-width="2"/>
+          <text x="984" y="73" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">(4) Bộ nhớ đệm có</text>
+          <text x="984" y="99" text-anchor="middle" font-family="Inter" font-size="16" font-weight="700" fill="#1C1B1A">câu trả lời còn hạn?</text>
+
+          <!-- (4) Yes -> Read Cache -->
+          <line x1="1038" y1="130" x2="1038" y2="168" stroke="#4B4641" stroke-width="2.2" marker-end="url(#arr)"/>
+          <text x="1048" y="154" font-family="Inter" font-size="14.5" font-weight="800" fill="#5E5852">Có</text>
+          <rect x="932" y="172" width="212" height="52" rx="12" fill="#1C1B1A"/>
+          <text x="1038" y="204" text-anchor="middle" font-family="Inter" font-size="16" font-weight="800" fill="#FFFFFF">Đọc từ bộ nhớ đệm</text>
+
+          <!-- Connector from (4) Chưa có -> Row 2 (5) -->
+          <path d="M 900 130 L 900 246 L 178 246 L 178 282" fill="none" stroke="#8F1D1A" stroke-width="2.6" marker-end="url(#arr-red)"/>
+          <rect x="804" y="140" width="84" height="24" rx="6" fill="#FFFFFF"/>
+          <text x="846" y="157" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">Chưa có</text>
+
+          <!-- ROW 2 -->
+          <!-- (5) Hybrid Retrieval Box -->
+          <rect x="16" y="286" width="326" height="222" rx="16" fill="#FCF3F2" stroke="#8F1D1A" stroke-width="2.4"/>
+          <text x="179" y="316" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#8F1D1A">(5) Truy xuất lai (bỏ hết hạn)</text>
+
+          <rect x="32" y="332" width="138" height="66" rx="10" fill="#FFFFFF" stroke="#1C1B1A" stroke-width="1.8"/>
+          <text x="101" y="361" text-anchor="middle" font-family="Inter" font-size="16" font-weight="800" fill="#1C1B1A">BM25</text>
+          <text x="101" y="384" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="600" fill="#5E5852">Tách từ TV</text>
+
+          <rect x="188" y="332" width="138" height="66" rx="10" fill="#FFFFFF" stroke="#1C1B1A" stroke-width="1.8"/>
+          <text x="257" y="361" text-anchor="middle" font-family="Inter" font-size="16" font-weight="800" fill="#1C1B1A">pgvector</text>
+          <text x="257" y="384" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="600" fill="#5E5852">Chỉ mục HNSW</text>
+
+          <line x1="101" y1="398" x2="144" y2="430" stroke="#4B4641" stroke-width="2" marker-end="url(#arr)"/>
+          <line x1="257" y1="398" x2="214" y2="430" stroke="#4B4641" stroke-width="2" marker-end="url(#arr)"/>
+
+          <rect x="64" y="434" width="230" height="56" rx="10" fill="#8F1D1A"/>
+          <text x="179" y="468" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#FFFFFF">Hợp nhất bằng RRF</text>
+
+          <!-- Arrow (5) -> (6) -->
+          <line x1="342" y1="397" x2="376" y2="397" stroke="#8F1D1A" stroke-width="2.4" marker-end="url(#arr-red)"/>
+
+          <!-- (6) Cross-Encoder -->
+          <rect x="380" y="338" width="194" height="118" rx="14" fill="#FFFFFF" stroke="#8F1D1A" stroke-width="2.4"/>
+          <text x="477" y="373" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#8F1D1A">(6) Cross-Encoder</text>
+          <text x="477" y="400" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="600" fill="#2F2C29">Chấm lại từng cặp</text>
+          <text x="477" y="424" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="700" fill="#1C1B1A">Giữ top-k đoạn</text>
+
+          <!-- Arrow (6) -> (7) -->
+          <line x1="574" y1="397" x2="608" y2="397" stroke="#4B4641" stroke-width="2.4" marker-end="url(#arr)"/>
+
+          <!-- (7) Confidence gate -->
+          <rect x="612" y="346" width="166" height="102" rx="16" fill="#F4F1EC" stroke="#5E5852" stroke-width="2"/>
+          <text x="695" y="388" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">(7) Đủ</text>
+          <text x="695" y="414" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">căn cứ?</text>
+
+          <!-- (7) No -> Refuse + dept -->
+          <line x1="695" y1="448" x2="695" y2="484" stroke="#4B4641" stroke-width="2.2" marker-end="url(#arr)"/>
+          <text x="706" y="472" font-family="Inter" font-size="14.5" font-weight="800" fill="#5E5852">Không</text>
+          <rect x="562" y="488" width="266" height="54" rx="12" fill="#FFFFFF" stroke="#8F1D1A" stroke-width="2"/>
+          <text x="695" y="521" text-anchor="middle" font-family="Inter" font-size="16" font-weight="800" fill="#8F1D1A">Từ chối &amp; chỉ phòng ban</text>
+
+          <!-- (7) Yes -> (8) -->
+          <line x1="778" y1="397" x2="824" y2="397" stroke="#4B4641" stroke-width="2.4" marker-end="url(#arr)"/>
+          <text x="801" y="387" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#1C1B1A">Đủ</text>
+
+          <!-- (8) LLM -->
+          <rect x="828" y="338" width="164" height="118" rx="14" fill="#FFFFFF" stroke="#1C1B1A" stroke-width="2.2"/>
+          <text x="910" y="373" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">(8) LLM sinh</text>
+          <text x="910" y="400" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="600" fill="#5E5852">Câu trả lời</text>
+          <text x="910" y="424" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="700" fill="#8F1D1A">+ Trích dẫn, gợi ý</text>
+
+          <!-- Arrow (8) -> (9-10) -->
+          <line x1="992" y1="397" x2="1022" y2="397" stroke="#8F1D1A" stroke-width="2.4" marker-end="url(#arr-red)"/>
+
+          <!-- (9-10) Stream & Save -->
+          <rect x="1026" y="332" width="160" height="130" rx="14" fill="#8F1D1A"/>
+          <text x="1106" y="368" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#FFFFFF">(9) Stream dần</text>
+          <text x="1106" y="396" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="600" fill="#FCEAE8">NDJSON về UI</text>
+          <text x="1106" y="426" text-anchor="middle" font-family="Inter" font-size="16" font-weight="800" fill="#FFFFFF">(10) Lưu CSDL</text>
+          <text x="1106" y="448" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="600" fill="#FCEAE8">&amp; Bộ nhớ đệm</text>
+        </svg>
+      </div>
+    </div>
+    <div class="pg-num">08</div>
+  </section>
+
+  <!-- SLIDE 9: SƠ ĐỒ CƠ SỞ DỮ LIỆU (VISUAL PARADIGM) -->
+  <section class="slide slide-visual">
+    <div class="deco-tr"></div>
+    <h2 class="s-title" style="margin-bottom: 12px;">SƠ ĐỒ CƠ SỞ DỮ LIỆU</h2>
+    <div class="s-body">
+      <div class="diagram-full">
+        <img src="assets/erd-vp.png" alt="Sơ đồ cơ sở dữ liệu 14 bảng" />
+      </div>
+    </div>
+    <div class="pg-num">09</div>
+  </section>
+
+  <!-- SLIDE 10: KẾT QUẢ THỰC NGHIỆM 1 -->
+  <section class="slide">
+    <div class="deco-tr"></div>
+    <h2 class="s-title">KẾT QUẢ THỰC NGHIỆM: SO VỚI RAG CƠ BẢN</h2>
+    <div class="s-body">
+      <div class="eval1-layout">
+        <div class="card" style="padding: 16px 20px; display: flex; flex-direction: column;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <span style="font-size:19px; font-weight:800;">Đánh giá trên 152 câu Sổ tay D26 (%)</span>
+            <div style="display:flex; gap:18px; font-size:16.5px; font-weight:700;">
+              <span style="display:flex; align-items:center; gap:7px;"><span style="width:15px;height:15px;border-radius:3px;background:#C5BEB7;display:inline-block;"></span>RAG cơ bản</span>
+              <span style="display:flex; align-items:center; gap:7px;"><span style="width:15px;height:15px;border-radius:3px;background:#8F1D1A;display:inline-block;"></span>RAG cải tiến</span>
+            </div>
+          </div>
+          <svg viewBox="0 0 760 405" width="100%" style="flex:1;">
+            <g stroke="#ECE8E4" stroke-width="1">
+              <line x1="56" y1="344" x2="748" y2="344" stroke="#D5CFC9" stroke-width="2"/>
+              <line x1="56" y1="292" x2="748" y2="292" stroke-dasharray="4 4"/>
+              <line x1="56" y1="240" x2="748" y2="240" stroke-dasharray="4 4"/>
+              <line x1="56" y1="188" x2="748" y2="188" stroke-dasharray="4 4"/>
+              <line x1="56" y1="136" x2="748" y2="136" stroke-dasharray="4 4"/>
+              <line x1="56" y1="84"  x2="748" y2="84"  stroke-dasharray="4 4"/>
+            </g>
+            <g font-family="Inter" font-size="15.5" font-weight="700" fill="#625C56" text-anchor="end">
+              <text x="48" y="349">0%</text><text x="48" y="297">20%</text><text x="48" y="245">40%</text>
+              <text x="48" y="193">60%</text><text x="48" y="141">80%</text><text x="48" y="89">100%</text>
+            </g>
+
+            <!-- hit@1 -->
+            <rect x="72" y="190" width="38" height="154" rx="6" fill="#C5BEB7"/>
+            <text x="91" y="180" text-anchor="middle" font-family="Inter" font-size="15" font-weight="700" fill="#4B4641">59,3</text>
+            <rect x="114" y="119" width="38" height="225" rx="6" fill="#8F1D1A"/>
+            <text x="133" y="109" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">86,7</text>
+            <rect x="74" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
+            <text x="112" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+27,4%</text>
+            <text x="112" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">hit@1</text>
+
+            <!-- hit@4 -->
+            <rect x="186" y="125" width="38" height="219" rx="6" fill="#C5BEB7"/>
+            <text x="205" y="115" text-anchor="middle" font-family="Inter" font-size="15" font-weight="700" fill="#4B4641">84,1</text>
+            <rect x="228" y="86" width="38" height="258" rx="6" fill="#8F1D1A"/>
+            <text x="247" y="76" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">99,1</text>
+            <rect x="188" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
+            <text x="226" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+15,0%</text>
+            <text x="226" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">hit@4</text>
+
+            <!-- MRR -->
+            <rect x="300" y="161" width="38" height="183" rx="6" fill="#C5BEB7"/>
+            <text x="319" y="151" text-anchor="middle" font-family="Inter" font-size="15" font-weight="700" fill="#4B4641">70,2</text>
+            <rect x="342" y="104" width="38" height="240" rx="6" fill="#8F1D1A"/>
+            <text x="361" y="94" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">92,3</text>
+            <rect x="302" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
+            <text x="340" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+22,1%</text>
+            <text x="340" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">MRR</text>
+
+            <!-- Ctx Prec -->
+            <rect x="414" y="160" width="38" height="184" rx="6" fill="#C5BEB7"/>
+            <text x="433" y="150" text-anchor="middle" font-family="Inter" font-size="15" font-weight="700" fill="#4B4641">70,8</text>
+            <rect x="456" y="106" width="38" height="238" rx="6" fill="#8F1D1A"/>
+            <text x="475" y="96" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">91,5</text>
+            <rect x="416" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
+            <text x="454" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+20,7%</text>
+            <text x="454" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">Ctx Prec</text>
+
+            <!-- Ctx Recall -->
+            <rect x="528" y="128" width="38" height="216" rx="6" fill="#C5BEB7"/>
+            <text x="547" y="118" text-anchor="middle" font-family="Inter" font-size="15" font-weight="700" fill="#4B4641">83,2</text>
+            <rect x="570" y="94" width="38" height="250" rx="6" fill="#8F1D1A"/>
+            <text x="589" y="84" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">96,3</text>
+            <rect x="530" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
+            <text x="568" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+13,2%</text>
+            <text x="568" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">Ctx Recall</text>
+
+            <!-- Faithfulness -->
+            <rect x="642" y="128" width="38" height="216" rx="6" fill="#C5BEB7"/>
+            <text x="661" y="118" text-anchor="middle" font-family="Inter" font-size="15" font-weight="700" fill="#4B4641">82,9</text>
+            <rect x="684" y="112" width="38" height="232" rx="6" fill="#8F1D1A"/>
+            <text x="703" y="102" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">89,3</text>
+            <rect x="646" y="14" width="72" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
+            <text x="682" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+6,4%</text>
+            <text x="682" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">Faithful.</text>
+          </svg>
+        </div>
+
+        <div class="kpi-stack">
+          <div class="kpi-card hero-crimson">
+            <div class="kpi-big" style="color: #FFFFFF;">+27,4%</div>
+            <div class="kpi-lbl" style="color: rgba(255,255,255,0.92);">Tăng ở vị trí đầu (hit@1)</div>
+          </div>
+          <div class="kpi-card" style="background: var(--surface);">
+            <div class="kpi-big">100%</div>
+            <div class="kpi-lbl">Câu trả lời có trích dẫn hợp lệ</div>
+          </div>
+          <div class="kpi-card" style="background: var(--surface);">
+            <div class="kpi-big" style="color: var(--ink);">0 câu</div>
+            <div class="kpi-lbl">Suy giảm so với RAG cơ bản</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">10</div>
+  </section>
+
+  <!-- SLIDE 11: TỐC ĐỘ, NGƯỠNG CĂN CỨ & KIỂM THỬ -->
+  <section class="slide">
+    <div class="deco-tr"></div>
+    <h2 class="s-title">TỐC ĐỘ, NGƯỠNG CĂN CỨ &amp; KIỂM THỬ</h2>
+    <div class="s-body">
+      <div class="grid-2x2">
+        <div class="card top-accent-dark" style="display:flex; flex-direction:column; justify-content:center;">
+          <div style="font-size:23px; font-weight:800; color:var(--ink); margin-bottom:14px;">Ngưỡng căn cứ (tập kiểm tra)</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+            <div style="background:var(--surface-soft); border-radius:12px; padding:16px 18px;">
+              <div style="font-size:46px; font-weight:800; color:var(--brand); line-height:1;">2,7%</div>
+              <div style="font-size:19px; font-weight:700; margin-top:8px;">Từ chối nhầm</div>
+            </div>
+            <div style="background:var(--surface-soft); border-radius:12px; padding:16px 18px;">
+              <div style="font-size:46px; font-weight:800; color:var(--ink); line-height:1;">69,6%</div>
+              <div style="font-size:19px; font-weight:700; margin-top:8px;">Từ chối đúng</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card top-accent-red" style="display:flex; flex-direction:column; justify-content:center;">
+          <div style="font-size:23px; font-weight:800; color:var(--ink); margin-bottom:4px;">Phân rã độ trễ trung vị (p50)</div>
+          <div class="bar-row"><span>Truy xuất lai</span><div class="bar-track"><div class="bar-fill" style="width:53%; background:#6B655F;"></div></div><span style="text-align:right;">649 ms</span></div>
+          <div class="bar-row"><span>Rerank (API)</span><div class="bar-track"><div class="bar-fill" style="width:64%; background:var(--brand);"></div></div><span style="text-align:right; color:var(--brand);">777 ms</span></div>
+          <div class="bar-row"><span>LLM token đầu</span><div class="bar-track"><div class="bar-fill" style="width:60%; background:#4B4641;"></div></div><span style="text-align:right;">726 ms</span></div>
+          <div class="bar-row"><span>LLM sinh xong</span><div class="bar-track"><div class="bar-fill" style="width:100%; background:#1C1B1A;"></div></div><span style="text-align:right;">1 218 ms</span></div>
+        </div>
+
+        <div class="card hero-crimson" style="display:flex; flex-direction:column; justify-content:center;">
+          <div style="font-size:23px; font-weight:800; color:#FFFFFF; margin-bottom:14px;">So với PTIT S-Link</div>
+          <ul class="clean" style="gap:14px;">
+            <li><strong>Trích dẫn nguồn:</strong> 100% so với 0/48 câu</li>
+            <li><strong>TTFT (10 câu):</strong> 3,04 s so với 4,14 s</li>
+          </ul>
+        </div>
+
+        <div class="card top-accent-dark" style="display:flex; flex-direction:column; justify-content:center;">
+          <div style="font-size:23px; font-weight:800; color:var(--ink); margin-bottom:14px;">Kiểm thử hệ thống</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+            <div style="background:var(--surface-soft); border-radius:12px; padding:16px 18px;">
+              <div style="font-size:46px; font-weight:800; color:var(--brand); line-height:1;">12 / 13</div>
+              <div style="font-size:19px; font-weight:700; margin-top:8px;">Ca chức năng đạt</div>
+            </div>
+            <div style="background:var(--surface-soft); border-radius:12px; padding:16px 18px;">
+              <div style="font-size:46px; font-weight:800; color:var(--ink); line-height:1;">2 909</div>
+              <div style="font-size:19px; font-weight:700; margin-top:8px;">Ca test tự động</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">11</div>
+  </section>
+
+  <!-- SLIDE 12: GIAO DIỆN ỨNG DỤNG VỎ MOBILE WEBVIEW (PHÓNG TO) -->
+  <section class="slide" style="padding: 20px 30px 18px 30px;">
+    <div class="deco-tr"></div>
+    <h2 class="s-title center" style="font-size: 36px; margin-bottom: 8px;">GIAO DIỆN ỨNG DỤNG VỎ MOBILE WEBVIEW</h2>
+    <div class="s-body">
+      <div class="phones-duo" style="gap: 40px;">
+        <div class="phone-col" style="gap: 8px;">
+          <div class="shell-frame" style="height: 565px;"><img src="assets/shell-home-zoom.png" alt="Trang chủ ứng dụng vỏ" /></div>
+          <div class="phone-cap" style="font-size: 20px;">Trang chủ ứng dụng vỏ</div>
+        </div>
+
+        <svg width="64" height="28" viewBox="0 0 64 28">
+          <line x1="2" y1="14" x2="48" y2="14" stroke="#8F1D1A" stroke-width="3.5" stroke-dasharray="6 4"/>
+          <polygon points="46,5 62,14 46,23" fill="#8F1D1A"/>
+        </svg>
+
+        <div class="phone-col" style="gap: 8px;">
+          <div class="shell-frame" style="height: 565px;"><img src="assets/shell-chat-zoom.png" alt="Khung chat nhúng WebView" /></div>
+          <div class="phone-cap" style="font-size: 20px;">Khung chat nhúng tự đăng nhập</div>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">12</div>
+  </section>
+
+  <!-- SLIDE 13: GIAO DIỆN TRỢ LÝ HỎI ĐÁP TRÊN WEB (MỚI) -->
+  <section class="slide slide-visual">
+    <div class="deco-tr"></div>
+    <h2 class="s-title center" style="margin-bottom: 12px;">GIAO DIỆN TRỢ LÝ HỎI ĐÁP TRÊN WEB</h2>
+    <div class="s-body">
+      <div class="admin-full">
+        <img src="assets/web-chat.jpg" alt="Giao diện trợ lý hỏi đáp PTIT trên trình duyệt Web" />
+      </div>
+    </div>
+    <div class="pg-num">13</div>
+  </section>
+
+  <!-- SLIDE 14: GIAO DIỆN HỎI ĐÁP & TRÍCH DẪN SINH VIÊN (2 HÌNH LỚN PHÓNG TO) -->
+  <section class="slide" style="padding: 20px 30px 18px 30px;">
+    <div class="deco-tr"></div>
+    <h2 class="s-title center" style="font-size: 36px; margin-bottom: 8px;">GIAO DIỆN HỎI ĐÁP &amp; TRÍCH DẪN SINH VIÊN</h2>
+    <div class="s-body">
+      <div class="phones-duo" style="gap: 56px;">
+        <div class="phone-col" style="gap: 8px;">
+          <div class="phone-light"><img src="assets/m4-answer-zoom.png" alt="Trả lời có trích dẫn" /></div>
+          <div class="phone-cap" style="font-size: 20px;">Trả lời có trích dẫn</div>
+        </div>
+        <div class="phone-col" style="gap: 8px;">
+          <div class="phone-light"><img src="assets/m6-source-zoom.png" alt="Xem đoạn văn bản gốc" /></div>
+          <div class="phone-cap" style="font-size: 20px;">Xem đoạn văn bản gốc</div>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">14</div>
+  </section>
+
+  <!-- SLIDE 15: GIAO DIỆN QUẢN TRỊ TÀI LIỆU TRI THỨC (1 HÌNH DUY NHẤT) -->
+  <section class="slide slide-visual">
+    <div class="deco-tr"></div>
+    <h2 class="s-title center" style="margin-bottom: 12px;">GIAO DIỆN QUẢN TRỊ TÀI LIỆU TRI THỨC</h2>
+    <div class="s-body">
+      <div class="admin-full">
+        <img src="assets/a2-docs-crop.png" alt="Giao diện quản trị tài liệu tri thức" />
+      </div>
+    </div>
+    <div class="pg-num">15</div>
+  </section>
+
+  <!-- SLIDE 16: KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN -->
+  <section class="slide">
+    <div class="deco-tr"></div>
+    <h2 class="s-title">KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN</h2>
+    <div class="s-body">
+      <div class="concl-grid">
+        <div class="concl-col hero-crimson">
+          <div class="concl-h" style="color: #FFFFFF;">KẾT QUẢ</div>
+          <ul class="clean" style="gap:18px;">
+            <li>Hoàn thiện Web, Mobile WebView<br />và Trang quản trị</li>
+            <li>Nâng hit@1 lên 86,7% và<br />MRR lên 0,923</li>
+            <li>100% câu trả lời có<br />trích dẫn đoạn gốc</li>
+          </ul>
+        </div>
+        <div class="concl-col top-accent-dark">
+          <div class="concl-h" style="color: var(--ink);">HẠN CHẾ</div>
+          <ul class="clean" style="gap:18px;">
+            <li>TTFT 3,04 s còn chậm<br />do rerank qua API</li>
+            <li>Thực nghiệm mới tập trung<br />trên 1 tài liệu</li>
+            <li>Thao tác xóa tài liệu<br />chưa dùng <span class="nw">xóa mềm</span></li>
+          </ul>
+        </div>
+        <div class="concl-col top-accent-red">
+          <div class="concl-h">HƯỚNG PHÁT TRIỂN</div>
+          <ul class="clean" style="gap:18px;">
+            <li>Chạy Reranker cục bộ,<br />giảm TTFT dưới 2 giây</li>
+            <li>Mở rộng kho đa khóa, ngành<br />và đo ablation</li>
+            <li>Tích hợp <span class="nw">PTIT S-Link</span> và<br />tự cập nhật thông báo</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="pg-num">16</div>
+  </section>
+
+  <!-- SLIDE 17: CẢM ƠN -->
+  <section class="slide slide-end">
+    <div class="deco-tr"></div>
+    <div class="deco-bl"></div>
+    <img class="end-logo" src="assets/ptit-logo.png" alt="Logo PTIT" />
+    <div class="end-title">CẢM ƠN QUÝ THẦY CÔ<br />ĐÃ LẮNG NGHE!</div>
+    <div class="end-sub">Nhóm 5 rất mong nhận được ý kiến đóng góp từ Hội đồng.</div>
+  </section>
+
+</div>
+
+<div class="nav-hud" id="hud">
+  <button id="prevBtn" title="Slide trước">←</button>
+  <span id="counter">1 / 17</span>
+  <button id="nextBtn" title="Slide sau">→</button>
+  <button id="fsBtn" title="Toàn màn hình (F)">⛶</button>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const counter = document.getElementById('counter');
+  let cur = 0;
+
+  function fit() {
+    const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    slides.forEach(el => { el.style.transform = `scale(${s})`; });
+  }
+  function show(i) {
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((el, idx) => el.classList.toggle('active', idx === cur));
+    counter.textContent = `${cur + 1} / ${slides.length}`;
+  }
+
+  document.getElementById('prevBtn').onclick = () => show(cur - 1);
+  document.getElementById('nextBtn').onclick = () => show(cur + 1);
+  document.getElementById('fsBtn').onclick = () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  };
+  window.addEventListener('keydown', e => {
+    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); show(cur + 1); }
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); show(cur - 1); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key.toLowerCase() === 'f') document.getElementById('fsBtn').click();
+  });
+  window.addEventListener('resize', fit);
+  fit();
+  show(0);
+</script>
+</body>
+</html>
