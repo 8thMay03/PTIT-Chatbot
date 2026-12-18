@@ -120,6 +120,48 @@ def test_rerank_api_scores_search_text_with_section_header(api_settings, monkeyp
     assert ranked[0]["text"] == contexts[0]["text"]
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (
+            "Học viện PTIT có đào tạo trình độ tiến sĩ không?",
+            "Học viện Công nghệ Bưu chính Viễn thông (PTIT) có đào tạo trình độ tiến sĩ không?",
+        ),
+        ("ptit có đào tạo tiến sĩ không?", "Học viện Công nghệ Bưu chính Viễn thông (PTIT) có đào tạo tiến sĩ không?"),
+        ("Sinh viên trường PTIT đóng học phí ra sao?", "Sinh viên trường Học viện Công nghệ Bưu chính Viễn thông (PTIT) đóng học phí ra sao?"),
+        # Đã có tên đầy đủ, hoặc không nhắc PTIT: giữ nguyên.
+        (
+            "Học viện Công nghệ Bưu chính Viễn thông (PTIT) có đào tạo tiến sĩ không?",
+            "Học viện Công nghệ Bưu chính Viễn thông (PTIT) có đào tạo tiến sĩ không?",
+        ),
+        ("Học viện có đào tạo tiến sĩ không?", "Học viện có đào tạo tiến sĩ không?"),
+        # "PTIT" nằm trong một từ dài hơn (mã, địa chỉ email) không phải tên trường.
+        ("Gửi email tới ctsv@ptit.edu.vn được không?", "Gửi email tới ctsv@ptit.edu.vn được không?"),
+    ],
+)
+def test_expand_institution_alias(query, expected) -> None:
+    assert reranker_module.expand_institution_alias(query) == expected
+
+
+def test_rerank_api_scores_query_with_institution_full_name(api_settings, monkeypatch) -> None:
+    # Qwen3-Reranker chấm gần 0 đoạn không chứa đúng chữ "PTIT" (Sổ tay chỉ ghi "Học viện").
+    calls = _fake_post(monkeypatch, _response(json={"results": [{"index": 0, "relevance_score": 0.9}]}))
+
+    Reranker().rerank("Học viện PTIT có đào tạo tiến sĩ không?", _contexts(), top_k=1)
+
+    assert calls[0]["json"]["query"] == "Học viện Công nghệ Bưu chính Viễn thông (PTIT) có đào tạo tiến sĩ không?"
+
+
+def test_heuristic_rerank_keeps_original_query(monkeypatch) -> None:
+    # Heuristic chấm theo độ phủ từ: thêm tên đầy đủ sẽ đổi điểm của mọi đoạn nhắc "Học viện".
+    monkeypatch.setattr(reranker_module.settings, "reranker_provider", "heuristic")
+    contexts = _contexts()
+
+    ranked = Reranker().rerank("PTIT có ký túc xá không?", contexts, top_k=3)
+
+    assert ranked == heuristic_rerank("PTIT có ký túc xá không?", contexts, top_k=3)
+
+
 def test_rerank_api_without_key_sends_no_authorization(api_settings, monkeypatch) -> None:
     api_settings.reranker_api_key = None
     results = [

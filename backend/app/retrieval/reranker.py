@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -69,10 +70,12 @@ class Reranker:
 
         provider = settings.reranker_provider
         if provider == "cross-encoder" or provider in API_RERANK_PROVIDERS:
+            # Chỉ mô hình mới cần tên đầy đủ; heuristic chấm độ phủ từ nên giữ câu gốc.
+            model_query = expand_institution_alias(query)
             try:
                 if provider == "cross-encoder":
-                    return self._cross_encoder_rerank(query, contexts, top_k)
-                return self._api_rerank(query, contexts, top_k)
+                    return self._cross_encoder_rerank(model_query, contexts, top_k)
+                return self._api_rerank(model_query, contexts, top_k)
             except Exception as exc:
                 _log_fallback(provider, exc)
 
@@ -121,6 +124,22 @@ class Reranker:
             reranked.append(item)
         reranked.sort(key=lambda item: -item["rerank_score"])
         return reranked[:top_k]
+
+
+INSTITUTION_FULL_NAME = "Học viện Công nghệ Bưu chính Viễn thông"
+# "PTIT" đứng riêng (kèm "Học viện" phía trước nếu có); không khớp trong "ptit.edu.vn" hay mã dài hơn.
+_INSTITUTION_ALIAS_RE = re.compile(r"(?:\bhọc viện\s+)?(?<![\w@.])ptit(?![\w@]|\.\w)", re.IGNORECASE)
+
+
+def expand_institution_alias(query: str) -> str:
+    """Thay "PTIT" bằng "Học viện Công nghệ Bưu chính Viễn thông (PTIT)" trước khi reranker chấm.
+
+    Qwen3-Reranker coi "PTIT" là từ khóa phải khớp: đoạn Sổ tay chỉ ghi "Học viện" được 0.05
+    với "Học viện PTIT có đào tạo tiến sĩ không?" nhưng 0.99 khi bỏ chữ PTIT.
+    """
+    if INSTITUTION_FULL_NAME.casefold() in query.casefold():
+        return query
+    return _INSTITUTION_ALIAS_RE.sub(f"{INSTITUTION_FULL_NAME} (PTIT)", query)
 
 
 def rerank_document(context: dict) -> str:

@@ -6,11 +6,12 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
-REWRITE_SYSTEM_PROMPT = """Bạn chuyển câu hỏi tiếng Việt thành một truy vấn tìm kiếm tài liệu PTIT.
+REWRITE_SYSTEM_PROMPT = """Bạn chuyển câu hỏi tiếng Việt của sinh viên thành một truy vấn tìm kiếm trong tài liệu nội bộ của trường.
 Chỉ trả về một truy vấn duy nhất, không trả lời câu hỏi và không giải thích.
 Giữ nguyên tên riêng, mã môn, con số, mốc thời gian và thuật ngữ quan trọng.
 Mở rộng từ viết tắt khi chắc chắn và loại bỏ lời chào hoặc lời dẫn hội thoại.
-Truy vấn phải ngắn gọn, tự nhiên và có thể đứng độc lập."""
+Không thêm tên trường, tên đơn vị, từ viết tắt hay từ khóa không có trong câu hỏi hoặc lịch sử; giữ nguyên cách người hỏi gọi trường (ví dụ "Học viện", "trường").
+Giữ dạng câu hỏi; truy vấn phải ngắn gọn, tự nhiên và có thể đứng độc lập."""
 
 ABBREVIATIONS = {
     "đkhp": "đăng ký học phần",

@@ -114,3 +114,33 @@ def test_rewriter_with_llm_provider(monkeypatch) -> None:
 
     assert result == "truy vấn viết lại từ LLM"
 
+
+
+def test_llm_rewrite_prompt_forbids_adding_names_absent_from_the_question(monkeypatch) -> None:
+    # gpt-4o-mini viết "Học viện có..." thành "Học viện PTIT có..." để câu "đứng độc lập";
+    # reranker Qwen3 rồi chấm gần 0 mọi đoạn không chứa đúng chữ "PTIT".
+    from app.llm import BaseLLMProvider
+
+    captured: list[list[dict]] = []
+
+    class CapturingLLM(BaseLLMProvider):
+        def is_configured(self) -> bool:
+            return True
+
+        def generate(self, messages, **kwargs) -> str:
+            captured.append(messages)
+            return "Học viện có đào tạo trình độ tiến sĩ không"
+
+        def generate_stream(self, messages, **kwargs):
+            yield "unused"
+
+    monkeypatch.setattr("app.generation.query_rewriter.settings.query_rewrite_use_llm", True)
+    VietnameseQueryRewriter(llm_provider=CapturingLLM()).rewrite("Học viện có đào tạo trình độ tiến sĩ hay không?")
+
+    system_prompt = captured[0][0]["content"]
+    assert "Không thêm tên trường" in system_prompt
+    assert "Giữ dạng câu hỏi" in system_prompt
+    # Prompt nêu tên trường nào thì LLM chèn đúng tên đó vào truy vấn (đã thấy với cả "PTIT" lẫn
+    # tên đầy đủ), nên prompt không được gọi tên trường.
+    assert "PTIT" not in system_prompt
+    assert "Bưu chính Viễn thông" not in system_prompt
