@@ -7,6 +7,8 @@ import time
 import unicodedata
 import zipfile
 from collections.abc import AsyncIterator, Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -2194,6 +2196,16 @@ def _iter_chat_stream_events(
     stream_error: LLMStreamError | None = None
     ttft_ms: int | None = None
 
+    # Câu hỏi liên quan bốc từ tập để bốc của lượt; lời gọi sinh chạy nền song song với stream câu
+    # trả lời để `done` không phải chờ. Chỉ dùng kết quả khi câu trả lời được phán ANSWERED.
+    related_debug: dict[str, Any] = {}
+    related_future: Future[tuple[list[str], list[dict]]] | None = None
+    if retrieval["guardrail_allowed"] and retrieval["strong_context"]:
+        picked, ranks = _pick_related(retrieval.get("related_pool") or [], related_debug)
+        if picked:
+            related_question = retrieval.get("rewritten_query") or request.message
+            related_future = _submit_related_generation(related_question, picked, ranks, budget)
+
     generate_started = time.perf_counter()
     generate_step: dict[str, Any] = {"step": "generate", "status": "start", "detail": {}, "elapsed_ms": 0}
     yield _ndjson({"type": "step", **generate_step})
@@ -2254,7 +2266,6 @@ def _iter_chat_stream_events(
     state.steps_log.append(generate_step)
 
     raw_answer = "".join(state.deltas)
-    related_candidates: list[str] = []
     if stream_error is not None:
         # Phần text nửa vời chưa qua kiểm tra trích dẫn nên không được lưu.
         answer = ""
@@ -2274,16 +2285,7 @@ def _iter_chat_stream_events(
             sources = []
             state.sources = sources
         if answer_status == ANSWERED:
-            # Câu hỏi liên quan bốc từ tập để bốc của lượt rồi chạy thử sau `done`, chỉ câu đạt
-            # được phát. Ticket 02 sẽ chạy lời gọi sinh song song với stream câu trả lời.
-            related_debug: dict[str, Any] = {}
-            related_question = retrieval.get("rewritten_query") or request.message
-            related_candidates = _related_candidates(
-                related_question,
-                retrieval.get("related_pool") or [],
-                budget,
-                trace=related_debug,
-            )
+            # Câu hỏi liên quan đang sinh nền; chạy thử sau `done`, chỉ câu đạt được phát.
             if state.retrieval_debug is not None:
                 state.retrieval_debug = {**state.retrieval_debug, "related": related_debug}
             # QT5: khuyến cáo nối bằng code, thành delta nội dung cuối cùng trước `done`; cũng là
@@ -2292,6 +2294,10 @@ def _iter_chat_stream_events(
             if advisory:
                 answer += advisory
                 yield _ndjson({"type": "delta", "content": advisory})
+
+    if answer_status != ANSWERED:
+        # Câu trả lời bị thay, bị từ chối hoặc lỗi stream: bỏ kết quả sinh nền, không chạy thử.
+        related_future = None
 
     reasoning_text = "".join(state.reasoning_parts)
     assistant_metadata: dict[str, Any] = {
@@ -2323,7 +2329,7 @@ def _iter_chat_stream_events(
                 related_questions, cache_epochs,
             )
 
-    if not related_candidates:
+    if related_future is None:
         store_cache([])
     if stream_error is not None:
         # Event `error` là event kết thúc; client giữ phần text đã stream và
@@ -2339,13 +2345,13 @@ def _iter_chat_stream_events(
         "steps": state.steps_log,
         "answer_status": answer_status,
         "related_questions": [],
-        "related_pending": bool(related_candidates),
+        "related_pending": related_future is not None,
         "from_cache": False,
         "message_id": turn.assistant_message_id,
     })
-    if related_candidates:
-        yield from _verify_related(
-            turn, session_factory, request.message, answer, related_candidates, on_verified=store_cache
+    if related_future is not None:
+        yield from _verify_generated_related(
+            turn, session_factory, request.message, answer, related_future, on_verified=store_cache
         )
 
 
@@ -2360,23 +2366,85 @@ def _related_candidates(
     ``trace`` (nếu truyền vào) nhận khối ``retrieval_debug.related``: số đoạn trước lọc, số đoạn
     còn lại sau lọc/loại trùng, và các đoạn đã bốc kèm hạng gốc + câu hỏi ghép theo vị trí.
     """
+    picked, ranks = _pick_related(related_pool, trace)
+    if not picked:
+        return []
+    candidates, picked_trace = _generate_related(question, picked, ranks, budget)
+    if trace is not None:
+        trace["picked"] = picked_trace
+    return candidates
+
+
+def _pick_related(
+    related_pool: list[dict], trace: dict[str, Any] | None = None
+) -> tuple[list[dict], dict[int, int]]:
+    """Bốc đoạn để sinh câu hỏi liên quan, kèm hạng gốc theo ``id`` của đoạn.
+
+    Tắt chạy thử thì không bốc. ``trace`` nhận số đoạn trước lọc, sau lọc/loại trùng và
+    ``picked`` rỗng (điền sau khi sinh xong).
+    """
     pool = list(related_pool or [])
     eligible = eligible_related_chunks(pool)
     if trace is not None:
         trace.update({"pool_size": len(pool), "eligible": len(eligible), "picked": []})
     if not settings.related_check_enabled:
-        return []
+        return [], {}
     picked = pick_related_chunks(pool, settings.related_questions_count)
-    if not picked:
-        return []
+    return picked, {id(chunk): rank for rank, chunk in eligible}
+
+
+def _generate_related(
+    question: str, picked: list[dict], ranks: dict[int, int], budget: LLMBudget | None
+) -> tuple[list[str], list[dict]]:
+    """Sinh câu hỏi từ các đoạn đã bốc; trả câu hỏi và vết ``picked`` (ghép câu theo vị trí)."""
     candidates = generate_related_questions(question, picked, budget=budget)
-    if trace is not None:
-        ranks = {id(chunk): rank for rank, chunk in eligible}
-        trace["picked"] = [
-            {"chunk_id": chunk.get("chunk_id"), "rank": ranks[id(chunk)], "question": candidate}
-            for chunk, candidate in zip(picked, candidates)
-        ]
-    return candidates
+    picked_trace = [
+        {"chunk_id": chunk.get("chunk_id"), "rank": ranks.get(id(chunk)), "question": candidate}
+        for chunk, candidate in zip(picked, candidates)
+    ]
+    return candidates, picked_trace
+
+
+def _submit_related_generation(
+    question: str, picked: list[dict], ranks: dict[int, int], budget: LLMBudget | None
+) -> Future[tuple[list[str], list[dict]]]:
+    """Chạy ``_generate_related`` trong luồng nền; luồng tự kết thúc dù kết quả bị bỏ."""
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="related-generate")
+    try:
+        return executor.submit(_generate_related, question, picked, ranks, budget)
+    finally:
+        executor.shutdown(wait=False)
+
+
+def _verify_generated_related(
+    turn: _ChatTurn,
+    session_factory: Callable[[], Session],
+    question: str,
+    answer: str,
+    future: Future[tuple[list[str], list[dict]]],
+    on_verified: Callable[[list[str]], None] | None = None,
+) -> Iterator[str]:
+    """Sau `done`: chờ lời gọi sinh nền rồi chạy thử; cả hai dùng chung hạn chạy thử câu hỏi liên quan."""
+    deadline = time.monotonic() + settings.related_check_deadline_seconds
+    turn.release_slot()
+    try:
+        candidates, picked_trace = future.result(timeout=max(0.0, deadline - time.monotonic()))
+    except FutureTimeoutError:
+        logger.warning("chat %s: sinh câu hỏi liên quan quá hạn", turn.request_id)
+        candidates, picked_trace = [], []
+    except Exception:
+        logger.exception("chat %s: không sinh được câu hỏi liên quan", turn.request_id)
+        candidates, picked_trace = [], []
+    yield from _verify_related(
+        turn,
+        session_factory,
+        question,
+        answer,
+        candidates,
+        on_verified=on_verified,
+        deadline=deadline,
+        related_trace={"picked": picked_trace},
+    )
 
 
 def _related_answer_fn(session_factory: Callable[[], Session]):
@@ -2404,33 +2472,49 @@ def _verify_related(
     answer: str,
     candidates: list[str],
     on_verified: Callable[[list[str]], None] | None = None,
+    deadline: float | None = None,
+    related_trace: dict[str, Any] | None = None,
 ) -> Iterator[str]:
     """Sau `done`: chạy thử từng câu hỏi liên quan như câu kế tiếp rồi phát event `related`.
 
     Nhả chỗ chat trước khi chạy thử (câu trả lời đã lưu). Client ngắt ở lần `yield` thì generator
-    bị đóng và không ghi gì: tin nhắn không có câu hỏi liên quan.
+    bị đóng và không ghi gì: tin nhắn không có câu hỏi liên quan. ``deadline`` (mốc
+    ``time.monotonic``) là hạn đã tính từ trước; chạy thử chỉ dùng thời gian còn lại.
     """
     turn.release_slot()
-    try:
-        verified = check_related(
-            candidates,
-            history=related_history(turn.history, question, answer),
-            user_context=turn.user_context,
-            answer_fn=_related_answer_fn(session_factory),
-            session_factory=session_factory,
-            deadline_seconds=settings.related_check_deadline_seconds,
-        )
-    except Exception:
-        logger.exception("chat %s: không chạy thử được câu hỏi liên quan", turn.request_id)
-        verified = []
+    if deadline is None:
+        deadline = time.monotonic() + settings.related_check_deadline_seconds
+    remaining = deadline - time.monotonic()
+    verified: list[str] = []
+    if candidates and remaining > 0:
+        try:
+            verified = check_related(
+                candidates,
+                history=related_history(turn.history, question, answer),
+                user_context=turn.user_context,
+                answer_fn=_related_answer_fn(session_factory),
+                session_factory=session_factory,
+                deadline_seconds=remaining,
+            )
+        except Exception:
+            logger.exception("chat %s: không chạy thử được câu hỏi liên quan", turn.request_id)
+            verified = []
     yield _ndjson({"type": "related", "questions": verified})
-    _update_related_questions(session_factory, turn, verified)
+    _update_related_questions(session_factory, turn, verified, related_trace)
     if on_verified is not None:
         on_verified(verified)
 
 
-def _update_related_questions(session_factory: Callable[[], Session], turn: _ChatTurn, related: list[str]) -> None:
-    """Ghi câu hỏi liên quan đạt vào câu trả lời và bổ sung ``related.verified`` vào vết truy xuất."""
+def _update_related_questions(
+    session_factory: Callable[[], Session],
+    turn: _ChatTurn,
+    related: list[str],
+    related_trace: dict[str, Any] | None = None,
+) -> None:
+    """Ghi câu hỏi liên quan đạt vào câu trả lời và bổ sung ``related.verified`` vào vết truy xuất.
+
+    ``related_trace`` (nếu có) được gộp vào khối ``related``, ví dụ ``picked`` biết được sau khi sinh nền.
+    """
     try:
         with session_factory() as session:
             if related and turn.assistant_message_id is not None:
@@ -2445,7 +2529,7 @@ def _update_related_questions(session_factory: Callable[[], Session], turn: _Cha
                 if isinstance(related_debug, dict):
                     metadata["retrieval_debug"] = {
                         **retrieval_debug,
-                        "related": {**related_debug, "verified": list(related)},
+                        "related": {**related_debug, **(related_trace or {}), "verified": list(related)},
                     }
                     user_message.message_metadata = metadata
             session.commit()
