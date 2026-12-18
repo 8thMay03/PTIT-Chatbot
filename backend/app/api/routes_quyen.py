@@ -36,6 +36,8 @@ from app.db.models import (
 )
 from app.db.repositories import DatasetConflict, set_default_group
 from app.retrieval.bm25 import invalidate_bm25_cache
+from app.suggestions import store as suggestion_store
+from app.suggestions.verifier import STATUS_PASSED, STATUS_PENDING, popular_profile_results, suggestion_verifier
 
 router = APIRouter()
 
@@ -278,6 +280,24 @@ class SuggestedQuestionItem(BaseModel):
     is_active: bool
 
 
+class SuggestedQuestionCheck(BaseModel):
+    """Kết quả chạy thử của câu hỏi phổ biến với một hồ sơ (khóa, ngành rỗng = hồ sơ trống)."""
+
+    cohort: str | None
+    major: str | None
+    # answered / no_context / rejected / error / stale (đã cũ, chờ chạy lại) / None (chưa chạy)
+    status: str | None
+    checked_at: datetime | None
+
+
+class AdminSuggestedQuestionItem(SuggestedQuestionItem):
+    # pending = đang kiểm tra, passed = đạt, auto_hidden = tự ẩn (mọi câu hỏi gợi ý phải trả lời được).
+    check_status: str
+    check_reason: str | None = None
+    checked_at: datetime | None = None
+    checks: list[SuggestedQuestionCheck] = Field(default_factory=list)
+
+
 class SuggestedQuestionCreate(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     group_id: str | None = None
@@ -384,10 +404,35 @@ def _question_item(item: SuggestedQuestion, names: dict[str, str] | None = None)
     )
 
 
+def _admin_question_item(session: Session, item: SuggestedQuestion, names: dict[str, str]) -> AdminSuggestedQuestionItem:
+    return AdminSuggestedQuestionItem(
+        **_question_item(item, names).model_dump(),
+        check_status=item.check_status,
+        check_reason=item.check_reason,
+        checked_at=item.checked_at,
+        checks=[SuggestedQuestionCheck(**check) for check in popular_profile_results(session, item)],
+    )
+
+
+def _reset_check(session: Session, item: SuggestedQuestion) -> None:
+    """Đưa câu về trạng thái đang kiểm tra và bỏ mọi kết quả chạy thử cũ của nó."""
+    suggestion_store.delete_for_questions(session, [item.id])
+    item.check_status = STATUS_PENDING
+    item.check_reason = None
+    item.checked_at = None
+
+
 @router.get("/suggested-questions", response_model=list[SuggestedQuestionItem])
 def list_suggested_questions(limit: int = 4, group_id: str | None = None, session: Session = Depends(get_session)):
     cap = max(1, min(limit, 20))
-    rows = list(session.scalars(select(SuggestedQuestion).where(SuggestedQuestion.is_active.is_(True))))
+    # Chỉ câu đã chạy thử đạt với mọi hồ sơ mới được hiện cho sinh viên.
+    rows = list(
+        session.scalars(
+            select(SuggestedQuestion).where(
+                SuggestedQuestion.is_active.is_(True), SuggestedQuestion.check_status == STATUS_PASSED
+            )
+        )
+    )
     datasets = list(session.execute(select(Dataset.id, Dataset.name, Dataset.enabled)).all())
     enabled_names = {row.id: row.name for row in datasets if row.enabled}
     disabled_ids = {row.id for row in datasets if not row.enabled}
@@ -406,34 +451,77 @@ def count_suggested_question(question_id: str, session: Session = Depends(get_se
     return Response(status_code=204)
 
 
-@router.get("/admin/suggested-questions", response_model=list[SuggestedQuestionItem], dependencies=[Depends(require_admin)])
+@router.get("/admin/suggested-questions", response_model=list[AdminSuggestedQuestionItem], dependencies=[Depends(require_admin)])
 def admin_list_suggested_questions(session: Session = Depends(get_session)):
     query = select(SuggestedQuestion).order_by(SuggestedQuestion.is_active.desc(), SuggestedQuestion.ask_count.desc())
     names = _group_names(session)
-    return [_question_item(item, names) for item in session.scalars(query)]
+    return [_admin_question_item(session, item, names) for item in session.scalars(query)]
 
 
-@router.post("/admin/suggested-questions", response_model=SuggestedQuestionItem, status_code=201, dependencies=[Depends(require_admin)])
+@router.post("/admin/suggested-questions", response_model=AdminSuggestedQuestionItem, status_code=201, dependencies=[Depends(require_admin)])
 def create_suggested_question(payload: SuggestedQuestionCreate, session: Session = Depends(get_session)):
     if payload.group_id and session.get(Dataset, payload.group_id) is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy nhóm tri thức.")
-    item = SuggestedQuestion(id=str(uuid4()), question=payload.question.strip(), group_id=payload.group_id, source=payload.source)
+    item = SuggestedQuestion(
+        id=str(uuid4()),
+        question=suggestion_store.normalize_question(payload.question),
+        group_id=payload.group_id,
+        source=payload.source,
+        check_status=STATUS_PENDING,
+    )
     session.add(item)
     session.commit()
-    return _question_item(item, _group_names(session))
+    # Câu mới ở trạng thái đang kiểm tra, chưa hiện cho sinh viên; bộ chạy thử quét ngay.
+    suggestion_verifier.wake()
+    return _admin_question_item(session, item, _group_names(session))
 
 
-@router.patch("/admin/suggested-questions/{question_id}", response_model=SuggestedQuestionItem, dependencies=[Depends(require_admin)])
+@router.patch("/admin/suggested-questions/{question_id}", response_model=AdminSuggestedQuestionItem, dependencies=[Depends(require_admin)])
 def update_suggested_question(question_id: str, payload: SuggestedQuestionUpdate, session: Session = Depends(get_session)):
     item = session.get(SuggestedQuestion, question_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy câu hỏi gợi ý.")
     if payload.question is not None:
-        item.question = payload.question.strip()
+        question = suggestion_store.normalize_question(payload.question)
+        if question != item.question:
+            item.question = question
+            _reset_check(session, item)
     if payload.is_active is not None:
         item.is_active = payload.is_active
     session.commit()
-    return _question_item(item, _group_names(session))
+    suggestion_verifier.wake()
+    return _admin_question_item(session, item, _group_names(session))
+
+
+@router.post(
+    "/admin/suggested-questions/recheck",
+    response_model=list[AdminSuggestedQuestionItem],
+    dependencies=[Depends(require_admin)],
+)
+def recheck_all_suggested_questions(session: Session = Depends(get_session)):
+    """Chạy thử lại mọi câu đang bật: bỏ kết quả cũ, về đang kiểm tra, quét ngay."""
+    items = list(session.scalars(select(SuggestedQuestion).where(SuggestedQuestion.is_active.is_(True))))
+    for item in items:
+        _reset_check(session, item)
+    session.commit()
+    suggestion_verifier.wake()
+    names = _group_names(session)
+    return [_admin_question_item(session, item, names) for item in items]
+
+
+@router.post(
+    "/admin/suggested-questions/{question_id}/recheck",
+    response_model=AdminSuggestedQuestionItem,
+    dependencies=[Depends(require_admin)],
+)
+def recheck_suggested_question(question_id: str, session: Session = Depends(get_session)):
+    item = session.get(SuggestedQuestion, question_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy câu hỏi gợi ý.")
+    _reset_check(session, item)
+    session.commit()
+    suggestion_verifier.wake()
+    return _admin_question_item(session, item, _group_names(session))
 
 
 # ==========================================

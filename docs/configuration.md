@@ -213,6 +213,9 @@ Cờ thực nghiệm (Bảng 2.25 của luận văn) bật/tắt từng cải ti
 | `AUDIENCE_PRIORITY_ENABLED` | `true` | Chatbot | QT4: sau khi hợp nhất kết quả, ưu tiên đoạn đúng khoá, ngành của sinh viên (đoạn khớp hoặc áp dụng chung đứng trước đoạn của khoá/ngành khác, không bỏ đoạn nào). Tắt = bỏ bước ưu tiên này. Kho chưa có dữ liệu `audiences` thì cờ không đổi kết quả. |
 | `CACHE_TTL_DAYS` | `7` | Tham số | Thời hạn cache (1..90 ngày). |
 | `RELATED_QUESTIONS_COUNT` | `3` | Tham số | Số câu hỏi liên quan sinh sau mỗi câu trả lời có căn cứ (CN04); 0 = tắt. |
+| `RELATED_CHECK_ENABLED` | `true` | Tham số | Chạy thử từng câu hỏi liên quan (đủ luồng, cùng hồ sơ và lịch sử hội thoại) sau khi câu trả lời đã hiện; chỉ câu đạt trạng thái đã trả lời mới được hiện. Mỗi lượt tốn thêm tối đa `RELATED_QUESTIONS_COUNT` lần chạy. Tắt = không hiện câu hỏi liên quan nào (không hiện câu chưa chạy thử). |
+| `RELATED_CHECK_DEADLINE_SECONDS` | `20` |  | Hạn thời gian chung (1..120 giây) cho lượt chạy thử các câu hỏi liên quan của một câu trả lời; câu chưa chạy xong bị bỏ. |
+| `SUGGESTION_CHECK_INTERVAL_SECONDS` | `60` |  | Chu kỳ (giây) luồng nền quét và chạy thử câu hỏi phổ biến với hồ sơ trống và mọi khóa/ngành của sinh viên thật; quản trị viên lưu câu thì quét ngay. 0 = không chạy luồng nền (câu mới nằm ở trạng thái đang kiểm tra cho tới khi chạy script seed hoặc bật lại). |
 | `ADVISORY_ENABLED` | `true` | Tham số | QT5: nối câu khuyến cáo đối chiếu văn bản gốc khi câu hỏi hoặc các đoạn đã dùng chạm chủ đề quan trọng (học phí, lệ phí, hạn nộp, thời hạn, điều kiện tốt nghiệp). Khuyến cáo do code nối sau khi câu trả lời được phân loại là đã trả lời; câu không đủ căn cứ và câu bị từ chối không kèm. Tắt = không nối. |
 
 ## Đánh giá (Ragas)

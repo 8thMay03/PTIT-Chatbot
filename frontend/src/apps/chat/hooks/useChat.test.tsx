@@ -254,3 +254,85 @@ describe("useChat B3 & B6", () => {
     expect(turns.some((turn) => turn.phase === "stopped")).toBe(false);
   });
 });
+
+describe("useChat câu hỏi liên quan chạy thử sau done", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const done: StreamEvent = {
+    type: "done",
+    answer: "Thu theo tín chỉ [1].",
+    sources: [],
+    conversation_id: "c1",
+    answer_status: "answered",
+    related_questions: [],
+    related_pending: true,
+    from_cache: false,
+    message_id: "m1",
+  };
+
+  function render(onTurns: (turns: Turn[]) => void): ChatApi {
+    let api!: ChatApi;
+    act(() => {
+      root.render(<Harness onUnauthorized={vi.fn()} onOffline={vi.fn()} onState={(t, a) => (onTurns(t), (api = a))} />);
+    });
+    return api;
+  }
+
+  it("done có related_pending thì chờ, event related thay bằng câu đã đạt", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    mockStreamChat.mockImplementation(async function* () {
+      yield { type: "start", conversation_id: "c1" };
+      yield { type: "delta", content: "Thu theo tín chỉ [1]." };
+      yield done;
+      await gate;
+      yield { type: "related", questions: ["Học phí đóng khi nào?"] };
+    });
+    let turns: Turn[] = [];
+    const api = render((t) => (turns = t));
+
+    await act(async () => {
+      api.ask("Học phí?");
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(turns[0]?.phase).toBe("done"));
+    expect(turns[0]).toMatchObject({ relatedPending: true, related: [] });
+
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(turns[0].related).toEqual(["Học phí đóng khi nào?"]));
+    expect(turns[0].relatedPending).toBe(false);
+  });
+
+  it("stream đóng mà không có event related thì bỏ trạng thái chờ", async () => {
+    mockStreamChat.mockImplementation(async function* () {
+      yield { type: "start", conversation_id: "c1" };
+      yield done;
+    });
+    let turns: Turn[] = [];
+    const api = render((t) => (turns = t));
+
+    await act(async () => {
+      api.ask("Học phí?");
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(turns[0]?.phase).toBe("done"));
+    await vi.waitFor(() => expect(turns[0].relatedPending).toBe(false));
+    expect(turns[0].related).toEqual([]);
+  });
+});

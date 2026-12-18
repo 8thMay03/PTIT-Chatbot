@@ -71,7 +71,7 @@ function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfi
       calibrated_min_rerank_score: null,
     },
     conversation: { memory_enabled: true, max_messages: 6, max_chars: 6000 },
-    answer: { turn_deadline_seconds: 60, reasoning_stream_enabled: true, related_questions_count: 3, cache_ttl_days: 7, advisory_enabled: true },
+    answer: { turn_deadline_seconds: 60, reasoning_stream_enabled: true, related_questions_count: 3, related_check_enabled: true, cache_ttl_days: 7, advisory_enabled: true },
     chunking: {
       chunk_size: 2048,
       chunk_overlap: 256,

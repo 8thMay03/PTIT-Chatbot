@@ -122,6 +122,8 @@ export type StreamEvent =
       conversation_id: string;
       answer_status: AnswerStatus | null;
       related_questions: string[] | null;
+      // Câu hỏi liên quan đang được chạy thử; câu đạt đến sau qua event `related`.
+      related_pending?: boolean;
       from_cache: boolean;
       message_id: string | null;
     }
@@ -449,6 +451,8 @@ export interface TuningConfig {
     turn_deadline_seconds: number;
     reasoning_stream_enabled: boolean;
     related_questions_count: number;
+    /** Chạy thử câu hỏi liên quan trước khi hiện; tắt = không hiện câu hỏi liên quan. */
+    related_check_enabled: boolean;
     cache_ttl_days: number;
     /** A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc khi chạm chủ đề quan trọng. */
     advisory_enabled: boolean;

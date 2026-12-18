@@ -95,6 +95,7 @@ PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
         "llm_turn_deadline_seconds",
         "llm_reasoning_stream_enabled",
         "related_questions_count",
+        "related_check_enabled",
         "cache_ttl_days",
         "guardrail_scope_enabled",
         "normalization_enabled",

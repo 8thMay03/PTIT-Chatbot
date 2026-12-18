@@ -513,6 +513,8 @@ class AnswerConfigPayload(BaseModel):
     turn_deadline_seconds: float = 60.0
     reasoning_stream_enabled: bool = True
     related_questions_count: int = 3
+    # Chạy thử câu hỏi liên quan trước khi hiện; tắt = không hiện câu hỏi liên quan.
+    related_check_enabled: bool = True
     cache_ttl_days: int = 7
     # A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc cho chủ đề quan trọng.
     advisory_enabled: bool = True
@@ -682,6 +684,7 @@ class UpdateAnswerConfig(BaseModel):
     turn_deadline_seconds: StrictFloat | None = None
     reasoning_stream_enabled: StrictBool | None = None
     related_questions_count: StrictInt | None = None
+    related_check_enabled: StrictBool | None = None
     cache_ttl_days: StrictInt | None = None
     # A1 (QT5): cờ nối khuyến cáo đối chiếu văn bản gốc.
     advisory_enabled: StrictBool | None = None
