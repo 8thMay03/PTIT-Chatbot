@@ -158,7 +158,7 @@ from app.generation.answer_control import (
     classify_answer,
     eligible_related_chunks,
     generate_related_questions,
-    pick_related_chunks,
+    pick_related_chunks_with_ranks,
 )
 from app.generation.citations import public_citations
 from app.generation.llm import (
@@ -2201,10 +2201,10 @@ def _iter_chat_stream_events(
     related_debug: dict[str, Any] = {}
     related_future: Future[tuple[list[str], list[dict]]] | None = None
     if retrieval["guardrail_allowed"] and retrieval["strong_context"]:
-        picked, ranks = _pick_related(retrieval.get("related_pool") or [], related_debug)
+        picked = _pick_related(retrieval.get("related_pool") or [], related_debug)
         if picked:
             related_question = retrieval.get("rewritten_query") or request.message
-            related_future = _submit_related_generation(related_question, picked, ranks, budget)
+            related_future = _submit_related_generation(related_question, picked, budget)
 
     generate_started = time.perf_counter()
     generate_step: dict[str, Any] = {"step": "generate", "status": "start", "detail": {}, "elapsed_ms": 0}
@@ -2286,7 +2286,7 @@ def _iter_chat_stream_events(
             state.sources = sources
         if answer_status == ANSWERED:
             # Câu hỏi liên quan đang sinh nền; chạy thử sau `done`, chỉ câu đạt được phát.
-            if state.retrieval_debug is not None:
+            if state.retrieval_debug is not None and related_debug:
                 state.retrieval_debug = {**state.retrieval_debug, "related": related_debug}
             # QT5: khuyến cáo nối bằng code, thành delta nội dung cuối cùng trước `done`; cũng là
             # phần được lưu vào tin nhắn và bộ nhớ đệm nên trúng đệm phát lại nguyên văn.
@@ -2355,6 +2355,14 @@ def _iter_chat_stream_events(
         )
 
 
+@dataclass(frozen=True)
+class _RelatedPick:
+    """Một đoạn đã bốc, kèm hạng gốc trong tập để bốc."""
+
+    chunk: dict
+    rank: int
+
+
 def _related_candidates(
     question: str,
     related_pool: list[dict],
@@ -2366,10 +2374,10 @@ def _related_candidates(
     ``trace`` (nếu truyền vào) nhận khối ``retrieval_debug.related``: số đoạn trước lọc, số đoạn
     còn lại sau lọc/loại trùng, và các đoạn đã bốc kèm hạng gốc + câu hỏi ghép theo vị trí.
     """
-    picked, ranks = _pick_related(related_pool, trace)
+    picked = _pick_related(related_pool, trace)
     if not picked:
         return []
-    candidates, picked_trace = _generate_related(question, picked, ranks, budget)
+    candidates, picked_trace = _generate_related(question, picked, budget)
     if trace is not None:
         trace["picked"] = picked_trace
     return candidates
@@ -2377,41 +2385,41 @@ def _related_candidates(
 
 def _pick_related(
     related_pool: list[dict], trace: dict[str, Any] | None = None
-) -> tuple[list[dict], dict[int, int]]:
-    """Bốc đoạn để sinh câu hỏi liên quan, kèm hạng gốc theo ``id`` của đoạn.
+) -> list[_RelatedPick]:
+    """Bốc đoạn để sinh câu hỏi liên quan, mỗi đoạn mang hạng gốc trong tập để bốc.
 
-    Tắt chạy thử thì không bốc. ``trace`` nhận số đoạn trước lọc, sau lọc/loại trùng và
-    ``picked`` rỗng (điền sau khi sinh xong).
+    Tắt chạy thử thì không bốc và không ghi vết. ``trace`` nhận số đoạn trước lọc, sau lọc/loại
+    trùng và ``picked`` rỗng (điền sau khi sinh xong).
     """
+    if not settings.related_check_enabled:
+        return []
     pool = list(related_pool or [])
     eligible = eligible_related_chunks(pool)
     if trace is not None:
         trace.update({"pool_size": len(pool), "eligible": len(eligible), "picked": []})
-    if not settings.related_check_enabled:
-        return [], {}
-    picked = pick_related_chunks(pool, settings.related_questions_count)
-    return picked, {id(chunk): rank for rank, chunk in eligible}
+    picked = pick_related_chunks_with_ranks(pool, settings.related_questions_count)
+    return [_RelatedPick(chunk=chunk, rank=rank) for rank, chunk in picked]
 
 
 def _generate_related(
-    question: str, picked: list[dict], ranks: dict[int, int], budget: LLMBudget | None
+    question: str, picked: list[_RelatedPick], budget: LLMBudget | None
 ) -> tuple[list[str], list[dict]]:
     """Sinh câu hỏi từ các đoạn đã bốc; trả câu hỏi và vết ``picked`` (ghép câu theo vị trí)."""
-    candidates = generate_related_questions(question, picked, budget=budget)
+    candidates = generate_related_questions(question, [pick.chunk for pick in picked], budget=budget)
     picked_trace = [
-        {"chunk_id": chunk.get("chunk_id"), "rank": ranks.get(id(chunk)), "question": candidate}
-        for chunk, candidate in zip(picked, candidates)
+        {"chunk_id": pick.chunk.get("chunk_id"), "rank": pick.rank, "question": candidate}
+        for pick, candidate in zip(picked, candidates)
     ]
     return candidates, picked_trace
 
 
 def _submit_related_generation(
-    question: str, picked: list[dict], ranks: dict[int, int], budget: LLMBudget | None
+    question: str, picked: list[_RelatedPick], budget: LLMBudget | None
 ) -> Future[tuple[list[str], list[dict]]]:
     """Chạy ``_generate_related`` trong luồng nền; luồng tự kết thúc dù kết quả bị bỏ."""
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="related-generate")
     try:
-        return executor.submit(_generate_related, question, picked, ranks, budget)
+        return executor.submit(_generate_related, question, picked, budget)
     finally:
         executor.shutdown(wait=False)
 
@@ -2629,10 +2637,10 @@ def _served_related_candidates(
 ) -> list[str]:
     """Câu hỏi liên quan của lượt bấm: bốc từ tập để bốc đã lưu cùng câu trả lời đã chạy thử.
 
-    Dòng cũ không lưu tập để bốc thì không có câu hỏi liên quan và không ghi vết. ``rank`` trong
-    vết là vị trí trong tập đã lưu, không phải trong phần còn tải được.
+    Tắt chạy thử hoặc dòng cũ không lưu tập để bốc thì không có câu hỏi liên quan và không ghi
+    vết. ``rank`` trong vết là vị trí trong tập đã lưu, không phải trong phần còn tải được.
     """
-    if not served.related_pool:
+    if not settings.related_check_enabled or not served.related_pool:
         return []
     try:
         with session_factory() as session:

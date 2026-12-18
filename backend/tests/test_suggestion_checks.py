@@ -65,30 +65,6 @@ def _seed_kb(session_factory) -> None:
         session.commit()
 
 
-def _add_chunk(
-    session_factory,
-    *,
-    chunk_id: str,
-    document_id: str,
-    chunk_index: int,
-    text: str,
-    section_path: str = "",
-) -> None:
-    with session_factory() as session:
-        session.add(
-            Chunk(
-                id=chunk_id,
-                document_id=document_id,
-                chunk_index=chunk_index,
-                text=text,
-                search_text=text,
-                vector_id=f"v-{chunk_id}",
-                chunk_metadata={"source_name": f"{document_id}.md", "section_path": section_path},
-            )
-        )
-        session.commit()
-
-
 def _answered(question: str) -> AnswerOutcome:
     return AnswerOutcome(
         answer_status="answered",
@@ -430,110 +406,6 @@ def test_clicking_passed_popular_question_serves_checked_answer(api_db, monkeypa
         assert assistant.from_cache is True and assistant.content == done["answer"]
 
 
-def test_checked_answers_store_related_pool_without_mismatch(api_db, monkeypatch, chat_settings) -> None:
-    _seed_kb(api_db)
-    client = _student(api_db)
-    FakeChain(monkeypatch, related_pool=RELATED_POOL)
-    _add_question(api_db, "Học phí tính thế nào?")
-    SuggestionVerifier(session_factory=api_db, answer_fn=routes._related_answer_fn(api_db)).sweep()
-    with api_db() as session:
-        popular = session.scalar(select(SuggestionAnswer).where(SuggestionAnswer.kind == store.KIND_POPULAR))
-        assert json.loads(popular.related_pool) == ["p1", "p2", "p3"]
-
-    monkeypatch.setattr(routes, "generate_related_questions", lambda *a, **k: ["Câu A?"])
-    _ask(client, "Học phí đóng khi nào?")
-
-    with api_db() as session:
-        related = session.scalar(select(SuggestionAnswer).where(SuggestionAnswer.kind == store.KIND_RELATED))
-        assert json.loads(related.related_pool) == ["p1", "p2", "p3"]
-
-
-def test_clicking_checked_answer_generates_related_from_saved_pool(api_db, monkeypatch, chat_settings) -> None:
-    _seed_kb(api_db)
-    for index, chunk_id in enumerate(("p1", "p2", "p3"), start=1):
-        _add_chunk(
-            api_db,
-            chunk_id=chunk_id,
-            document_id="d1",
-            chunk_index=index,
-            text=f"Nội dung {chunk_id}.",
-            section_path=f"Điều {index}",
-        )
-    client = _student(api_db)
-    FakeChain(monkeypatch, related_pool=RELATED_POOL)
-    generated: list[tuple[str, list[str]]] = []
-
-    def fake_generate(question, chunks, provider=None, budget=None):
-        generated.append((question, [chunk["chunk_id"] for chunk in chunks]))
-        return [f"Câu {index}?" for index in range(1, len(chunks) + 1)]
-
-    monkeypatch.setattr(routes, "generate_related_questions", fake_generate)
-    _add_question(api_db, "Học phí tính thế nào?")
-    SuggestionVerifier(session_factory=api_db, answer_fn=routes._related_answer_fn(api_db)).sweep()
-
-    events = _ask(client, "Học phí tính thế nào?")
-
-    done = _event(events, "done")
-    assert generated == [("Học phí tính thế nào?", ["p1", "p2", "p3"])]
-    assert done["related_pending"] is True
-    assert _event(events, "related")["questions"] == ["Câu 1?", "Câu 2?", "Câu 3?"]
-    with api_db() as session:
-        user = session.scalar(select(Message).where(Message.role == "user"))
-        related = user.message_metadata["retrieval_debug"]["related"]
-    assert related["pool_size"] == 3
-    assert related["eligible"] == 3
-    assert related["picked"] == [
-        {"chunk_id": "p1", "rank": 1, "question": "Câu 1?"},
-        {"chunk_id": "p2", "rank": 2, "question": "Câu 2?"},
-        {"chunk_id": "p3", "rank": 3, "question": "Câu 3?"},
-    ]
-    assert related["verified"] == ["Câu 1?", "Câu 2?", "Câu 3?"]
-
-
-def test_clicking_checked_answer_skips_deleted_document_and_disabled_group(api_db, monkeypatch, chat_settings) -> None:
-    _seed_kb(api_db)
-    _add_chunk(api_db, chunk_id="p1", document_id="d1", chunk_index=1, text="Nội dung p1.", section_path="Điều 1")
-    with api_db() as session:
-        session.add(
-            Document(id="d2", dataset_id="g1", source_path="d2.md", content_hash="d2", status="deleted", title="d2")
-        )
-        session.add(Dataset(id="g2", name="Nhóm tắt", department="Phòng Tài chính", enabled=False))
-        session.add(
-            Document(id="d3", dataset_id="g2", source_path="d3.md", content_hash="d3", status="active", title="d3")
-        )
-        session.commit()
-    _add_chunk(api_db, chunk_id="p2", document_id="d2", chunk_index=1, text="Nội dung p2.", section_path="Điều 2")
-    _add_chunk(api_db, chunk_id="p3", document_id="d3", chunk_index=1, text="Nội dung p3.", section_path="Điều 3")
-    # Đoạn còn dùng được nằm ở vị trí thứ hai trong related_pool đã lưu.
-    pool = [
-        {"chunk_id": "p2", "document_id": "d2", "source_name": "d2.md", "text": "Nội dung p2.", "section_path": "Điều 2"},
-        {"chunk_id": "p1", "document_id": "d1", "source_name": "d1.md", "text": "Nội dung p1.", "section_path": "Điều 1"},
-        {"chunk_id": "p3", "document_id": "d3", "source_name": "d3.md", "text": "Nội dung p3.", "section_path": "Điều 3"},
-    ]
-    client = _student(api_db)
-    FakeChain(monkeypatch, related_pool=pool)
-    generated: list[list[str]] = []
-
-    def fake_generate(question, chunks, provider=None, budget=None):
-        generated.append([chunk["chunk_id"] for chunk in chunks])
-        return [f"Câu {index}?" for index in range(1, len(chunks) + 1)]
-
-    monkeypatch.setattr(routes, "generate_related_questions", fake_generate)
-    _add_question(api_db, "Học phí tính thế nào?")
-    SuggestionVerifier(session_factory=api_db, answer_fn=routes._related_answer_fn(api_db)).sweep()
-
-    events = _ask(client, "Học phí tính thế nào?")
-
-    assert generated == [["p1"]]
-    assert _event(events, "done")["related_pending"] is True
-    with api_db() as session:
-        user = session.scalar(select(Message).where(Message.role == "user"))
-        related = user.message_metadata["retrieval_debug"]["related"]
-    assert related["pool_size"] == 3
-    assert related["eligible"] == 1
-    assert related["picked"] == [{"chunk_id": "p1", "rank": 2, "question": "Câu 1?"}]
-
-
 def test_stale_checked_answer_falls_back_to_normal_flow(api_db, monkeypatch, chat_settings) -> None:
     _seed_kb(api_db)
     client = _student(api_db)
@@ -743,6 +615,9 @@ def test_related_check_disabled_hides_related_questions(api_db, monkeypatch, cha
     assert events[-1]["type"] == "done"
     assert events[-1]["related_pending"] is False and events[-1]["related_questions"] == []
     assert called == []
+    with api_db() as session:
+        user = session.scalar(select(Message).where(Message.role == "user"))
+        assert "related" not in (user.message_metadata.get("retrieval_debug") or {})
 
 
 def test_cache_hit_reuses_related_checks(api_db, monkeypatch, chat_settings) -> None:
@@ -897,6 +772,43 @@ def test_clicking_row_without_stored_pool_has_no_related(api_db, monkeypatch, ch
     assert any(event.get("step") == "suggestion" for event in events)
     assert events[-1]["type"] == "done" and events[-1]["related_pending"] is False
     assert generate.calls == []
+
+
+def test_clicking_skips_chunks_of_other_chunk_strategy(api_db, monkeypatch, chat_settings) -> None:
+    monkeypatch.setattr(settings, "chunk_strategy", "legal")
+    client, _ = _checked_popular(api_db, monkeypatch)
+    with api_db() as session:
+        session.get(Chunk, "p1").chunk_strategy = "fixed"
+        session.commit()
+    generate = RecordingGenerate()
+    monkeypatch.setattr(routes, "generate_related_questions", generate)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    assert generate.calls == [("Học phí tính thế nào?", ["p2", "p3"])]
+    assert _event(events, "related")["questions"] == ["Câu p2?", "Câu p3?"]
+    related = _related_debug(api_db)
+    assert (related["pool_size"], related["eligible"]) == (3, 2)
+    assert related["picked"] == [
+        {"chunk_id": "p2", "rank": 2, "question": "Câu p2?"},
+        {"chunk_id": "p3", "rank": 3, "question": "Câu p3?"},
+    ]
+
+
+def test_clicking_with_related_check_disabled_has_no_related(api_db, monkeypatch, chat_settings) -> None:
+    client, _ = _checked_popular(api_db, monkeypatch)
+    generate = RecordingGenerate()
+    monkeypatch.setattr(routes, "generate_related_questions", generate)
+    monkeypatch.setattr(settings, "related_check_enabled", False)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    assert any(event.get("step") == "suggestion" for event in events)
+    assert events[-1]["type"] == "done" and events[-1]["related_pending"] is False
+    assert generate.calls == []
+    with api_db() as session:
+        user = session.scalar(select(Message).where(Message.role == "user"))
+        assert "related" not in (user.message_metadata.get("retrieval_debug") or {})
 
 
 def test_store_key_and_staleness_follow_source_groups(api_db) -> None:

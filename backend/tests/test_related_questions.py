@@ -35,7 +35,7 @@ def _picked_ids(pool: list[dict], count: int, seed: int = 0) -> list[str]:
     return [chunk["chunk_id"] for chunk in pick_related_chunks(pool, count, random.Random(seed))]
 
 
-def test_pick_related_chunks_drops_mismatched_audience() -> None:
+def test_pick_related_chunks_drops_mismatched_applicability() -> None:
     pool = [
         _chunk("mismatch", document_id="d1", audience_match=MISMATCH),
         _chunk("eligible", document_id="d2"),
@@ -130,6 +130,8 @@ def test_generate_related_questions_numbers_chunks_and_keeps_question_order() ->
     assert questions == ["Học phí đóng khi nào?", "Có miễn giảm không?", "Lịch thi ra sao?"]
     assert len(provider.calls) == 1
     system, user = provider.calls[0]
+    assert "câu hỏi liên quan" in system["content"]
+    assert "câu hỏi tiếp theo" not in system["content"]
     assert "JSON" in system["content"] and "3" in system["content"]
     assert "Học phí tính thế nào?" in user["content"]
     assert "[1] Đoạn một nói về học phí." in user["content"]

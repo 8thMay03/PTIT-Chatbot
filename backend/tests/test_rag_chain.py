@@ -891,7 +891,7 @@ def test_related_pool_equals_contexts_when_reranker_is_disabled(monkeypatch) -> 
     assert len(result["related_pool"]) == 4
 
 
-def test_related_pool_does_not_stop_audience_pulling_matching_chunk_from_outside_pool(monkeypatch) -> None:
+def test_related_pool_does_not_stop_applicability_pulling_matching_chunk_from_outside_pool(monkeypatch) -> None:
     """Có đoạn sai đối tượng thì reranker vẫn chấm trọn tập, kể cả khi đoạn đúng khóa nằm ngoài tập để bốc."""
     _quiet_retrieval(monkeypatch)
     monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", True)

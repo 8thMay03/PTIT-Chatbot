@@ -20,8 +20,9 @@ from uuid import uuid4
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.models import Chunk, Dataset, Document, SuggestionAnswer
-from app.retrieval.audience import MISMATCH
+from app.retrieval.audience import is_mismatched
 from app.retrieval.validity import is_document_valid, today_vn
 from app.suggestions.answering import CHECK_ANSWERED, CHECK_ERROR, AnswerOutcome
 
@@ -162,7 +163,7 @@ def pool_chunk_ids(related_pool: list[dict] | None) -> list[str]:
     ids: list[str] = []
     for chunk in related_pool or []:
         chunk_id = chunk.get("chunk_id")
-        if chunk.get("audience_match") == MISMATCH or not chunk_id or str(chunk_id) in ids:
+        if is_mismatched(chunk) or not chunk_id or str(chunk_id) in ids:
             continue
         ids.append(str(chunk_id))
     return ids
@@ -176,7 +177,8 @@ def row_related_pool(row: SuggestionAnswer) -> list[str]:
 def load_pool_chunks(session: Session, chunk_ids: list[str]) -> list[dict]:
     """Tải các đoạn của tập để bốc đã lưu trong một truy vấn, giữ thứ tự đã lưu.
 
-    Bỏ đoạn không còn dùng được: đoạn mất, nhóm đang tắt, tài liệu đã xóa/bị thay/quá hạn (QT3).
+    Bỏ đoạn không còn dùng được: đoạn mất, nhóm đang tắt, tài liệu đã xóa/bị thay/quá hạn (QT3),
+    và đoạn của bộ chia không phải bộ đang dùng.
     """
     from app.vectordb.pgvector_store import _format_chunk_context
 
@@ -186,7 +188,11 @@ def load_pool_chunks(session: Session, chunk_ids: list[str]) -> list[dict]:
         select(Chunk, Document.status, Document.expiry_date)
         .join(Document, Chunk.document_id == Document.id)
         .join(Dataset, Document.dataset_id == Dataset.id)
-        .where(Chunk.id.in_(chunk_ids), Dataset.enabled.is_(True))
+        .where(
+            Chunk.id.in_(chunk_ids),
+            Dataset.enabled.is_(True),
+            Chunk.chunk_strategy == settings.chunk_strategy,
+        )
     ).all()
     today = today_vn()
     usable = {

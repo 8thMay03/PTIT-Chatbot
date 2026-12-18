@@ -14,7 +14,7 @@ from app.generation.rag_chain import ANSWERED, NO_CONTEXT
 from app.generation.refusal import CITATION_RE, NO_CONTEXT_ANSWER, is_refusal
 from app.guardrails.normalization import strip_accents
 from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_llm_provider
-from app.retrieval.audience import MISMATCH
+from app.retrieval.audience import is_mismatched
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ _ADVISORY_PATTERNS = tuple(
 )
 
 RELATED_PROMPT = (
-    "Bạn gợi ý câu hỏi tiếp theo cho sinh viên PTIT. Dựa trên câu hỏi gốc và {count} đoạn văn "
+    "Bạn gợi ý câu hỏi liên quan cho sinh viên PTIT. Dựa trên câu hỏi gốc và {count} đoạn văn "
     "được đánh số dưới đây, mỗi đoạn viết đúng một câu hỏi ngắn bằng tiếng Việt mà sinh viên có "
     "thể hỏi tiếp và trả lời được hoàn toàn bằng chính nội dung đoạn đó. Mỗi câu phải đứng độc lập "
     '(không dùng "nó", "điều trên", "đoạn này"), không trùng ý với câu hỏi gốc. Chỉ trả về '
@@ -144,7 +144,7 @@ def eligible_related_chunks(pool: list[dict] | None) -> list[tuple[int, dict]]:
     seen_articles: set[tuple[str, str]] = set()
     seen_texts: set[str] = set()
     for rank, chunk in enumerate(pool or [], start=1):
-        if chunk.get("audience_match") == MISMATCH:
+        if is_mismatched(chunk):
             continue
         article = _related_article_key(chunk)
         text = _related_text_key(chunk)
@@ -160,12 +160,12 @@ def eligible_related_chunks(pool: list[dict] | None) -> list[tuple[int, dict]]:
     return eligible
 
 
-def pick_related_chunks(
+def pick_related_chunks_with_ranks(
     pool: list[dict] | None,
     count: int,
     rng: random.Random | None = None,
-) -> list[dict]:
-    """Bốc ngẫu nhiên tối đa ``count`` đoạn còn dùng được, trả theo hạng gốc của tập để bốc."""
+) -> list[tuple[int, dict]]:
+    """Bốc ngẫu nhiên tối đa ``count`` đoạn còn dùng được, kèm hạng gốc của tập để bốc."""
     rng = random.Random() if rng is None else rng
     eligible = eligible_related_chunks(pool)
     take = max(0, min(int(count), len(eligible)))
@@ -173,7 +173,16 @@ def pick_related_chunks(
         return []
     picked = rng.sample(eligible, take)
     picked.sort(key=lambda item: item[0])
-    return [chunk for _, chunk in picked]
+    return picked
+
+
+def pick_related_chunks(
+    pool: list[dict] | None,
+    count: int,
+    rng: random.Random | None = None,
+) -> list[dict]:
+    """Bốc ngẫu nhiên tối đa ``count`` đoạn còn dùng được, trả theo hạng gốc của tập để bốc."""
+    return [chunk for _, chunk in pick_related_chunks_with_ranks(pool, count, rng)]
 
 
 def generate_related_questions(
