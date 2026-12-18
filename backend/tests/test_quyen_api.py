@@ -12,7 +12,17 @@ from app.cache import answer_cache
 from app.core import user_auth
 from app.core.config import settings
 from app.core.student_identity import parse_student_code, shell_signature
-from app.db.models import AnswerCache, Audience, Chunk, Conversation, Dataset, Document, Message, User
+from app.db.models import (
+    AnswerCache,
+    Audience,
+    Chunk,
+    Conversation,
+    Dataset,
+    Document,
+    Message,
+    SuggestedQuestion,
+    User,
+)
 from app.main import app
 
 PASSWORD = "mat-khau-sinh-vien-1"
@@ -179,10 +189,19 @@ def test_admin_feedback_list_filters(api_db, admin_client) -> None:
     assert admin_client.get("/api/admin/feedback", params={"answer_status": "answered"}).json()["total"] == 0
 
 
+def _pass_suggested_questions(session_factory) -> None:
+    """Đánh dấu mọi câu hỏi phổ biến đã chạy thử đạt (test không xét bước chạy thử)."""
+    with session_factory() as session:
+        for item in session.scalars(select(SuggestedQuestion)):
+            item.check_status = "passed"
+        session.commit()
+
+
 def test_suggested_questions_flow(api_db, admin_client) -> None:
     created = admin_client.post("/api/admin/suggested-questions", json={"question": "Học phí kỳ này bao nhiêu?"})
     assert created.status_code == 201
     question_id = created.json()["id"]
+    _pass_suggested_questions(api_db)
 
     public = TestClient(app)
     assert public.post(f"/api/suggested-questions/{question_id}/ask").status_code == 204
@@ -673,6 +692,7 @@ def test_suggested_question_has_group_name(api_db, admin_client) -> None:
     _seed_documents(api_db)
     created = admin_client.post("/api/admin/suggested-questions", json={"question": "Học phí kỳ này bao nhiêu?", "group_id": "g1"})
     assert created.json()["group_name"] == "Học phí"
+    _pass_suggested_questions(api_db)
     items = TestClient(app).get("/api/suggested-questions").json()
     assert items[0]["group_name"] == "Học phí"
 
@@ -696,6 +716,7 @@ def test_suggested_questions_round_robin_groups_and_prefix_diversity(api_db, adm
     admin_client.post("/api/admin/suggested-questions", json={"question": "Học viện Công nghệ Bưu chính Viễn thông là trường công lập hay tư thục?"})
     admin_client.post("/api/admin/suggested-questions", json={"question": "Học viện Công nghệ Bưu chính Viễn thông được thành lập vào ngày nào?"})
     admin_client.post("/api/admin/suggested-questions", json={"question": "Cơ sở đào tạo Hà Nội nằm ở đâu?"})
+    _pass_suggested_questions(api_db)
 
     public = TestClient(app)
     for _ in range(3):
@@ -717,6 +738,7 @@ def test_suggested_questions_follow_group_toggle_via_api(api_db, admin_client) -
         session.add(Dataset(id="g-tv", name="Thư viện", department="Phòng Giáo vụ", enabled=True))
         session.commit()
     admin_client.post("/api/admin/suggested-questions", json={"question": "Giờ mở cửa thư viện thế nào?", "group_id": "g-tv"})
+    _pass_suggested_questions(api_db)
 
     def shown() -> list[str | None]:
         return [item["group_id"] for item in TestClient(app).get("/api/suggested-questions").json()]
@@ -748,7 +770,11 @@ def test_seed_suggested_questions_matches_groups_and_replaces(api_db) -> None:
         default_items = json.loads(DEFAULT_SEED_PATH.read_text(encoding="utf-8"))
         added, _ = seed_questions(session, default_items, limit=12, replace=True)
         assert added == 12
+        # Câu mới nạp ở trạng thái đang kiểm tra, chưa hiện cho sinh viên.
+        assert {item.check_status for item in session.scalars(select(SuggestedQuestion))} == {"pending"}
 
+    assert TestClient(app).get("/api/suggested-questions").json() == []
+    _pass_suggested_questions(api_db)
     items = TestClient(app).get("/api/suggested-questions", params={"limit": 4}).json()
     assert len(items) == 4
     assert {item["group_id"] for item in items} == {"ds-qc", "ds-ct", "ds-tb", "ds-st"}

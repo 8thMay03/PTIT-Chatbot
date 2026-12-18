@@ -63,6 +63,12 @@ def _no_related_questions(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_suggestion_verifier_thread(monkeypatch):
+    """Lifespan không mở luồng nền chạy thử câu hỏi phổ biến; test gọi ``sweep`` trực tiếp."""
+    monkeypatch.setattr(settings, "suggestion_check_interval_seconds", 0)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_admin_login_state():
     """Mỗi test bắt đầu/kết thúc với bộ đếm chặn dò mật khẩu sạch (admin và người dùng)."""
     auth.reset_login_attempts()

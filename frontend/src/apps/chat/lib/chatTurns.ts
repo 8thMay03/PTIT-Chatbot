@@ -23,6 +23,8 @@ export interface Turn {
   retrievedCount: number;
   streamCached: boolean;
   related: string[];
+  // Đang chạy thử câu hỏi liên quan sau `done`: hiện ô giữ chỗ tới khi có event `related`.
+  relatedPending?: boolean;
   messageId: string | null;
   rating: Rating | null;
   error: TurnError | null;
@@ -85,6 +87,11 @@ function parseStepEvent(
   if (step === "cache" && detail.hit) {
     return {
       item: { step, status: "done", label: "Tìm thấy câu trả lời từ bộ nhớ đệm" },
+    };
+  }
+  if (step === "suggestion" && detail.hit) {
+    return {
+      item: { step, status: "done", label: "Dùng câu trả lời đã kiểm tra trước cho câu hỏi gợi ý" },
     };
   }
   return { item: null };

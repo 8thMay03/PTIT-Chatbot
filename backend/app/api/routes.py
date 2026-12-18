@@ -117,7 +117,6 @@ from app.db.repositories import (
     get_conversation_messages,
     get_document_citation_info,
     get_cache_epochs,
-    get_group_contact,
     get_dataset_with_stats,
     get_document_chunks,
     get_document_full_text,
@@ -156,8 +155,6 @@ from app.generation.answer_control import (
     build_advisory,
     classify_answer,
     generate_related_questions,
-    no_context_answer,
-    select_group_document_id,
 )
 from app.generation.citations import public_citations
 from app.generation.llm import (
@@ -165,9 +162,12 @@ from app.generation.llm import (
     stream_answer_deltas_with_llm,
 )
 from app.generation.rag_chain import ANSWERED, ERROR, NO_CONTEXT, OUT_OF_SCOPE, UserContext, rag_chain
-from app.generation.refusal import NO_CONTEXT_ANSWER, is_refusal
+from app.generation.refusal import is_refusal
 from app.guardrails import filter_safe_history, refusal_answer
 from app.ingestion import ingestion_pipeline
+from app.suggestions.answering import answer_once, no_context_answer_for, sources_with_document_info
+from app.suggestions.store import row_sources
+from app.suggestions.verifier import check_related, find_served_answer, related_history
 from app.ingestion.jobs import ParseJob, ParseJobConflict, parse_jobs
 from app.ingestion.pipeline import DatasetConflict as PipelineDatasetConflict
 from app.ingestion.pipeline import DatasetNotFound as PipelineDatasetNotFound
@@ -2040,15 +2040,19 @@ def chat(
             response.headers[CHAT_REQUEST_ID_HEADER] = turn.request_id
         try:
             budget = LLMBudget(settings.llm_turn_deadline_seconds)
-            # QT4: khóa, ngành của sinh viên đi xuống bộ truy xuất (như /chat/stream).
-            options = {"user_context": turn.user_context} if turn.user_context is not None else {}
-            result = rag_chain.answer(
+            # QT4: khóa, ngành của sinh viên đi xuống bộ truy xuất (như /chat/stream). Phán trạng
+            # thái (QT1/QT2/QT5) dùng chung với bộ chạy thử câu hỏi gợi ý.
+            outcome = answer_once(
                 request.message,
-                top_k=request.effective_top_k,
+                chain=rag_chain,
+                session_factory=session_factory,
                 history=turn.history,
+                user_context=turn.user_context,
+                top_k=request.effective_top_k,
                 budget=budget,
                 reasoning_effort=request.reasoning_effort,
-                **options,
+                no_context_for=_no_context_answer_for,
+                sources_info=_sources_with_document_info,
             )
         except Exception as exc:
             # Câu hỏi đã được lưu ở pha (a): ghi câu trả lời lỗi để giữ cặp hỏi - đáp, rồi
@@ -2069,36 +2073,23 @@ def chat(
                 detail=CHAT_INTERNAL_ERROR_DETAIL.format(request_id=turn.request_id),
                 headers={CHAT_REQUEST_ID_HEADER: turn.request_id},
             ) from exc
-        answer_status = result.get("answer_status")
-        if answer_status == ANSWERED and result["contexts"]:
-            answer_status, replace = classify_answer(result["answer"], result["contexts"])
-            if replace:
-                no_context = _no_context_answer_for(session_factory, result["retrieval_debug"])
-                result = {**result, "answer": no_context, "sources": []}
-        elif answer_status == NO_CONTEXT and result["answer"] == NO_CONTEXT_ANSWER:
-            result = {**result, "answer": _no_context_answer_for(session_factory, result["retrieval_debug"])}
-        # QT5: khuyến cáo nối bằng code, cùng chuỗi với đường stream (lưu vào tin nhắn luôn).
-        advisory = build_advisory(request.message, result["contexts"], answer_status)
-        if advisory:
-            result = {**result, "answer": result["answer"] + advisory}
-        result = {**result, "sources": _sources_with_document_info(session_factory, result["sources"])}
         _save_chat_answer(
             session_factory,
             turn,
-            answer=result["answer"],
-            assistant_metadata={"sources": _serialize_sources(result["sources"])},
-            contexts=result["contexts"],
-            retrieval_debug=result["retrieval_debug"],
-            answer_status=answer_status,
-            rewritten_question=result.get("rewritten_query"),
+            answer=outcome.answer,
+            assistant_metadata={"sources": _serialize_sources(outcome.sources)},
+            contexts=outcome.contexts,
+            retrieval_debug=outcome.retrieval_debug,
+            answer_status=outcome.answer_status,
+            rewritten_question=outcome.rewritten_question,
         )
     finally:
         turn.release_slot()
 
     return ChatResponse(
         conversation_id=turn.conversation_id,
-        answer=result["answer"],
-        sources=result["sources"],
+        answer=outcome.answer,
+        sources=outcome.sources,
     )
 
 
@@ -2128,6 +2119,12 @@ def _iter_chat_stream_events(
     budget = LLMBudget(settings.llm_turn_deadline_seconds)
 
     yield _ndjson({"type": "start", "conversation_id": turn.conversation_id})
+
+    # Sinh viên bấm (hoặc gõ trùng) một câu hỏi gợi ý đã chạy thử đạt: phát đúng câu trả lời đó.
+    served = _lookup_suggestion_answer(session_factory, request, turn)
+    if served is not None:
+        yield from _stream_suggestion_answer(request, turn, state, session_factory, served, budget)
+        return
 
     # Retrieval chạy trong generator để mỗi bước phát event ngay khi xong.
     cache_epochs: dict[str, int] | None = None
@@ -2255,7 +2252,7 @@ def _iter_chat_stream_events(
     state.steps_log.append(generate_step)
 
     raw_answer = "".join(state.deltas)
-    related_questions: list[str] = []
+    related_candidates: list[str] = []
     if stream_error is not None:
         # Phần text nửa vời chưa qua kiểm tra trích dẫn nên không được lưu.
         answer = ""
@@ -2275,9 +2272,8 @@ def _iter_chat_stream_events(
             sources = []
             state.sources = sources
         if answer_status == ANSWERED:
-            related_questions = generate_related_questions(request.message, answer, budget=budget)
-            if related_questions:
-                yield _ndjson({"type": "related", "questions": related_questions})
+            # Câu hỏi liên quan mới là ứng viên: chạy thử sau `done`, chỉ câu đạt được phát.
+            related_candidates = _related_candidates(request.message, answer, budget)
             # QT5: khuyến cáo nối bằng code, thành delta nội dung cuối cùng trước `done`; cũng là
             # phần được lưu vào tin nhắn và bộ nhớ đệm nên trúng đệm phát lại nguyên văn.
             advisory = build_advisory(request.message, contexts, answer_status)
@@ -2305,14 +2301,18 @@ def _iter_chat_stream_events(
         retrieval_debug=state.retrieval_debug,
         answer_status=answer_status,
         rewritten_question=retrieval.get("rewritten_query"),
-        related_questions=related_questions,
         ttft_ms=ttft_ms,
     )
-    if cache_epochs is not None and answer_status == ANSWERED and sources:
-        _store_cached_answer(
-            session_factory, turn, request.message, retrieval.get("rewritten_query") or "", answer, sources,
-            related_questions, cache_epochs,
-        )
+
+    def store_cache(related_questions: list[str]) -> None:
+        if cache_epochs is not None and answer_status == ANSWERED and sources:
+            _store_cached_answer(
+                session_factory, turn, request.message, retrieval.get("rewritten_query") or "", answer, sources,
+                related_questions, cache_epochs,
+            )
+
+    if not related_candidates:
+        store_cache([])
     if stream_error is not None:
         # Event `error` là event kết thúc; client giữ phần text đã stream và
         # hiển thị nút thử lại, không ghi đè bằng `done`.
@@ -2326,10 +2326,158 @@ def _iter_chat_stream_events(
         "reasoning": reasoning_text or None,
         "steps": state.steps_log,
         "answer_status": answer_status,
-        "related_questions": related_questions,
+        "related_questions": [],
+        "related_pending": bool(related_candidates),
         "from_cache": False,
         "message_id": turn.assistant_message_id,
     })
+    if related_candidates:
+        yield from _verify_related(
+            turn, session_factory, request.message, answer, related_candidates, on_verified=store_cache
+        )
+
+
+def _related_candidates(question: str, answer: str, budget: LLMBudget | None) -> list[str]:
+    """Ứng viên câu hỏi liên quan; tắt chạy thử thì không có câu nào (không hiện câu chưa chạy thử)."""
+    if not settings.related_check_enabled:
+        return []
+    return generate_related_questions(question, answer, budget=budget)
+
+
+def _related_answer_fn(session_factory: Callable[[], Session]):
+    """Một lượt chạy thử dùng đúng rag chain của route (test thay được qua ``routes.rag_chain``)."""
+
+    def run(question, history, user_context, budget):
+        return answer_once(
+            question,
+            chain=rag_chain,
+            session_factory=session_factory,
+            history=history,
+            user_context=user_context,
+            budget=budget,
+            no_context_for=_no_context_answer_for,
+            sources_info=_sources_with_document_info,
+        )
+
+    return run
+
+
+def _verify_related(
+    turn: _ChatTurn,
+    session_factory: Callable[[], Session],
+    question: str,
+    answer: str,
+    candidates: list[str],
+    on_verified: Callable[[list[str]], None] | None = None,
+) -> Iterator[str]:
+    """Sau `done`: chạy thử từng câu hỏi liên quan như câu kế tiếp rồi phát event `related`.
+
+    Nhả chỗ chat trước khi chạy thử (câu trả lời đã lưu). Client ngắt ở lần `yield` thì generator
+    bị đóng và không ghi gì: tin nhắn không có câu hỏi liên quan.
+    """
+    turn.release_slot()
+    try:
+        verified = check_related(
+            candidates,
+            history=related_history(turn.history, question, answer),
+            user_context=turn.user_context,
+            answer_fn=_related_answer_fn(session_factory),
+            session_factory=session_factory,
+            deadline_seconds=settings.related_check_deadline_seconds,
+        )
+    except Exception:
+        logger.exception("chat %s: không chạy thử được câu hỏi liên quan", turn.request_id)
+        verified = []
+    yield _ndjson({"type": "related", "questions": verified})
+    _update_related_questions(session_factory, turn, verified)
+    if on_verified is not None:
+        on_verified(verified)
+
+
+def _update_related_questions(session_factory: Callable[[], Session], turn: _ChatTurn, related: list[str]) -> None:
+    if not related or turn.assistant_message_id is None:
+        return
+    try:
+        with session_factory() as session:
+            message = session.get(Message, turn.assistant_message_id)
+            if message is not None:
+                message.related_questions = json.dumps(related, ensure_ascii=False)
+                session.commit()
+    except Exception:
+        logger.exception("Không lưu được câu hỏi liên quan của hội thoại %s", turn.conversation_id)
+
+
+@dataclass(frozen=True)
+class _ServedSuggestion:
+    answer: str
+    sources: list[dict]
+    rewritten_question: str | None
+
+
+def _lookup_suggestion_answer(
+    session_factory: Callable[[], Session], request: ChatRequest, turn: _ChatTurn
+) -> _ServedSuggestion | None:
+    try:
+        with session_factory() as session:
+            row = find_served_answer(session, request.message, turn.history, turn.user_context)
+            if row is None:
+                return None
+            return _ServedSuggestion(answer=row.answer, sources=row_sources(row), rewritten_question=row.rewritten_question)
+    except Exception:
+        # Tra lỗi thì trả lời như bình thường; không chặn lượt hỏi.
+        logger.exception("Không tra được câu trả lời đã chạy thử")
+        return None
+
+
+def _stream_suggestion_answer(
+    request: ChatRequest,
+    turn: _ChatTurn,
+    state: _ChatStreamState,
+    session_factory: Callable[[], Session],
+    served: _ServedSuggestion,
+    budget: LLMBudget,
+) -> Iterator[str]:
+    """Phát câu trả lời đã chạy thử của câu hỏi gợi ý; tính như trúng đệm (lượt hỏi thật)."""
+    step = {"step": "suggestion", "status": "done", "detail": {"hit": True}, "elapsed_ms": 0}
+    state.steps_log.append(step)
+    yield _ndjson({"type": "step", **step})
+    sources = _sources_with_document_info(session_factory, served.sources)
+    state.sources = sources
+    ttft_ms = turn.elapsed_ms()
+    state.deltas.append(served.answer)
+    yield _ndjson({"type": "delta", "content": served.answer})
+    candidates = _related_candidates(request.message, served.answer, budget)
+    contexts = [
+        {"chunk_id": source.get("chunk_id"), "text": source.get("excerpt"), "citation_id": source.get("citation_id")}
+        for source in sources
+    ]
+    state.saved = True
+    _save_chat_answer_logged(
+        session_factory,
+        turn,
+        answer=served.answer,
+        assistant_metadata={"sources": _serialize_sources(sources), "steps": state.steps_log},
+        contexts=contexts,
+        answer_status=ANSWERED,
+        rewritten_question=served.rewritten_question,
+        ttft_ms=ttft_ms,
+        from_cache=True,
+    )
+    yield _ndjson({
+        "type": "done",
+        "answer": served.answer,
+        "sources": sources,
+        "conversation_id": turn.conversation_id,
+        "reasoning": None,
+        "steps": state.steps_log,
+        "answer_status": ANSWERED,
+        "related_questions": [],
+        "related_pending": bool(candidates),
+        "from_cache": True,
+        "message_id": turn.assistant_message_id,
+    })
+    if candidates:
+        yield from _verify_related(turn, session_factory, request.message, served.answer, candidates)
 
 
 def _read_cache_epochs(session_factory: Callable[[], Session]) -> dict[str, int]:
@@ -2398,8 +2546,7 @@ def _stream_cached_answer(
     ttft_ms = turn.elapsed_ms()
     state.deltas.append(cached.answer)
     yield _ndjson({"type": "delta", "content": cached.answer})
-    if cached.related_questions:
-        yield _ndjson({"type": "related", "questions": cached.related_questions})
+    candidates = list(cached.related_questions) if settings.related_check_enabled else []
     contexts = [
         {
             "chunk_id": source.get("chunk_id"),
@@ -2417,7 +2564,6 @@ def _stream_cached_answer(
         contexts=contexts,
         answer_status=ANSWERED,
         rewritten_question=prepared.rewritten_query,
-        related_questions=cached.related_questions,
         ttft_ms=ttft_ms,
         from_cache=True,
     )
@@ -2429,43 +2575,19 @@ def _stream_cached_answer(
         "reasoning": None,
         "steps": state.steps_log,
         "answer_status": ANSWERED,
-        "related_questions": cached.related_questions,
+        "related_questions": [],
+        "related_pending": bool(candidates),
         "from_cache": True,
         "message_id": turn.assistant_message_id,
     })
+    if candidates:
+        yield from _verify_related(turn, session_factory, request.message, cached.answer, candidates)
 
 
-def _sources_with_document_info(session_factory: Callable[[], Session], sources: list[dict]) -> list[dict]:
-    """Gắn tên văn bản, ngày ban hành vào nguồn trích dẫn (Bảng 3)."""
-    if not sources:
-        return sources
-    try:
-        with session_factory() as session:
-            info = get_document_citation_info(session, [source.get("document_id") for source in sources])
-    except Exception as exc:
-        # Thiếu tên văn bản không được làm hỏng câu trả lời; nguồn vẫn có tên tệp và Điều/Khoản.
-        logger.warning("Không đọc được thông tin văn bản cho nguồn trích dẫn: %s", type(exc).__name__)
-        return sources
-    return [{**source, **info.get(source.get("document_id") or "", {})} for source in sources]
-
-
-def _no_context_answer_for(session_factory: Callable[[], Session], retrieval_debug: dict | None) -> str:
-    """Câu không đủ căn cứ kèm phòng ban của nhóm liên quan thật (QT2, hai ngưỡng).
-
-    Đoán nhóm theo **đoạn đứng đầu danh sách đã xếp hạng lại** (``selected_chunks``), không phải
-    danh sách ứng viên thô: đoạn bị xếp hạng lại hay ưu tiên đẩy xuống không được quyết định
-    phòng ban. Đoạn đứng đầu dưới ngưỡng chọn nhóm, thiếu điểm vector hoặc không có đoạn nào thì
-    dùng nhóm mặc định — không đoán bừa phòng ban từ một đoạn gần như không liên quan.
-    """
-    selected = (retrieval_debug or {}).get("selected_chunks") or []
-    document_id = select_group_document_id(selected, settings.retrieval_min_group_vector_score)
-    try:
-        with session_factory() as session:
-            department, contact = get_group_contact(session, document_id)
-    except Exception as exc:
-        logger.warning("Không đọc được phòng ban phụ trách cho câu không đủ căn cứ: %s", type(exc).__name__)
-        return NO_CONTEXT_ANSWER
-    return no_context_answer(department, contact)
+# Hai hàm sống ở app.suggestions.answering (dùng chung với bộ chạy thử); giữ tên trong module
+# route để đường stream gọi và test thay được qua ``routes._no_context_answer_for``.
+_sources_with_document_info = sources_with_document_info
+_no_context_answer_for = no_context_answer_for
 
 
 def _finish_chat_stream(

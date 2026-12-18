@@ -6,6 +6,7 @@ import { notify } from "@/lib/notify";
 import { copyText } from "@/apps/chat/lib/clipboard";
 import { useMotionPresets } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { Rating, Source } from "@/api/types";
 import type { Turn } from "@/apps/chat/hooks/useChat";
 import { SourceList } from "@/apps/chat/components/Sources";
@@ -134,6 +135,22 @@ export function AnswerPostDone({
           </div>
         ) : null}
       </motion.div>
+
+      {latest && turn.relatedPending && turn.related.length === 0 && onAskRelated ? (
+        <div role="status" aria-live="polite" className="flex flex-col gap-2">
+          <span className="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-[var(--subtle-foreground)]">
+            Đang chuẩn bị câu hỏi gợi ý…
+          </span>
+          <div className={cn("flex gap-2", desktop ? "flex-wrap" : "flex-col")}>
+            {[0, 1, 2].map((index) => (
+              <Skeleton
+                key={index}
+                className={cn("h-[34px] rounded-[var(--v2-radius)]", desktop ? ["w-[220px]", "w-[180px]", "w-[240px]"][index] : "w-full")}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {latest && turn.related.length > 0 && onAskRelated ? (
         <motion.div {...fastPostDone(3)}>

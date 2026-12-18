@@ -1,7 +1,12 @@
 """Nạp câu hỏi phổ biến (CN04, source=faq) từ tệp JSON, tự khớp Nhóm tri thức theo tên/từ khóa.
 
-    python -m scripts.seed_suggested_questions --replace
-    python -m scripts.seed_suggested_questions path/to/questions.json --limit 12
+Câu mới nạp ở trạng thái đang kiểm tra. Mặc định script chạy thử ngay các câu vừa nạp (với hồ sơ
+trống và mọi khóa/ngành của sinh viên thật) rồi in các câu không trả lời được; câu đó vẫn nằm
+trong CSDL ở trạng thái tự ẩn. Chạy trong container backend vì cần LLM, reranker và mô hình nhúng:
+
+    docker compose exec backend python -m scripts.seed_suggested_questions --replace
+    docker compose exec backend python -m scripts.seed_suggested_questions path/to/questions.json --limit 12
+    docker compose exec backend python -m scripts.seed_suggested_questions --no-check
 """
 
 import argparse
@@ -14,6 +19,7 @@ from sqlalchemy import delete, select
 
 from app.db.models import Dataset, SuggestedQuestion
 from app.db.session import SessionLocal
+from app.suggestions.store import normalize_question
 
 DEFAULT_SEED_PATH = Path(__file__).with_name("default_suggested_questions.json")
 
@@ -67,7 +73,9 @@ def seed_questions(
     limit: int = 12,
     group_id: str | None = None,
     replace: bool = False,
+    added_ids: list[str] | None = None,
 ) -> tuple[int, int]:
+    """Nạp câu hỏi; ``added_ids`` (nếu truyền) nhận id các câu vừa thêm để chạy thử."""
     if replace:
         session.execute(delete(SuggestedQuestion))
         session.flush()
@@ -80,7 +88,7 @@ def seed_questions(
     seen: set[str] = set()
     valid_items = [item for item in items if isinstance(item, dict) and str(item.get("question", "")).strip()]
     for item in valid_items[: max(0, limit)]:
-        question = str(item["question"]).strip()
+        question = normalize_question(str(item["question"]))
         if question in seen:
             continue
         seen.add(question)
@@ -91,14 +99,18 @@ def seed_questions(
                 existing.group_id = resolved_gid
                 updated += 1
             continue
+        new_id = str(uuid4())
         session.add(
             SuggestedQuestion(
-                id=str(uuid4()),
+                id=new_id,
                 question=question,
                 group_id=resolved_gid,
                 source="faq",
+                check_status="pending",
             )
         )
+        if added_ids is not None:
+            added_ids.append(new_id)
         added += 1
     session.commit()
     return added, updated
@@ -120,9 +132,15 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Xóa danh sách câu hỏi gợi ý cũ trước khi nạp mới.",
     )
+    parser.add_argument(
+        "--no-check",
+        action="store_true",
+        help="Không chạy thử ngay; câu mới ở trạng thái đang kiểm tra cho tới khi luồng nền quét.",
+    )
     args = parser.parse_args(argv)
 
     items = json.loads(args.path.read_text(encoding="utf-8"))
+    added_ids: list[str] = []
     with SessionLocal() as session:
         added, updated = seed_questions(
             session,
@@ -130,8 +148,34 @@ def main(argv: list[str] | None = None) -> None:
             limit=args.limit,
             group_id=args.group_id,
             replace=args.replace,
+            added_ids=added_ids,
         )
     print(f"Đã thêm {added} câu hỏi phổ biến, cập nhật nhóm cho {updated} câu đã có.")
+    if args.no_check or not added_ids:
+        return
+    print(f"Đang chạy thử {len(added_ids)} câu vừa nạp...")
+    failed = check_questions(SessionLocal, added_ids)
+    if not failed:
+        print("Mọi câu vừa nạp đều trả lời được.")
+        return
+    print(f"{len(failed)} câu không trả lời được (đang tự ẩn):")
+    for question, status, reason in failed:
+        print(f"- [{status}] {question}" + (f" — {reason}" if reason else ""))
+
+
+def check_questions(session_factory, question_ids: list[str], verifier=None) -> list[tuple[str, str, str | None]]:
+    """Chạy thử đồng bộ các câu; trả (câu hỏi, trạng thái, lý do) của các câu chưa đạt."""
+    from app.suggestions.verifier import STATUS_PASSED, SuggestionVerifier
+
+    verifier = verifier or SuggestionVerifier(session_factory=session_factory)
+    verifier.sweep(question_ids)
+    with session_factory() as session:
+        rows = session.scalars(select(SuggestedQuestion).where(SuggestedQuestion.id.in_(question_ids)))
+        return [
+            (row.question, row.check_status, row.check_reason)
+            for row in rows
+            if row.check_status != STATUS_PASSED
+        ]
 
 
 if __name__ == "__main__":

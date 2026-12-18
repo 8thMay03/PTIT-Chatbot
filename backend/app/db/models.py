@@ -497,3 +497,47 @@ class SuggestedQuestion(Base):
     source: Mapped[str] = mapped_column(String(10), nullable=False)
     ask_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
+    # Kết quả chạy thử (mọi câu hỏi gợi ý phải trả lời được): pending = đang kiểm tra,
+    # passed = trả lời được với mọi hồ sơ, auto_hidden = tự ẩn. is_active vẫn là công tắc
+    # của quản trị viên (câu hỏi đã tắt).
+    check_status: Mapped[str] = mapped_column(String(12), nullable=False, default="pending", server_default="pending")
+    check_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SuggestionAnswer(Base):
+    """Câu trả lời đã chạy thử của một câu hỏi gợi ý cho một hồ sơ (khóa, ngành).
+
+    ``popular``: câu hỏi phổ biến, gắn ``suggested_question_id``. ``related``: câu hỏi liên quan,
+    ``content_key`` băm cả câu hỏi và câu trả lời của lượt cha. ``group_epochs`` (JSON văn bản)
+    chụp cache_epoch các nhóm lúc chạy thử để biết dòng đã cũ.
+    """
+
+    __tablename__ = "suggestion_answers"
+    __table_args__ = (
+        UniqueConstraint("content_key", name="uq_suggestion_answers_key"),
+        CheckConstraint("kind IN ('popular', 'related')", name="ck_suggestion_answers_kind"),
+        CheckConstraint(
+            "status IN ('answered', 'no_context', 'rejected', 'error')", name="ck_suggestion_answers_status"
+        ),
+        Index("ix_suggestion_answers_question", "suggested_question_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    suggested_question_id: Mapped[str | None] = mapped_column(
+        ForeignKey("suggested_questions.id", ondelete="CASCADE", name="fk_suggestion_answers_question"),
+        nullable=True,
+    )
+    content_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    cohort: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    major: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    answer: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    sources: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    rewritten_question: Mapped[str | None] = mapped_column(Text, nullable=True)
+    group_epochs: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

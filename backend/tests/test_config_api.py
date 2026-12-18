@@ -582,6 +582,7 @@ def test_get_config_exposes_tuning_blocks() -> None:
         "turn_deadline_seconds": settings.llm_turn_deadline_seconds,
         "reasoning_stream_enabled": settings.llm_reasoning_stream_enabled,
         "related_questions_count": settings.related_questions_count,
+        "related_check_enabled": settings.related_check_enabled,
         "cache_ttl_days": settings.cache_ttl_days,
         "advisory_enabled": settings.advisory_enabled,
     }

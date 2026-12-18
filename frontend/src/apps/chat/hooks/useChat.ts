@@ -51,7 +51,7 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
             // UC02 9a: câu trả lời đã hiện không có trích dẫn hợp lệ thì được thay.
             patch(key, { answer: event.content, answerStatus: event.answer_status, sources: [] });
           } else if (event.type === "related") {
-            patch(key, { related: event.questions ?? [] });
+            patch(key, { related: event.questions ?? [], relatedPending: false });
           } else if (event.type === "done") {
             patch(key, (turn) => ({
               phase: "done",
@@ -62,6 +62,7 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
               streamCached: Boolean(event.from_cache),
               answerStatus: event.answer_status,
               related: event.related_questions ?? [],
+              relatedPending: Boolean(event.related_pending),
               messageId: event.message_id,
             }));
             onConversationStarted(event.conversation_id);
@@ -77,6 +78,8 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
             }));
           }
         }
+        // Stream đóng mà chưa có event `related`: không câu hỏi liên quan nào, bỏ ô giữ chỗ.
+        patch(key, (turn) => (turn.relatedPending ? { relatedPending: false } : {}));
         patch(key, (turn) =>
           turn.phase === "done" || turn.phase === "error"
             ? {}
@@ -97,6 +100,7 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
               phase: "stopped",
               sources: [],
               related: [],
+              relatedPending: false,
               steps: turn.steps.map((s) => ({ ...s, status: "done" as const })),
             }));
           }
@@ -115,6 +119,7 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
           answer: turn.answer,
           sources: turn.answer.trim() ? turn.sources : [],
           related: [],
+          relatedPending: false,
           errorDetail: status >= 500 || offline ? "" : errorMessage(err),
         }));
       } finally {

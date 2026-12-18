@@ -26,6 +26,52 @@ function makeTurn(overrides: Partial<Turn> = {}): Turn {
   };
 }
 
+describe("AnswerCard câu hỏi liên quan đang chạy thử", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("hiện ô giữ chỗ khi đang chạy thử, rồi thay bằng câu hỏi đã đạt", () => {
+    const pending = makeTurn({
+      phase: "done",
+      answerStatus: "answered",
+      answer: "Thu theo tín chỉ.",
+      messageId: "m1",
+      relatedPending: true,
+    });
+    act(() => {
+      root.render(<AnswerCard turn={pending} latest={true} desktop={true} onCite={vi.fn()} onRate={vi.fn()} onAskRelated={vi.fn()} onRetry={vi.fn()} />);
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("Đang chuẩn bị câu hỏi gợi ý");
+
+    act(() => {
+      root.render(
+        <AnswerCard
+          turn={{ ...pending, relatedPending: false, related: ["Học phí đóng khi nào?"] }}
+          latest={true}
+          desktop={true}
+          onCite={vi.fn()}
+          onRate={vi.fn()}
+          onAskRelated={vi.fn()}
+          onRetry={vi.fn()}
+        />
+      );
+    });
+    expect(container.textContent).not.toContain("Đang chuẩn bị câu hỏi gợi ý");
+    expect(container.textContent).toContain("Học phí đóng khi nào?");
+  });
+});
+
 describe("C3 AnswerCard step panel & streaming", () => {
   let container: HTMLDivElement;
   let root: Root;

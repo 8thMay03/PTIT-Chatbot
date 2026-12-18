@@ -305,6 +305,13 @@ class Settings(BaseSettings):
     cache_ttl_days: int = Field(default=7, ge=1, le=90, alias="CACHE_TTL_DAYS")
     # Số câu hỏi liên quan sinh sau mỗi câu trả lời (CN04); 0 = tắt.
     related_questions_count: int = Field(default=3, ge=0, le=5, alias="RELATED_QUESTIONS_COUNT")
+    # Chạy thử câu hỏi liên quan trước khi hiện (mọi câu hỏi gợi ý phải trả lời được); tắt thì
+    # không hiện câu hỏi liên quan nào, không quay về kiểu hiện câu chưa chạy thử.
+    related_check_enabled: bool = Field(default=True, alias="RELATED_CHECK_ENABLED")
+    # Hạn thời gian chung cho lượt chạy thử các câu hỏi liên quan của một câu trả lời.
+    related_check_deadline_seconds: float = Field(default=20.0, ge=1.0, le=120.0, alias="RELATED_CHECK_DEADLINE_SECONDS")
+    # Chu kỳ quét chạy thử câu hỏi phổ biến (giây); 0 = không chạy luồng nền.
+    suggestion_check_interval_seconds: int = Field(default=60, ge=0, le=3600, alias="SUGGESTION_CHECK_INTERVAL_SECONDS")
     cors_origins_raw: str = Field(
         default="http://localhost:5173,http://127.0.0.1:5173",
         alias="CORS_ORIGINS",
@@ -774,6 +781,7 @@ def get_runtime_config_dict() -> dict:
             "turn_deadline_seconds": settings.llm_turn_deadline_seconds,
             "reasoning_stream_enabled": settings.llm_reasoning_stream_enabled,
             "related_questions_count": settings.related_questions_count,
+            "related_check_enabled": settings.related_check_enabled,
             "cache_ttl_days": settings.cache_ttl_days,
             # A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc (tab Tham số).
             "advisory_enabled": settings.advisory_enabled,
@@ -857,6 +865,7 @@ TUNABLE_RANGES: dict[tuple[str, str], TunableRange] = {
     ("answer", "turn_deadline_seconds"): TunableRange("llm_turn_deadline_seconds", float, 5.0, 290.0),
     ("answer", "reasoning_stream_enabled"): TunableRange("llm_reasoning_stream_enabled", bool),
     ("answer", "related_questions_count"): TunableRange("related_questions_count", int, 0, 5),
+    ("answer", "related_check_enabled"): TunableRange("related_check_enabled", bool),
     ("answer", "cache_ttl_days"): TunableRange("cache_ttl_days", int, 1, 90),
     # QT2: ngưỡng chọn nhóm cho câu không đủ căn cứ (điểm vector đoạn đứng đầu). Ngưỡng căn cứ
     # dùng `guardrails.min_vector_score`; ngưỡng này phải thấp hơn để nhánh đoán nhóm còn chạy.

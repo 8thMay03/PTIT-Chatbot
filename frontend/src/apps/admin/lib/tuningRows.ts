@@ -352,6 +352,15 @@ export const TUNING_SECTIONS: TuningSection[] = [
         integer: true,
         note: "0 là tắt gợi ý câu hỏi liên quan.",
       },
+      {
+        kind: "flag",
+        block: "answer",
+        key: "related_check_enabled",
+        label: "Chạy thử câu hỏi liên quan",
+        name: "RELATED_CHECK_ENABLED",
+        note: "Chỉ hiện câu hỏi liên quan đã chạy thử và trả lời được.",
+        detail: "Mỗi câu trả lời tốn thêm tối đa số câu hỏi liên quan lần chạy. Tắt thì không hiện câu hỏi liên quan nào.",
+      },
       { kind: "number", block: "answer", key: "cache_ttl_days", label: "Thời hạn bộ nhớ đệm (ngày)", name: "CACHE_TTL_DAYS", min: 1, max: 90, step: 1, integer: true },
       {
         kind: "flag",
