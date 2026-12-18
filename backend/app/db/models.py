@@ -538,7 +538,8 @@ class SuggestionAnswer(Base):
     answer: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     sources: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     rewritten_question: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # JSON danh sách id đoạn của tập để bốc (đã bỏ đoạn sai đối tượng), theo thứ tự hạng.
+    # JSON văn bản: id đoạn của tập để bốc (đã bỏ đoạn sai đối tượng), theo thứ tự hạng; NULL ở
+    # dòng lưu trước migration 0019 thì lượt bấm không có câu hỏi liên quan.
     related_pool: Mapped[str | None] = mapped_column(Text, nullable=True)
     group_epochs: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")

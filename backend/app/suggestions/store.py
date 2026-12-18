@@ -20,8 +20,9 @@ from uuid import uuid4
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Dataset, Document, SuggestionAnswer
+from app.db.models import Chunk, Dataset, Document, SuggestionAnswer
 from app.retrieval.audience import MISMATCH
+from app.retrieval.validity import is_document_valid, today_vn
 from app.suggestions.answering import CHECK_ANSWERED, CHECK_ERROR, AnswerOutcome
 
 KIND_POPULAR = "popular"
@@ -103,18 +104,6 @@ def is_stale(row: SuggestionAnswer, epochs_now: dict[str, int]) -> bool:
     return any(epochs_now.get(group_id) != epoch for group_id, epoch in snapshot.items())
 
 
-def related_pool_ids(related_pool: list[dict] | None) -> list[str]:
-    """Id đoạn của tập để bốc, bỏ đoạn sai đối tượng, giữ thứ tự hạng."""
-    ids: list[str] = []
-    for chunk in related_pool or []:
-        if chunk.get("audience_match") == MISMATCH:
-            continue
-        chunk_id = chunk.get("chunk_id")
-        if chunk_id is not None and str(chunk_id):
-            ids.append(str(chunk_id))
-    return ids
-
-
 def save_result(
     session: Session,
     *,
@@ -127,7 +116,11 @@ def save_result(
     error: str | None = None,
     related_pool: list[dict] | None = None,
 ) -> SuggestionAnswer:
-    """Ghi (hoặc ghi đè) kết quả một lượt chạy thử; ``outcome`` None nghĩa là lỗi kỹ thuật."""
+    """Ghi (hoặc ghi đè) kết quả một lượt chạy thử; ``outcome`` None nghĩa là lỗi kỹ thuật.
+
+    ``related_pool``: tập để bốc của lượt chạy thử. Chỉ dòng trả lời được mới lưu (lượt bấm chỉ
+    phục vụ dòng đó), dưới dạng id đoạn theo thứ tự hạng, đã bỏ đoạn sai đối tượng của hồ sơ.
+    """
     row = session.scalar(select(SuggestionAnswer).where(SuggestionAnswer.content_key == key))
     if row is None:
         row = SuggestionAnswer(id=str(uuid4()), content_key=key, kind=kind, attempts=0)
@@ -135,7 +128,6 @@ def save_result(
     cohort, major = profile
     status = outcome.check_status if outcome is not None else CHECK_ERROR
     sources = outcome.sources if outcome is not None and status == CHECK_ANSWERED else []
-    pool = related_pool if related_pool is not None else (outcome.related_pool if outcome is not None else None)
     row.kind = kind
     row.suggested_question_id = suggested_question_id
     row.question = normalize_question(question)
@@ -145,9 +137,7 @@ def save_result(
     row.answer = outcome.answer if outcome is not None else ""
     row.sources = json.dumps(sources, ensure_ascii=False, default=str)
     row.rewritten_question = outcome.rewritten_question if outcome is not None else None
-    row.related_pool = (
-        json.dumps(related_pool_ids(pool), ensure_ascii=False) if pool is not None else None
-    )
+    row.related_pool = json.dumps(pool_chunk_ids(related_pool)) if status == CHECK_ANSWERED else None
     row.group_epochs = json.dumps(epochs_snapshot(session, status, sources))
     row.attempts = (row.attempts or 0) + 1 if status == CHECK_ERROR else 0
     row.created_at = datetime.now(timezone.utc)
@@ -167,10 +157,44 @@ def row_sources(row: SuggestionAnswer) -> list[dict]:
     return _load_json(row.sources, [])
 
 
+def pool_chunk_ids(related_pool: list[dict] | None) -> list[str]:
+    """Id đoạn của tập để bốc theo thứ tự hạng, bỏ đoạn sai đối tượng và đoạn thiếu id."""
+    ids: list[str] = []
+    for chunk in related_pool or []:
+        chunk_id = chunk.get("chunk_id")
+        if chunk.get("audience_match") == MISMATCH or not chunk_id or str(chunk_id) in ids:
+            continue
+        ids.append(str(chunk_id))
+    return ids
+
+
 def row_related_pool(row: SuggestionAnswer) -> list[str]:
-    """Danh sách id đoạn đã lưu của tập để bốc; dòng cũ (NULL/rỗng) trả danh sách rỗng."""
-    value = _load_json(row.related_pool, [])
-    return [str(chunk_id) for chunk_id in value if chunk_id] if isinstance(value, list) else []
+    """Id đoạn đã lưu của tập để bốc; dòng cũ (NULL) trả rỗng."""
+    return [str(item) for item in _load_json(row.related_pool, []) if item]
+
+
+def load_pool_chunks(session: Session, chunk_ids: list[str]) -> list[dict]:
+    """Tải các đoạn của tập để bốc đã lưu trong một truy vấn, giữ thứ tự đã lưu.
+
+    Bỏ đoạn không còn dùng được: đoạn mất, nhóm đang tắt, tài liệu đã xóa/bị thay/quá hạn (QT3).
+    """
+    from app.vectordb.pgvector_store import _format_chunk_context
+
+    if not chunk_ids:
+        return []
+    rows = session.execute(
+        select(Chunk, Document.status, Document.expiry_date)
+        .join(Document, Chunk.document_id == Document.id)
+        .join(Dataset, Document.dataset_id == Dataset.id)
+        .where(Chunk.id.in_(chunk_ids), Dataset.enabled.is_(True))
+    ).all()
+    today = today_vn()
+    usable = {
+        chunk.id: _format_chunk_context(chunk, 0.0)
+        for chunk, status, expiry_date in rows
+        if is_document_valid(status, expiry_date, today)
+    }
+    return [usable[chunk_id] for chunk_id in chunk_ids if chunk_id in usable]
 
 
 def delete_for_questions(session: Session, question_ids: Iterable[str]) -> None:
