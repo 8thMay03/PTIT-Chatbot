@@ -8,7 +8,9 @@ gợi ý đã đạt thì nhận đúng câu trả lời đã chạy thử.
 from __future__ import annotations
 
 import json
+import threading
 import time
+from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,6 +37,12 @@ from app.suggestions.verifier import (
 from tests.conftest import USER_TEST_PASSWORD, seed_student_user
 
 CONTEXT = {"chunk_id": "d1::chunk-0", "document_id": "d1", "source_name": "d1.md", "text": "Học phí theo tín chỉ."}
+RELATED_POOL = [
+    {**CONTEXT, "chunk_id": "p1", "section_path": "Điều 1", "text": "Nội dung học phí."},
+    {**CONTEXT, "chunk_id": "p2", "section_path": "Điều 2", "text": "Nội dung miễn giảm."},
+    {**CONTEXT, "chunk_id": "p3", "section_path": "Điều 3", "text": "Nội dung lịch thi."},
+    {**CONTEXT, "chunk_id": "p4", "section_path": "Điều 4", "text": "Nội dung khóa khác.", "audience_match": "mismatch"},
+]
 BLANK = (None, None)
 D21CN = ("D21", "CN")
 
@@ -291,9 +299,16 @@ def test_seed_check_questions_reports_failures(api_db) -> None:
 class FakeChain:
     """Thay các bước của rag chain ở module route: câu trả lời chính và lượt chạy thử (``answer``)."""
 
-    def __init__(self, monkeypatch, failing: set[str] | None = None, slow: set[str] | None = None) -> None:
+    def __init__(
+        self,
+        monkeypatch,
+        failing: set[str] | None = None,
+        slow: set[str] | None = None,
+        related_pool: list[dict] | None = None,
+    ) -> None:
         self.failing = failing or set()
         self.slow = slow or set()
+        self.related_pool = related_pool if related_pool is not None else [CONTEXT]
         self.retrieve_calls = 0
         self.answer_calls: list[tuple[str, list]] = []
         monkeypatch.setattr(routes.rag_chain, "iter_prepare_query", self.iter_prepare_query)
@@ -307,12 +322,20 @@ class FakeChain:
 
     def iter_answer_context(self, prepared, top_k=4, dataset_ids=None, budget=None):
         self.retrieve_calls += 1
-        yield {"result": prepared.result(contexts=[CONTEXT], retrieval_debug={}, strong_context=True)}
+        yield {
+            "result": prepared.result(
+                contexts=[CONTEXT], retrieval_debug={}, strong_context=True, related_pool=self.related_pool
+            )
+        }
 
     def iter_retrieve_context(self, question, top_k=4, history=None, budget=None, user_context=None):
         self.retrieve_calls += 1
         prepared = PreparedQuery(question, question.lower(), {}, {"allowed": True}, None, user_context)
-        yield {"result": prepared.result(contexts=[CONTEXT], retrieval_debug={}, strong_context=True)}
+        yield {
+            "result": prepared.result(
+                contexts=[CONTEXT], retrieval_debug={}, strong_context=True, related_pool=self.related_pool
+            )
+        }
 
     def stream(self, question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Thu theo tín chỉ [1].")
@@ -325,7 +348,8 @@ class FakeChain:
             return {"answer": NO_CONTEXT_ANSWER, "sources": [], "contexts": [], "answer_status": "no_context",
                     "retrieval_debug": {}, "rewritten_query": question}
         return {"answer": f"Trả lời {question} [1].", "sources": public_citations([CONTEXT]), "contexts": [CONTEXT],
-                "answer_status": "answered", "retrieval_debug": {}, "rewritten_query": question}
+                "answer_status": "answered", "retrieval_debug": {}, "rewritten_query": question,
+                "related_pool": self.related_pool}
 
 
 def _student(api_db) -> TestClient:
@@ -350,6 +374,7 @@ def _event(events: list[dict], kind: str) -> dict:
 def chat_settings(monkeypatch):
     monkeypatch.setattr(settings, "cache_enabled", True)
     monkeypatch.setattr(settings, "conversation_memory_enabled", True)
+    monkeypatch.setattr(settings, "related_questions_count", 3)
     monkeypatch.setattr(settings, "related_check_enabled", True)
     monkeypatch.setattr(settings, "related_check_deadline_seconds", 5.0)
 
@@ -358,8 +383,14 @@ def test_clicking_passed_popular_question_serves_checked_answer(api_db, monkeypa
     _seed_kb(api_db)
     client = _student(api_db)
     chain = FakeChain(monkeypatch)
+    monkeypatch.setattr(routes, "generate_related_questions", lambda *a, **k: [])
     _add_question(api_db, "Học phí tính thế nào?")
     SuggestionVerifier(session_factory=api_db, answer_fn=routes._related_answer_fn(api_db)).sweep()
+    # Dòng cũ lưu trước migration 0019: chưa có tập để bốc.
+    with api_db() as session:
+        for row in session.scalars(select(SuggestionAnswer).where(SuggestionAnswer.kind == store.KIND_POPULAR)):
+            row.related_pool = None
+        session.commit()
     chain.answer_calls.clear()
 
     events = _ask(client, "Học phí  tính thế nào?")
@@ -424,6 +455,128 @@ def test_related_questions_are_checked_after_done(api_db, monkeypatch, chat_sett
     assert all(call[0] != "Câu A?" for call in chain.answer_calls)
 
 
+def test_related_questions_use_rewritten_query_and_related_pool(api_db, monkeypatch, chat_settings) -> None:
+    _seed_kb(api_db)
+    client = _student(api_db)
+    FakeChain(monkeypatch, related_pool=RELATED_POOL)
+    generated: list[tuple[str, list[str]]] = []
+
+    def fake_generate(question, chunks, provider=None, budget=None):
+        generated.append((question, [chunk["chunk_id"] for chunk in chunks]))
+        return [f"Câu {index}?" for index in range(1, len(chunks) + 1)]
+
+    monkeypatch.setattr(routes, "generate_related_questions", fake_generate)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    done = _event(events, "done")
+    assert generated == [("học phí tính thế nào?", ["p1", "p2", "p3"])]
+    assert done["related_pending"] is True
+    assert _event(events, "related")["questions"] == ["Câu 1?", "Câu 2?", "Câu 3?"]
+    with api_db() as session:
+        user = session.scalar(select(Message).where(Message.role == "user"))
+        related = user.message_metadata["retrieval_debug"]["related"]
+    assert related["pool_size"] == 4
+    assert related["eligible"] == 3
+    assert related["picked"] == [
+        {"chunk_id": "p1", "rank": 1, "question": "Câu 1?"},
+        {"chunk_id": "p2", "rank": 2, "question": "Câu 2?"},
+        {"chunk_id": "p3", "rank": 3, "question": "Câu 3?"},
+    ]
+    assert related["verified"] == ["Câu 1?", "Câu 2?", "Câu 3?"]
+
+
+def _tap_done(on_done: Callable[[], None]):
+    """App bọc lại: gọi ``on_done`` ngay khi chunk chứa event `done` được gửi ra client."""
+
+    async def tapped(scope, receive, send):
+        async def tap_send(message):
+            if message.get("type") == "http.response.body":
+                for line in (message.get("body") or b"").decode("utf-8").splitlines():
+                    if line.strip() and json.loads(line).get("type") == "done":
+                        on_done()
+            await send(message)
+
+        await app(scope, receive, tap_send)
+
+    return tapped
+
+
+def test_done_does_not_wait_for_related_generation(api_db, monkeypatch, chat_settings) -> None:
+    _seed_kb(api_db)
+    seed_student_user(api_db, student_code="B21DCCN567", cohort="D21", major="CN")
+    done_sent = threading.Event()
+    client = TestClient(_tap_done(done_sent.set))
+    login = client.post("/api/auth/student-login", json={"student_code": "B21DCCN567", "password": USER_TEST_PASSWORD})
+    assert login.status_code == 200, login.text
+    FakeChain(monkeypatch, related_pool=RELATED_POOL)
+
+    def slow_generate(question, chunks, provider=None, budget=None):
+        # Lời gọi sinh câu hỏi chỉ xong sau khi client đã nhận `done`.
+        if not done_sent.wait(5):
+            return []
+        return ["Câu A?", "Câu B?"]
+
+    monkeypatch.setattr(routes, "generate_related_questions", slow_generate)
+
+    events = [json.loads(line) for line in client.post("/api/chat/stream", json={"message": "Học phí?"}).text.splitlines()]
+
+    types = [event["type"] for event in events]
+    assert types.index("done") < types.index("related")
+    assert _event(events, "done")["related_pending"] is True
+    assert _event(events, "related")["questions"] == ["Câu A?", "Câu B?"]
+    with api_db() as session:
+        assistant = session.scalar(select(Message).where(Message.role == "assistant"))
+        assert json.loads(assistant.related_questions) == ["Câu A?", "Câu B?"]
+
+
+def test_replaced_answer_drops_related_questions(api_db, monkeypatch, chat_settings) -> None:
+    _seed_kb(api_db)
+    client = _student(api_db)
+    chain = FakeChain(monkeypatch, related_pool=RELATED_POOL)
+
+    def uncited_stream(question, contexts, **_):
+        yield StreamDelta(kind=CONTENT_DELTA, text="Thu theo tín chỉ.")
+
+    monkeypatch.setattr(routes, "stream_answer_deltas_with_llm", uncited_stream)
+    monkeypatch.setattr(routes, "generate_related_questions", lambda *a, **k: ["Câu A?", "Câu B?"])
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    assert _event(events, "replace")["answer_status"] == "no_context"
+    done = _event(events, "done")
+    assert events[-1] is done
+    assert done["related_pending"] is False
+    assert not any(event["type"] == "related" for event in events)
+    assert chain.answer_calls == []
+    with api_db() as session:
+        assert session.scalar(select(Message).where(Message.role == "assistant")).related_questions is None
+
+
+def test_related_generation_over_deadline_emits_empty_related(api_db, monkeypatch, chat_settings) -> None:
+    _seed_kb(api_db)
+    client = _student(api_db)
+    chain = FakeChain(monkeypatch, related_pool=RELATED_POOL)
+    monkeypatch.setattr(settings, "related_check_deadline_seconds", 1.0)
+    release = threading.Event()
+
+    def stuck_generate(question, chunks, provider=None, budget=None):
+        release.wait(5)
+        return ["Câu A?"]
+
+    monkeypatch.setattr(routes, "generate_related_questions", stuck_generate)
+    try:
+        events = _ask(client, "Học phí tính thế nào?")
+    finally:
+        release.set()
+
+    assert _event(events, "done")["related_pending"] is True
+    assert events[-1] == {"type": "related", "questions": []}
+    assert chain.answer_calls == []
+    with api_db() as session:
+        assert session.scalar(select(Message).where(Message.role == "assistant")).related_questions is None
+
+
 def test_no_related_question_passes_emits_empty_related(api_db, monkeypatch, chat_settings) -> None:
     _seed_kb(api_db)
     client = _student(api_db)
@@ -462,6 +615,9 @@ def test_related_check_disabled_hides_related_questions(api_db, monkeypatch, cha
     assert events[-1]["type"] == "done"
     assert events[-1]["related_pending"] is False and events[-1]["related_questions"] == []
     assert called == []
+    with api_db() as session:
+        user = session.scalar(select(Message).where(Message.role == "user"))
+        assert "related" not in (user.message_metadata.get("retrieval_debug") or {})
 
 
 def test_cache_hit_reuses_related_checks(api_db, monkeypatch, chat_settings) -> None:
@@ -478,6 +634,181 @@ def test_cache_hit_reuses_related_checks(api_db, monkeypatch, chat_settings) -> 
     assert _event(second, "done")["from_cache"] is True
     assert second[-1] == {"type": "related", "questions": ["Câu A?"]}
     assert len(chain.answer_calls) == checks
+
+
+# ==========================================
+# Lượt bấm câu hỏi gợi ý: tập để bốc lưu cùng câu trả lời đã chạy thử
+# ==========================================
+def _seed_pool_chunks(session_factory) -> None:
+    """Các đoạn p1..p4 của RELATED_POOL nằm trong kho (tài liệu d1, nhóm g1)."""
+    with session_factory() as session:
+        for index, chunk in enumerate(RELATED_POOL, start=1):
+            session.add(
+                Chunk(
+                    id=chunk["chunk_id"],
+                    document_id="d1",
+                    chunk_index=index,
+                    text=chunk["text"],
+                    search_text=chunk["text"],
+                    vector_id=f"v-{chunk['chunk_id']}",
+                    chunk_metadata={"source_name": "d1.md", "section_path": chunk["section_path"]},
+                )
+            )
+        session.commit()
+
+
+def _related_pools(session_factory) -> dict[tuple[str, str], list[str] | None]:
+    with session_factory() as session:
+        return {
+            (row.kind, row.question): None if row.related_pool is None else json.loads(row.related_pool)
+            for row in session.scalars(select(SuggestionAnswer))
+        }
+
+
+def test_checked_answers_store_related_pool_without_mismatch(api_db, monkeypatch, chat_settings) -> None:
+    _seed_kb(api_db)
+    _seed_pool_chunks(api_db)
+    client = _student(api_db)
+    FakeChain(monkeypatch, related_pool=RELATED_POOL)
+    monkeypatch.setattr(routes, "generate_related_questions", lambda *a, **k: ["Câu A?"])
+    _add_question(api_db, "Học phí tính thế nào?")
+    SuggestionVerifier(session_factory=api_db, answer_fn=routes._related_answer_fn(api_db)).sweep()
+
+    _ask(client, "Học bổng xét thế nào?")
+
+    pools = _related_pools(api_db)
+    assert pools[("popular", "Học phí tính thế nào?")] == ["p1", "p2", "p3"]
+    assert pools[("related", "Câu A?")] == ["p1", "p2", "p3"]
+
+
+class RecordingGenerate:
+    """generate_related_questions giả: ghi (câu hỏi, id đoạn), mỗi đoạn một câu."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def __call__(self, question, chunks, provider=None, budget=None):
+        self.calls.append((question, [chunk["chunk_id"] for chunk in chunks]))
+        return [f"Câu {chunk['chunk_id']}?" for chunk in chunks]
+
+
+def _checked_popular(api_db, monkeypatch) -> tuple[TestClient, FakeChain]:
+    """Sinh viên D21/CN và câu hỏi phổ biến đã chạy thử đạt với tập để bốc RELATED_POOL."""
+    _seed_kb(api_db)
+    _seed_pool_chunks(api_db)
+    client = _student(api_db)
+    chain = FakeChain(monkeypatch, related_pool=RELATED_POOL)
+    _add_question(api_db, "Học phí tính thế nào?")
+    SuggestionVerifier(session_factory=api_db, answer_fn=routes._related_answer_fn(api_db)).sweep()
+    chain.answer_calls.clear()
+    return client, chain
+
+
+def _related_debug(api_db) -> dict:
+    with api_db() as session:
+        user = session.scalar(select(Message).where(Message.role == "user"))
+        return user.message_metadata["retrieval_debug"]["related"]
+
+
+def test_clicking_checked_question_generates_related_from_stored_pool(api_db, monkeypatch, chat_settings) -> None:
+    client, chain = _checked_popular(api_db, monkeypatch)
+    generate = RecordingGenerate()
+    monkeypatch.setattr(routes, "generate_related_questions", generate)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    assert any(event.get("step") == "suggestion" for event in events)
+    assert generate.calls == [("Học phí tính thế nào?", ["p1", "p2", "p3"])]
+    types = [event["type"] for event in events]
+    assert types.index("done") < types.index("related") == len(types) - 1
+    assert _event(events, "done")["related_pending"] is True
+    assert _event(events, "related")["questions"] == ["Câu p1?", "Câu p2?", "Câu p3?"]
+    assert chain.retrieve_calls == 0
+    assert _related_debug(api_db) == {
+        "pool_size": 3,
+        "eligible": 3,
+        "picked": [
+            {"chunk_id": "p1", "rank": 1, "question": "Câu p1?"},
+            {"chunk_id": "p2", "rank": 2, "question": "Câu p2?"},
+            {"chunk_id": "p3", "rank": 3, "question": "Câu p3?"},
+        ],
+        "verified": ["Câu p1?", "Câu p2?", "Câu p3?"],
+    }
+
+
+def test_clicking_skips_chunks_of_deleted_documents_and_disabled_groups(api_db, monkeypatch, chat_settings) -> None:
+    client, _ = _checked_popular(api_db, monkeypatch)
+    with api_db() as session:
+        session.add(Document(id="d-deleted", dataset_id="g1", source_path="old.md", content_hash="old", status="deleted"))
+        session.add(Dataset(id="g-off", name="Nhóm tắt", enabled=False))
+        session.add(Document(id="d-off", dataset_id="g-off", source_path="off.md", content_hash="off", status="active"))
+        session.flush()
+        session.get(Chunk, "p1").document_id = "d-deleted"
+        session.get(Chunk, "p2").document_id = "d-off"
+        session.commit()
+    generate = RecordingGenerate()
+    monkeypatch.setattr(routes, "generate_related_questions", generate)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    assert generate.calls == [("Học phí tính thế nào?", ["p3"])]
+    assert _event(events, "related")["questions"] == ["Câu p3?"]
+    related = _related_debug(api_db)
+    assert (related["pool_size"], related["eligible"]) == (3, 1)
+    assert related["picked"] == [{"chunk_id": "p3", "rank": 3, "question": "Câu p3?"}]
+
+
+def test_clicking_row_without_stored_pool_has_no_related(api_db, monkeypatch, chat_settings) -> None:
+    client, _ = _checked_popular(api_db, monkeypatch)
+    with api_db() as session:
+        for row in session.scalars(select(SuggestionAnswer)):
+            row.related_pool = None
+        session.commit()
+    generate = RecordingGenerate()
+    monkeypatch.setattr(routes, "generate_related_questions", generate)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    assert any(event.get("step") == "suggestion" for event in events)
+    assert events[-1]["type"] == "done" and events[-1]["related_pending"] is False
+    assert generate.calls == []
+
+
+def test_clicking_skips_chunks_of_other_chunk_strategy(api_db, monkeypatch, chat_settings) -> None:
+    monkeypatch.setattr(settings, "chunk_strategy", "legal")
+    client, _ = _checked_popular(api_db, monkeypatch)
+    with api_db() as session:
+        session.get(Chunk, "p1").chunk_strategy = "fixed"
+        session.commit()
+    generate = RecordingGenerate()
+    monkeypatch.setattr(routes, "generate_related_questions", generate)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    assert generate.calls == [("Học phí tính thế nào?", ["p2", "p3"])]
+    assert _event(events, "related")["questions"] == ["Câu p2?", "Câu p3?"]
+    related = _related_debug(api_db)
+    assert (related["pool_size"], related["eligible"]) == (3, 2)
+    assert related["picked"] == [
+        {"chunk_id": "p2", "rank": 2, "question": "Câu p2?"},
+        {"chunk_id": "p3", "rank": 3, "question": "Câu p3?"},
+    ]
+
+
+def test_clicking_with_related_check_disabled_has_no_related(api_db, monkeypatch, chat_settings) -> None:
+    client, _ = _checked_popular(api_db, monkeypatch)
+    generate = RecordingGenerate()
+    monkeypatch.setattr(routes, "generate_related_questions", generate)
+    monkeypatch.setattr(settings, "related_check_enabled", False)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    assert any(event.get("step") == "suggestion" for event in events)
+    assert events[-1]["type"] == "done" and events[-1]["related_pending"] is False
+    assert generate.calls == []
+    with api_db() as session:
+        user = session.scalar(select(Message).where(Message.role == "user"))
+        assert "related" not in (user.message_metadata.get("retrieval_debug") or {})
 
 
 def test_store_key_and_staleness_follow_source_groups(api_db) -> None:

@@ -324,5 +324,10 @@ def prioritized_cut(contexts: list[dict], top_k: int) -> list[dict]:
     return prioritize(audience_first(contexts)[:top_k])
 
 
+def is_mismatched(context: dict) -> bool:
+    """Đoạn bị đánh dấu sai đối tượng áp dụng của hồ sơ."""
+    return context.get("audience_match") == MISMATCH
+
+
 def has_mismatch(contexts: Iterable[dict]) -> bool:
-    return any(context.get("audience_match") == MISMATCH for context in contexts)
+    return any(is_mismatched(context) for context in contexts)

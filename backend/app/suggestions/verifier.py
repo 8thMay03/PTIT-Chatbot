@@ -237,6 +237,7 @@ class SuggestionVerifier:
                         outcome=outcome,
                         suggested_question_id=question_id,
                         error=error,
+                        related_pool=outcome.related_pool if outcome is not None else None,
                     )
                     session.commit()
             report.statuses[question_id] = self._refresh_status(question_id, question, profiles)
@@ -367,6 +368,7 @@ def check_related(
                     profile=profile,
                     outcome=outcome,
                     error=error,
+                    related_pool=outcome.related_pool if outcome is not None else None,
                 )
                 known[question] = row.status
             session.commit()

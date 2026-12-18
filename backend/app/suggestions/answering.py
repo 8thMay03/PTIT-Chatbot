@@ -45,6 +45,7 @@ class AnswerOutcome:
     contexts: list[dict]
     retrieval_debug: dict[str, Any] = field(default_factory=dict)
     rewritten_question: str | None = None
+    related_pool: list[dict] = field(default_factory=list)
 
     @property
     def check_status(self) -> str:
@@ -140,4 +141,5 @@ def answer_once(
         contexts=result["contexts"],
         retrieval_debug=result.get("retrieval_debug") or {},
         rewritten_question=result.get("rewritten_query"),
+        related_pool=result.get("related_pool") or [],
     )
