@@ -796,3 +796,127 @@ def test_undecided_decomposition_runs_multi_query_path(monkeypatch) -> None:
     assert debug["query_decomposed"] is False
     assert debug["sub_queries"] == []
     assert debug["decomposition_reason"] == "single_intent"
+
+
+# ---------------------------------------------------------------------------
+# Tập để bốc câu hỏi liên quan (ticket 01)
+# ---------------------------------------------------------------------------
+
+
+def _quiet_retrieval(monkeypatch) -> None:
+    monkeypatch.setattr("app.generation.rag_chain.settings.guardrail_scope_enabled", False)
+    monkeypatch.setattr("app.generation.rag_chain.settings.query_correction_enabled", False)
+
+
+def test_rag_chain_keeps_related_pool_of_ten_while_contexts_stay_top_k(monkeypatch) -> None:
+    _quiet_retrieval(monkeypatch)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", True)
+    monkeypatch.setattr("app.generation.rag_chain.settings.related_pool_size", 10)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_candidate_multiplier", 3)
+
+    class TwelveRetriever:
+        def retrieve(self, question: str, top_k: int, dataset_ids=None) -> list[dict]:
+            return [_chunk(f"c{index}", vector_score=0.9 - index / 100) for index in range(12)]
+
+    class RecordingReranker:
+        def __init__(self) -> None:
+            self.top_ks: list[int] = []
+
+        def rerank(self, query: str, contexts: list[dict], top_k: int) -> list[dict]:
+            self.top_ks.append(top_k)
+            return list(reversed(contexts))[:top_k]
+
+    reranker = RecordingReranker()
+    chain = RagChain(
+        retriever_=TwelveRetriever(),
+        query_rewriter=FixedRewriter(),
+        multi_query_generator=SingleQueryGenerator(),
+        reranker=reranker,
+    )
+
+    result = chain.retrieve_context("Học phí PTIT?", top_k=4)
+
+    assert len(result["contexts"]) == 4
+    assert len(result["related_pool"]) == 10
+    assert reranker.top_ks == [10]
+
+
+def test_decomposed_related_pool_merges_reranked_sub_query_sets(monkeypatch) -> None:
+    _quiet_retrieval(monkeypatch)
+    monkeypatch.setattr("app.generation.rag_chain.settings.query_decomposition_enabled", True)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", True)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_provider", "heuristic")
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_candidate_multiplier", 1)
+    monkeypatch.setattr("app.generation.rag_chain.settings.related_pool_size", 10)
+    retriever = MultiRetriever(
+        {
+            "ý một": [_chunk("a1"), _chunk("a2")],
+            "ý hai": [_chunk("b1"), _chunk("b2")],
+        }
+    )
+
+    class ReversingReranker:
+        def rerank(self, query: str, contexts: list[dict], top_k: int) -> list[dict]:
+            return list(reversed(contexts))[:top_k]
+
+    chain = RagChain(
+        retriever_=retriever,
+        query_rewriter=FixedRewriter(),
+        multi_query_generator=SingleQueryGenerator(),
+        reranker=ReversingReranker(),
+        query_decomposer=FixedDecomposer(["ý một", "ý hai"]),
+    )
+
+    result = chain.retrieve_context("câu ghép nhiều ý", top_k=2)
+
+    assert [context["chunk_id"] for context in result["contexts"]] == ["a2", "b2"]
+    assert [context["chunk_id"] for context in result["related_pool"]] == ["a2", "b2", "a1", "b1"]
+
+
+def test_related_pool_equals_contexts_when_reranker_is_disabled(monkeypatch) -> None:
+    _quiet_retrieval(monkeypatch)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", False)
+    retriever = MultiRetriever(
+        {"truy vấn đã viết lại": [_chunk(f"c{index}", vector_score=0.9 - index / 100) for index in range(6)]}
+    )
+    chain = RagChain(
+        retriever_=retriever,
+        query_rewriter=FixedRewriter(),
+        multi_query_generator=SingleQueryGenerator(),
+    )
+
+    result = chain.retrieve_context("Học phí PTIT?", top_k=4)
+
+    assert result["related_pool"] == result["contexts"]
+    assert len(result["related_pool"]) == 4
+
+
+def test_related_pool_does_not_stop_audience_pulling_matching_chunk_from_outside_pool(monkeypatch) -> None:
+    """Có đoạn sai đối tượng thì reranker vẫn chấm trọn tập, kể cả khi đoạn đúng khóa nằm ngoài tập để bốc."""
+    _quiet_retrieval(monkeypatch)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", True)
+    monkeypatch.setattr("app.generation.rag_chain.settings.related_pool_size", 10)
+    monkeypatch.setattr("app.generation.rag_chain.settings.reranker_candidate_multiplier", 3)
+
+    class TwelveRetriever:
+        def retrieve(self, question: str, top_k: int, dataset_ids=None) -> list[dict]:
+            chunks = [_chunk(f"wrong{index}", audience_match="mismatch") for index in range(11)]
+            return [*chunks, _chunk("right", audience_match="match")]
+
+    class MatchLastReranker:
+        def rerank(self, query: str, contexts: list[dict], top_k: int) -> list[dict]:
+            ranked = sorted(contexts, key=lambda context: context["chunk_id"] == "right")
+            return ranked[:top_k]
+
+    chain = RagChain(
+        retriever_=TwelveRetriever(),
+        query_rewriter=FixedRewriter(),
+        multi_query_generator=SingleQueryGenerator(),
+        reranker=MatchLastReranker(),
+    )
+
+    result = chain.retrieve_context("Học phí PTIT?", top_k=4)
+
+    assert result["contexts"][0]["chunk_id"] == "right"
+    assert result["related_pool"][0]["chunk_id"] == "right"
+    assert len(result["related_pool"]) == 10

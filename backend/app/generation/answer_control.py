@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import random
 import re
 
 from app.core.config import settings
@@ -13,6 +14,7 @@ from app.generation.rag_chain import ANSWERED, NO_CONTEXT
 from app.generation.refusal import CITATION_RE, NO_CONTEXT_ANSWER, is_refusal
 from app.guardrails.normalization import strip_accents
 from app.llm import BaseLLMProvider, LLMBudget, describe_error, get_llm_provider
+from app.retrieval.audience import MISMATCH
 
 logger = logging.getLogger(__name__)
 
@@ -40,9 +42,11 @@ _ADVISORY_PATTERNS = tuple(
 )
 
 RELATED_PROMPT = (
-    "Bạn gợi ý câu hỏi tiếp theo cho sinh viên PTIT. Dựa trên câu hỏi và câu trả lời dưới đây, "
-    "viết {count} câu hỏi ngắn bằng tiếng Việt mà sinh viên có thể hỏi tiếp, cùng chủ đề, "
-    "trả lời được từ quy chế/thông báo của trường. Chỉ trả về một mảng JSON các chuỗi."
+    "Bạn gợi ý câu hỏi tiếp theo cho sinh viên PTIT. Dựa trên câu hỏi gốc và {count} đoạn văn "
+    "được đánh số dưới đây, mỗi đoạn viết đúng một câu hỏi ngắn bằng tiếng Việt mà sinh viên có "
+    "thể hỏi tiếp và trả lời được hoàn toàn bằng chính nội dung đoạn đó. Mỗi câu phải đứng độc lập "
+    '(không dùng "nó", "điều trên", "đoạn này"), không trùng ý với câu hỏi gốc. Chỉ trả về '
+    "một mảng JSON các chuỗi, đúng {count} câu, theo đúng thứ tự các đoạn."
 )
 
 
@@ -116,17 +120,73 @@ def classify_answer(answer: str, contexts: list[dict]) -> tuple[str, bool]:
     return ANSWERED, False
 
 
+def _related_article_key(chunk: dict) -> tuple[str, str] | None:
+    """Khóa Điều/mục của đoạn: phải có ``document_id`` vì số Điều lặp giữa các văn bản."""
+    document_id = chunk.get("document_id")
+    section = chunk.get("section_path") or chunk.get("legal_article")
+    if not document_id or not section:
+        return None
+    return str(document_id), str(section)
+
+
+def _related_text_key(chunk: dict) -> str | None:
+    """Văn bản đoạn đã chuẩn hóa khoảng trắng và chữ hoa/thường để loại trùng."""
+    raw = chunk.get("text")
+    if raw is None or not str(raw).strip():
+        raw = chunk.get("evidence_text")
+    normalized = " ".join(str(raw or "").split()).casefold()
+    return normalized or None
+
+
+def eligible_related_chunks(pool: list[dict] | None) -> list[tuple[int, dict]]:
+    """Các đoạn còn lại sau khi bỏ sai đối tượng và loại trùng, kèm hạng gốc (bắt đầu từ 1)."""
+    eligible: list[tuple[int, dict]] = []
+    seen_articles: set[tuple[str, str]] = set()
+    seen_texts: set[str] = set()
+    for rank, chunk in enumerate(pool or [], start=1):
+        if chunk.get("audience_match") == MISMATCH:
+            continue
+        article = _related_article_key(chunk)
+        text = _related_text_key(chunk)
+        if article is not None and article in seen_articles:
+            continue
+        if text is not None and text in seen_texts:
+            continue
+        if article is not None:
+            seen_articles.add(article)
+        if text is not None:
+            seen_texts.add(text)
+        eligible.append((rank, chunk))
+    return eligible
+
+
+def pick_related_chunks(
+    pool: list[dict] | None,
+    count: int,
+    rng: random.Random | None = None,
+) -> list[dict]:
+    """Bốc ngẫu nhiên tối đa ``count`` đoạn còn dùng được, trả theo hạng gốc của tập để bốc."""
+    rng = random.Random() if rng is None else rng
+    eligible = eligible_related_chunks(pool)
+    take = max(0, min(int(count), len(eligible)))
+    if take == 0:
+        return []
+    picked = rng.sample(eligible, take)
+    picked.sort(key=lambda item: item[0])
+    return [chunk for _, chunk in picked]
+
+
 def generate_related_questions(
     question: str,
-    answer: str,
+    chunks: list[dict],
     provider: BaseLLMProvider | None = None,
     budget: LLMBudget | None = None,
-    count: int | None = None,
 ) -> list[str]:
-    """Sinh câu hỏi liên quan; lỗi hoặc hết thời gian thì trả rỗng, không ảnh hưởng câu trả lời."""
-    count = settings.related_questions_count if count is None else count
-    if count <= 0:
+    """Sinh mỗi đoạn một câu hỏi liên quan; lỗi hoặc hết thời gian thì trả rỗng."""
+    chunks = list(chunks or [])
+    if not chunks:
         return []
+    count = len(chunks)
     try:
         llm = provider or get_llm_provider()
         if not llm.is_configured():
@@ -134,9 +194,12 @@ def generate_related_questions(
         step_budget = budget.optional_step(llm.timeout) if budget is not None else None
         if budget is not None and step_budget is None:
             return []
+        numbered = "\n\n".join(
+            f"[{index}] {_context_text(chunk).strip()}" for index, chunk in enumerate(chunks, start=1)
+        )
         messages = [
             {"role": "system", "content": RELATED_PROMPT.format(count=count)},
-            {"role": "user", "content": f"Câu hỏi: {question}\n\nCâu trả lời: {answer}"},
+            {"role": "user", "content": f"Câu hỏi gốc: {question}\n\nCác đoạn:\n{numbered}"},
         ]
         raw = llm.generate(messages, temperature=0.3, budget=step_budget)
     except Exception as exc:

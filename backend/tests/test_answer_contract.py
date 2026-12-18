@@ -200,3 +200,30 @@ def test_group_contact_falls_back_to_default_group(tmp_path) -> None:
         # Nhóm chưa điền phòng ban và khi không có đoạn nào → nhóm mặc định.
         assert get_group_contact(session, "d-fee") == ("Phòng Công tác sinh viên", "0243")
         assert get_group_contact(session, None) == ("Phòng Công tác sinh viên", "0243")
+
+
+def test_answer_once_keeps_related_pool_in_outcome() -> None:
+    from app.suggestions.answering import answer_once
+
+    related_pool = [STRONG_CONTEXT, {**STRONG_CONTEXT, "chunk_id": "doc-1::chunk-1"}]
+
+    class StaticChain:
+        def answer(self, question, *, top_k, history, budget=None, reasoning_effort=None, **options):
+            return {
+                "answer": "Học phí thu theo tín chỉ [1].",
+                "sources": [],
+                "contexts": [STRONG_CONTEXT],
+                "answer_status": "answered",
+                "retrieval_debug": {},
+                "rewritten_query": "học phí",
+                "related_pool": related_pool,
+            }
+
+    outcome = answer_once(
+        "Học phí tính thế nào?",
+        chain=StaticChain(),
+        session_factory=lambda: None,
+        sources_info=lambda _factory, sources: sources,
+    )
+
+    assert outcome.related_pool == related_pool

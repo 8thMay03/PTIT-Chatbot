@@ -154,7 +154,9 @@ from app.cache import answer_cache
 from app.generation.answer_control import (
     build_advisory,
     classify_answer,
+    eligible_related_chunks,
     generate_related_questions,
+    pick_related_chunks,
 )
 from app.generation.citations import public_citations
 from app.generation.llm import (
@@ -2272,8 +2274,18 @@ def _iter_chat_stream_events(
             sources = []
             state.sources = sources
         if answer_status == ANSWERED:
-            # Câu hỏi liên quan mới là ứng viên: chạy thử sau `done`, chỉ câu đạt được phát.
-            related_candidates = _related_candidates(request.message, answer, budget)
+            # Câu hỏi liên quan bốc từ tập để bốc của lượt rồi chạy thử sau `done`, chỉ câu đạt
+            # được phát. Ticket 02 sẽ chạy lời gọi sinh song song với stream câu trả lời.
+            related_debug: dict[str, Any] = {}
+            related_question = retrieval.get("rewritten_query") or request.message
+            related_candidates = _related_candidates(
+                related_question,
+                retrieval.get("related_pool") or [],
+                budget,
+                trace=related_debug,
+            )
+            if state.retrieval_debug is not None:
+                state.retrieval_debug = {**state.retrieval_debug, "related": related_debug}
             # QT5: khuyến cáo nối bằng code, thành delta nội dung cuối cùng trước `done`; cũng là
             # phần được lưu vào tin nhắn và bộ nhớ đệm nên trúng đệm phát lại nguyên văn.
             advisory = build_advisory(request.message, contexts, answer_status)
@@ -2337,11 +2349,34 @@ def _iter_chat_stream_events(
         )
 
 
-def _related_candidates(question: str, answer: str, budget: LLMBudget | None) -> list[str]:
-    """Ứng viên câu hỏi liên quan; tắt chạy thử thì không có câu nào (không hiện câu chưa chạy thử)."""
+def _related_candidates(
+    question: str,
+    related_pool: list[dict],
+    budget: LLMBudget | None,
+    trace: dict[str, Any] | None = None,
+) -> list[str]:
+    """Bốc đoạn từ tập để bốc rồi sinh câu hỏi liên quan; tắt chạy thử thì không có câu nào.
+
+    ``trace`` (nếu truyền vào) nhận khối ``retrieval_debug.related``: số đoạn trước lọc, số đoạn
+    còn lại sau lọc/loại trùng, và các đoạn đã bốc kèm hạng gốc + câu hỏi ghép theo vị trí.
+    """
+    pool = list(related_pool or [])
+    eligible = eligible_related_chunks(pool)
+    if trace is not None:
+        trace.update({"pool_size": len(pool), "eligible": len(eligible), "picked": []})
     if not settings.related_check_enabled:
         return []
-    return generate_related_questions(question, answer, budget=budget)
+    picked = pick_related_chunks(pool, settings.related_questions_count)
+    if not picked:
+        return []
+    candidates = generate_related_questions(question, picked, budget=budget)
+    if trace is not None:
+        ranks = {id(chunk): rank for rank, chunk in eligible}
+        trace["picked"] = [
+            {"chunk_id": chunk.get("chunk_id"), "rank": ranks[id(chunk)], "question": candidate}
+            for chunk, candidate in zip(picked, candidates)
+        ]
+    return candidates
 
 
 def _related_answer_fn(session_factory: Callable[[], Session]):
@@ -2395,14 +2430,25 @@ def _verify_related(
 
 
 def _update_related_questions(session_factory: Callable[[], Session], turn: _ChatTurn, related: list[str]) -> None:
-    if not related or turn.assistant_message_id is None:
-        return
+    """Ghi câu hỏi liên quan đạt vào câu trả lời và bổ sung ``related.verified`` vào vết truy xuất."""
     try:
         with session_factory() as session:
-            message = session.get(Message, turn.assistant_message_id)
-            if message is not None:
-                message.related_questions = json.dumps(related, ensure_ascii=False)
-                session.commit()
+            if related and turn.assistant_message_id is not None:
+                message = session.get(Message, turn.assistant_message_id)
+                if message is not None:
+                    message.related_questions = json.dumps(related, ensure_ascii=False)
+            user_message = session.get(Message, turn.user_message_id)
+            if user_message is not None:
+                metadata = dict(user_message.message_metadata or {})
+                retrieval_debug = metadata.get("retrieval_debug")
+                related_debug = retrieval_debug.get("related") if isinstance(retrieval_debug, dict) else None
+                if isinstance(related_debug, dict):
+                    metadata["retrieval_debug"] = {
+                        **retrieval_debug,
+                        "related": {**related_debug, "verified": list(related)},
+                    }
+                    user_message.message_metadata = metadata
+            session.commit()
     except Exception:
         logger.exception("Không lưu được câu hỏi liên quan của hội thoại %s", turn.conversation_id)
 
@@ -2446,7 +2492,9 @@ def _stream_suggestion_answer(
     ttft_ms = turn.elapsed_ms()
     state.deltas.append(served.answer)
     yield _ndjson({"type": "delta", "content": served.answer})
-    candidates = _related_candidates(request.message, served.answer, budget)
+    # Ticket 03 mới lưu tập để bốc cùng câu trả lời đã chạy thử; chưa có thì lượt bấm tạm thời
+    # không có câu hỏi liên quan và không phát `related_pending`.
+    candidates: list[str] = []
     contexts = [
         {"chunk_id": source.get("chunk_id"), "text": source.get("excerpt"), "citation_id": source.get("citation_id")}
         for source in sources

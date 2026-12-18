@@ -772,6 +772,8 @@ def test_flag_off_passes_no_target_and_keeps_reranker_arguments(monkeypatch) -> 
     monkeypatch.setattr("app.generation.rag_chain.settings.audience_priority_enabled", False)
     monkeypatch.setattr("app.generation.rag_chain.settings.reranker_enabled", True)
     monkeypatch.setattr("app.generation.rag_chain.settings.reranker_candidate_multiplier", 2)
+    # Tập để bốc câu hỏi liên quan nới top_k của reranker; ghim 1 để chỉ xét ảnh hưởng của cờ.
+    monkeypatch.setattr("app.generation.rag_chain.settings.related_pool_size", 1)
     # Cờ tắt: retriever thật không gắn nhãn, nên đoạn trả về cũng không có nhãn.
     chunks = [_chunk("m1"), _chunk("g1")]
     reranker = RecordingReranker()

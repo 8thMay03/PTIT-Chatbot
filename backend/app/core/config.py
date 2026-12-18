@@ -305,6 +305,9 @@ class Settings(BaseSettings):
     cache_ttl_days: int = Field(default=7, ge=1, le=90, alias="CACHE_TTL_DAYS")
     # Số câu hỏi liên quan sinh sau mỗi câu trả lời (CN04); 0 = tắt.
     related_questions_count: int = Field(default=3, ge=0, le=5, alias="RELATED_QUESTIONS_COUNT")
+    # Số đoạn giữ lại sau xếp hạng lại làm tập để bốc câu hỏi liên quan (CN04); chỉ cấu hình
+    # qua biến môi trường, không lưu trong config_store hay hiện trên trang Cấu hình.
+    related_pool_size: int = Field(default=10, ge=1, le=50, alias="RELATED_POOL_SIZE")
     # Chạy thử câu hỏi liên quan trước khi hiện (mọi câu hỏi gợi ý phải trả lời được); tắt thì
     # không hiện câu hỏi liên quan nào, không quay về kiểu hiện câu chưa chạy thử.
     related_check_enabled: bool = Field(default=True, alias="RELATED_CHECK_ENABLED")

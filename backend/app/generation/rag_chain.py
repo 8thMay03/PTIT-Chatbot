@@ -124,7 +124,14 @@ class PreparedQuery:
     def allowed(self) -> bool:
         return self.answer_status is None
 
-    def result(self, *, contexts: list[dict], retrieval_debug: dict, strong_context: bool) -> dict:
+    def result(
+        self,
+        *,
+        contexts: list[dict],
+        retrieval_debug: dict,
+        strong_context: bool,
+        related_pool: list[dict] | None = None,
+    ) -> dict:
         if not self.allowed:
             status = self.answer_status
         else:
@@ -132,6 +139,7 @@ class PreparedQuery:
             status = None if strong_context else NO_CONTEXT
         return {
             "contexts": contexts,
+            "related_pool": related_pool if related_pool is not None else [],
             "retrieval_debug": retrieval_debug,
             "strong_context": strong_context,
             "guardrail_allowed": self.allowed,
@@ -191,6 +199,7 @@ class RagChain:
         base = {
             "retrieval_debug": result["retrieval_debug"],
             "rewritten_query": result["rewritten_query"],
+            "related_pool": result.get("related_pool") or [],
         }
         if not result["guardrail_allowed"]:
             # QT7: câu đòi dữ liệu cá nhân/giao dịch nhận câu từ chối riêng, chỉ đúng kênh.
@@ -458,14 +467,16 @@ class RagChain:
         )
         if not settings.reranker_enabled:
             # D-06.4: chỉ đối tượng áp dụng được kéo đoạn ngoài top_k vào; văn bản chính thức chỉ
-            # đổi thứ tự trong top_k đã chọn.
+            # đổi thứ tự trong top_k đã chọn. Tắt reranker thì tập để bốc = contexts (chỉ có top_k).
             contexts = prioritized_cut(contexts, top_k)
+            related_pool = contexts
         elif candidates.per_query_sets is None:
-            contexts = self._rerank_single(rewritten_query, contexts, top_k)
+            contexts, related_pool = self._rerank_single(rewritten_query, contexts, top_k)
         else:
             # Mỗi ý xếp hạng trên tập ứng viên của chính nó, rồi trộn round-robin vào top_k.
             reranked_sets = self._rerank_sub_queries(queries, candidates.per_query_sets)
             contexts = _merge_prioritized(reranked_sets, top_k)
+            related_pool = _merge_prioritized(reranked_sets, settings.related_pool_size)
 
         selected_chunks = [
             _debug_chunk(context, rank)
@@ -473,8 +484,15 @@ class RagChain:
         ]
         yield timer.event("rerank", {"selected_count": len(contexts), "enabled": settings.reranker_enabled})
         # QT4: gắn tên văn bản, ngày ban hành và dòng đối tượng áp dụng có hiệu lực lên từng đoạn
-        # đem đi sinh câu trả lời (một truy vấn cho cả lượt, không phụ thuộc đích so khớp).
-        _annotate_context_info(contexts, self.context_info_loader)
+        # đem đi sinh câu trả lời (một truy vấn cho cả lượt, không phụ thuộc đích so khớp). Tập để
+        # bốc câu hỏi liên quan cũng được gắn thông tin; đoạn đã có trong contexts chỉ nạp một lần.
+        annotation_targets = [*contexts]
+        annotated_ids = {id(context) for context in annotation_targets}
+        for context in related_pool:
+            if id(context) not in annotated_ids:
+                annotation_targets.append(context)
+                annotated_ids.add(id(context))
+        _annotate_context_info(annotation_targets, self.context_info_loader)
         thresholds = thresholds_from_settings()
         decision = assess_context(contexts, thresholds)
         strong_context = decision.strong
@@ -515,6 +533,7 @@ class RagChain:
                 contexts=contexts,
                 retrieval_debug=retrieval_debug,
                 strong_context=strong_context,
+                related_pool=related_pool,
             )
         }
 
@@ -589,18 +608,21 @@ class RagChain:
         ]
         return CandidateSet(contexts=contexts, unsafe_context_count=unsafe_context_count)
 
-    def _rerank_single(self, query: str, contexts: list[dict], top_k: int) -> list[dict]:
-        """Rerank tập đã fuse rồi ưu tiên → cắt top_k.
+    def _rerank_single(self, query: str, contexts: list[dict], top_k: int) -> tuple[list[dict], list[dict]]:
+        """Rerank tập đã fuse rồi ưu tiên → cắt top_k; trả thêm tập để bốc câu hỏi liên quan.
 
         Có đoạn sai đối tượng thì lấy trọn tập để ưu tiên đối tượng còn kéo được đoạn đúng
         khóa/ngành từ hạng ngoài top_k vào; không có thì chỉ ưu tiên trên ``top_k`` đã chọn. Cả
         hai trường hợp, văn bản chính thức chỉ đổi thứ tự mà không đổi tập đoạn (ticket 09: cả ba
-        nhánh đều phải ưu tiên).
+        nhánh đều phải ưu tiên). Reranker được gọi đủ rộng cho tập để bốc (``RELATED_POOL_SIZE``).
         """
+        pool_size = settings.related_pool_size
         if not has_mismatch(contexts):
-            return prioritize(self.reranker.rerank(query, contexts, top_k=top_k))
+            rerank_top_k = min(max(top_k, pool_size), len(contexts))
+            reranked = self.reranker.rerank(query, contexts, top_k=rerank_top_k)
+            return prioritize(reranked[:top_k]), prioritize(reranked[:pool_size])
         reranked = self.reranker.rerank(query, contexts, top_k=len(contexts))
-        return prioritized_cut(reranked, top_k)
+        return prioritized_cut(reranked, top_k), prioritized_cut(reranked, pool_size)
 
     def _rerank_sub_queries(
         self,

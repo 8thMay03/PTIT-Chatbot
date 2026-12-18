@@ -35,6 +35,12 @@ from app.suggestions.verifier import (
 from tests.conftest import USER_TEST_PASSWORD, seed_student_user
 
 CONTEXT = {"chunk_id": "d1::chunk-0", "document_id": "d1", "source_name": "d1.md", "text": "Học phí theo tín chỉ."}
+RELATED_POOL = [
+    {**CONTEXT, "chunk_id": "p1", "section_path": "Điều 1", "text": "Nội dung học phí."},
+    {**CONTEXT, "chunk_id": "p2", "section_path": "Điều 2", "text": "Nội dung miễn giảm."},
+    {**CONTEXT, "chunk_id": "p3", "section_path": "Điều 3", "text": "Nội dung lịch thi."},
+    {**CONTEXT, "chunk_id": "p4", "section_path": "Điều 4", "text": "Nội dung khóa khác.", "audience_match": "mismatch"},
+]
 BLANK = (None, None)
 D21CN = ("D21", "CN")
 
@@ -291,9 +297,16 @@ def test_seed_check_questions_reports_failures(api_db) -> None:
 class FakeChain:
     """Thay các bước của rag chain ở module route: câu trả lời chính và lượt chạy thử (``answer``)."""
 
-    def __init__(self, monkeypatch, failing: set[str] | None = None, slow: set[str] | None = None) -> None:
+    def __init__(
+        self,
+        monkeypatch,
+        failing: set[str] | None = None,
+        slow: set[str] | None = None,
+        related_pool: list[dict] | None = None,
+    ) -> None:
         self.failing = failing or set()
         self.slow = slow or set()
+        self.related_pool = related_pool if related_pool is not None else [CONTEXT]
         self.retrieve_calls = 0
         self.answer_calls: list[tuple[str, list]] = []
         monkeypatch.setattr(routes.rag_chain, "iter_prepare_query", self.iter_prepare_query)
@@ -307,12 +320,20 @@ class FakeChain:
 
     def iter_answer_context(self, prepared, top_k=4, dataset_ids=None, budget=None):
         self.retrieve_calls += 1
-        yield {"result": prepared.result(contexts=[CONTEXT], retrieval_debug={}, strong_context=True)}
+        yield {
+            "result": prepared.result(
+                contexts=[CONTEXT], retrieval_debug={}, strong_context=True, related_pool=self.related_pool
+            )
+        }
 
     def iter_retrieve_context(self, question, top_k=4, history=None, budget=None, user_context=None):
         self.retrieve_calls += 1
         prepared = PreparedQuery(question, question.lower(), {}, {"allowed": True}, None, user_context)
-        yield {"result": prepared.result(contexts=[CONTEXT], retrieval_debug={}, strong_context=True)}
+        yield {
+            "result": prepared.result(
+                contexts=[CONTEXT], retrieval_debug={}, strong_context=True, related_pool=self.related_pool
+            )
+        }
 
     def stream(self, question, contexts, history=None, provider=None, budget=None, reasoning_effort=None, user_context=None):
         yield StreamDelta(kind=CONTENT_DELTA, text="Thu theo tín chỉ [1].")
@@ -350,6 +371,7 @@ def _event(events: list[dict], kind: str) -> dict:
 def chat_settings(monkeypatch):
     monkeypatch.setattr(settings, "cache_enabled", True)
     monkeypatch.setattr(settings, "conversation_memory_enabled", True)
+    monkeypatch.setattr(settings, "related_questions_count", 3)
     monkeypatch.setattr(settings, "related_check_enabled", True)
     monkeypatch.setattr(settings, "related_check_deadline_seconds", 5.0)
 
@@ -358,6 +380,8 @@ def test_clicking_passed_popular_question_serves_checked_answer(api_db, monkeypa
     _seed_kb(api_db)
     client = _student(api_db)
     chain = FakeChain(monkeypatch)
+    generated: list[int] = []
+    monkeypatch.setattr(routes, "generate_related_questions", lambda *a, **k: generated.append(1) or ["Câu A?"])
     _add_question(api_db, "Học phí tính thế nào?")
     SuggestionVerifier(session_factory=api_db, answer_fn=routes._related_answer_fn(api_db)).sweep()
     chain.answer_calls.clear()
@@ -368,8 +392,11 @@ def test_clicking_passed_popular_question_serves_checked_answer(api_db, monkeypa
     done = _event(events, "done")
     assert done["answer"].startswith("Trả lời Học phí tính thế nào? [1].")
     assert done["from_cache"] is True and done["answer_status"] == "answered"
+    assert done["related_pending"] is False
+    assert not any(event["type"] == "related" for event in events)
     assert done["sources"][0]["document_title"] == "d1"
     assert chain.retrieve_calls == 0 and chain.answer_calls == []
+    assert generated == []
     with api_db() as session:
         assistant = session.scalar(select(Message).where(Message.role == "assistant"))
         assert assistant.from_cache is True and assistant.content == done["answer"]
@@ -422,6 +449,37 @@ def test_related_questions_are_checked_after_done(api_db, monkeypatch, chat_sett
     assert _event(followup, "done")["answer"].startswith("Trả lời Câu A? [1].")
     assert chain.retrieve_calls == retrieves
     assert all(call[0] != "Câu A?" for call in chain.answer_calls)
+
+
+def test_related_questions_use_rewritten_query_and_related_pool(api_db, monkeypatch, chat_settings) -> None:
+    _seed_kb(api_db)
+    client = _student(api_db)
+    FakeChain(monkeypatch, related_pool=RELATED_POOL)
+    generated: list[tuple[str, list[str]]] = []
+
+    def fake_generate(question, chunks, provider=None, budget=None):
+        generated.append((question, [chunk["chunk_id"] for chunk in chunks]))
+        return [f"Câu {index}?" for index in range(1, len(chunks) + 1)]
+
+    monkeypatch.setattr(routes, "generate_related_questions", fake_generate)
+
+    events = _ask(client, "Học phí tính thế nào?")
+
+    done = _event(events, "done")
+    assert generated == [("học phí tính thế nào?", ["p1", "p2", "p3"])]
+    assert done["related_pending"] is True
+    assert _event(events, "related")["questions"] == ["Câu 1?", "Câu 2?", "Câu 3?"]
+    with api_db() as session:
+        user = session.scalar(select(Message).where(Message.role == "user"))
+        related = user.message_metadata["retrieval_debug"]["related"]
+    assert related["pool_size"] == 4
+    assert related["eligible"] == 3
+    assert related["picked"] == [
+        {"chunk_id": "p1", "rank": 1, "question": "Câu 1?"},
+        {"chunk_id": "p2", "rank": 2, "question": "Câu 2?"},
+        {"chunk_id": "p3", "rank": 3, "question": "Câu 3?"},
+    ]
+    assert related["verified"] == ["Câu 1?", "Câu 2?", "Câu 3?"]
 
 
 def test_no_related_question_passes_emits_empty_related(api_db, monkeypatch, chat_settings) -> None:
