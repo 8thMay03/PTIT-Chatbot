@@ -505,8 +505,8 @@ describe("ConfigPage — tab", () => {
         reranker_enabled: true,
         cache_enabled: true,
         audience_priority_enabled: true,
-        chunk_strategy: "legal",
-        fixed_chunks_enabled: false,
+        audience_context_enabled: true,
+        official_priority_enabled: true,
       },
     });
     mockModels.registry.mockResolvedValue(makeRegistry());

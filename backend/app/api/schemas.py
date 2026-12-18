@@ -521,8 +521,7 @@ class AnswerConfigPayload(BaseModel):
 
 
 class ChunkingConfigPayload(BaseModel):
-    """Tham số chia đoạn: các trường kích thước chỉ đọc (đặt trong `.env`), riêng
-    ``scan_detection_enabled`` chỉnh được ở tab Tham số (ticket 12)."""
+    """Tham số chia đoạn: kích thước chỉ đọc (`.env`); chiến lược, bộ cố định và nhận diện bản scan chỉnh ở tab Tham số."""
 
     chunk_size: int = 2048
     chunk_overlap: int = 256
@@ -530,7 +529,10 @@ class ChunkingConfigPayload(BaseModel):
     child_chunk_size: int = 1024
     child_chunk_overlap: int = 128
     min_child_chunk_chars: int = 120
-    # A1 (ticket 12): tự nhận diện bản scan; đây là trường duy nhất chỉnh được ở tab Tham số.
+    chunk_strategy: Literal["fixed", "legal"] = "legal"
+    # Tắt thì chỉ có bộ đoạn legal và chunk_strategy chỉ nhận legal (ADR 0002).
+    fixed_chunks_enabled: bool = False
+    # A1 (ticket 12): tự nhận diện bản scan.
     scan_detection_enabled: bool = True
     applies: Literal["next_chunk"] = "next_chunk"
 
@@ -574,9 +576,10 @@ class ExperimentConfigPayload(BaseModel):
     cache_enabled: bool = True
     # QT4: ưu tiên đoạn đúng khóa, ngành (không lọc cứng).
     audience_priority_enabled: bool = True
-    chunk_strategy: Literal["fixed", "legal"] = "legal"
-    # Tắt thì chỉ có bộ đoạn legal và chunk_strategy chỉ nhận legal (ADR 0002).
-    fixed_chunks_enabled: bool = False
+    # A1 (QT4): nêu đối tượng áp dụng, tên văn bản, ngày ban hành và hồ sơ sinh viên trong prompt.
+    audience_context_enabled: bool = True
+    # A1: đưa đoạn từ văn bản chính thức lên trước (sắp xếp ổn định, không lọc).
+    official_priority_enabled: bool = True
 
 
 class UpdateExperimentConfig(BaseModel):
@@ -591,6 +594,8 @@ class UpdateExperimentConfig(BaseModel):
     reranker_enabled: bool | None = None
     cache_enabled: bool | None = None
     audience_priority_enabled: bool | None = None
+    audience_context_enabled: bool | None = None
+    official_priority_enabled: bool | None = None
     chunk_strategy: Literal["fixed", "legal"] | None = None
     fixed_chunks_enabled: bool | None = None
 
@@ -606,7 +611,7 @@ class FullConfigResponse(BaseModel):
     embedding: EmbeddingConfigPayload = Field(default_factory=EmbeddingConfigPayload)
     experiment: ExperimentConfigPayload = Field(default_factory=ExperimentConfigPayload)
     # Mặc định code của các trường tab Tham số, khoá "<khối>.<khóa>" (nút "Mặc định").
-    tuning_defaults: dict[str, bool | int | float | None] = Field(default_factory=dict)
+    tuning_defaults: dict[str, str | bool | int | float | None] = Field(default_factory=dict)
     available_providers: AvailableProviders
     persistence: ConfigPersistenceInfo = Field(default_factory=ConfigPersistenceInfo)
     # Lần lưu/khôi phục mặc định gần nhất (None: chưa từng lưu). Múi giờ do backend ghi.
@@ -703,8 +708,10 @@ class UpdateGuardrailsConfig(BaseModel):
 
 
 class UpdateChunkingConfig(BaseModel):
-    """Khối chia đoạn chỉ có đúng một trường chỉnh được: tự nhận diện bản scan (ticket 12)."""
+    """Các trường chỉnh được của khối chia đoạn (tab Tham số); kích thước đoạn vẫn chỉ đọc."""
 
+    chunk_strategy: Literal["fixed", "legal"] | None = None
+    fixed_chunks_enabled: StrictBool | None = None
     scan_detection_enabled: StrictBool | None = None
 
 

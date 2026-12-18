@@ -137,8 +137,8 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
-| `CHUNK_STRATEGY` | `legal` | Chatbot | `legal` (theo Chương/Điều/Khoản) \| `fixed` (cửa sổ cố định). Chỉ nhận `fixed` khi bật `FIXED_CHUNKS_ENABLED`; khởi động với `fixed` mà cờ tắt thì dùng `legal` và ghi cảnh báo. |
-| `FIXED_CHUNKS_ENABLED` | `false` | Chatbot | Bộ đoạn chia cố định, đường cơ sở thực nghiệm (ADR 0002). Tắt: nạp, trích xuất lại và chia lại đoạn chỉ sinh, nhúng bộ `legal`; chia lại một tài liệu thì xóa bộ `fixed` cũ của nó. Bật: sinh cả hai bộ như trước. Bật cờ không tự tạo đoạn: chạy `python -m scripts.backfill_chunks --apply` (tắt cờ thì script xóa mọi đoạn `fixed`, không nhúng lại `legal`) hoặc chia lại đoạn toàn kho, rồi khởi động lại backend. |
+| `CHUNK_STRATEGY` | `legal` | Tham số | `legal` (theo Chương/Điều/Khoản) \| `fixed` (cửa sổ cố định). Chỉ nhận `fixed` khi bật `FIXED_CHUNKS_ENABLED`; khởi động với `fixed` mà cờ tắt thì dùng `legal` và ghi cảnh báo. |
+| `FIXED_CHUNKS_ENABLED` | `false` | Tham số | Bộ đoạn chia cố định, đường cơ sở thực nghiệm (ADR 0002). Tắt: nạp, trích xuất lại và chia lại đoạn chỉ sinh, nhúng bộ `legal`; chia lại một tài liệu thì xóa bộ `fixed` cũ của nó. Bật: sinh cả hai bộ như trước. Bật cờ không tự tạo đoạn: chạy `python -m scripts.backfill_chunks --apply` (tắt cờ thì script xóa mọi đoạn `fixed`, không nhúng lại `legal`) hoặc chia lại đoạn toàn kho, rồi khởi động lại backend. |
 | `CHUNK_SIZE` | `2048` | chỉ đọc | Kích thước đoạn cha (ký tự). Kích thước của index và các bộ eval D26. |
 | `CHUNK_OVERLAP` | `256` | chỉ đọc | Chồng lấp giữa các đoạn cha. |
 | `PARENT_CHILD_CHUNKING_ENABLED` | `true` | chỉ đọc | Tách đoạn cha thành đoạn con để truy xuất, trả đoạn cha làm ngữ cảnh. |
@@ -159,8 +159,8 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `HYBRID_CANDIDATE_MULTIPLIER` | `4` | Tham số | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
 | `HYBRID_RRF_K` | `60` | Tham số | Hằng số `k` của Reciprocal Rank Fusion. |
 | `BM25_SEGMENTATION_ENABLED` | `true` | Tham số | Tách từ tiếng Việt (underthesea) cho chỉ mục từ khoá: từ ghép được cộng điểm như một token và cả âm tiết của nó, nên "học phần" không bị coi là hai từ rời. Tắt = tách theo khoảng trắng như RAG cơ bản. Đổi cờ cần dựng lại chỉ mục BM25 (lần tìm kế tiếp tự dựng). |
-| `OFFICIAL_PRIORITY_ENABLED` | `true` | Tham số | Sau xếp hạng lại và ưu tiên đối tượng áp dụng, sắp xếp ổn định để đoạn từ văn bản chính thức đứng trước đoạn không chính thức. Không phải bộ lọc: đoạn không chính thức vẫn còn trong danh sách. Tắt = bỏ bước ưu tiên. |
-| `AUDIENCE_CONTEXT_ENABLED` | `true` | Tham số | A1 (QT4): prompt sinh câu trả lời nêu tên văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn, thêm dòng hồ sơ sinh viên và yêu cầu trình bày theo từng trường hợp khi khóa/ngành khác nhau. Tắt = prompt cũ (không có ba dòng đó, không có hồ sơ), phần citation/an toàn/câu từ chối giữ nguyên; dùng để đo "RAG cơ bản" so với "có nêu đối tượng áp dụng". |
+| `OFFICIAL_PRIORITY_ENABLED` | `true` | Chatbot | Sau xếp hạng lại và ưu tiên đối tượng áp dụng, sắp xếp ổn định để đoạn từ văn bản chính thức đứng trước đoạn không chính thức. Không phải bộ lọc: đoạn không chính thức vẫn còn trong danh sách. Tắt = bỏ bước ưu tiên. |
+| `AUDIENCE_CONTEXT_ENABLED` | `true` | Chatbot | A1 (QT4): prompt sinh câu trả lời nêu tên văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn, thêm dòng hồ sơ sinh viên và yêu cầu trình bày theo từng trường hợp khi khóa/ngành khác nhau. Tắt = prompt cũ (không có ba dòng đó, không có hồ sơ), phần citation/an toàn/câu từ chối giữ nguyên; dùng để đo "RAG cơ bản" so với "có nêu đối tượng áp dụng". |
 | `QUERY_REWRITE_USE_LLM` | `false` | Chatbot | Viết lại câu hỏi bằng LLM (ngoài luật). |
 | `QUERY_CORRECTION_ENABLED` | `false` | Chatbot | Sửa chính tả/dấu bằng một lời gọi LLM trước bước viết lại; chỉ dùng kết quả khi gần câu gốc. |
 | `MULTI_QUERY_ENABLED` | `true` | Chatbot | Sinh nhiều biến thể truy vấn rồi trộn kết quả. |

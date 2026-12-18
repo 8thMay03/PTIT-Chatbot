@@ -32,8 +32,8 @@ function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfi
       reranker_enabled: true,
       cache_enabled: true,
       audience_priority_enabled: true,
-      chunk_strategy: "legal",
-      fixed_chunks_enabled: false,
+      audience_context_enabled: true,
+      official_priority_enabled: true,
     },
     llm: { temperature: 0, timeout: 30, max_retries: 2 },
     retrieval: {
@@ -79,6 +79,8 @@ function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfi
       child_chunk_size: 1024,
       child_chunk_overlap: 128,
       min_child_chunk_chars: 120,
+      chunk_strategy: "legal",
+      fixed_chunks_enabled: false,
       scan_detection_enabled: true,
       applies: "next_chunk",
     },
@@ -202,15 +204,15 @@ describe("TuningTab", () => {
     expect(container.textContent).toContain("Giá trị lưu ở đây được ưu tiên hơn tệp .env và còn sau khi khởi động lại.");
   });
 
-  it("hiện ba tham số mới của A1: ngưỡng chọn nhóm, ngữ cảnh đối tượng, nhận diện bản scan", async () => {
+  it("hiện các tham số mới của A1 ở tab Tham số: ngưỡng chọn nhóm, nhận diện bản scan", async () => {
     await renderTab();
 
     expect(inputByLabel(container, "Ngưỡng chọn nhóm").value).toBe("0.36");
-    expect(container.querySelector('[aria-label="Nêu đối tượng áp dụng trong ngữ cảnh"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Tự nhận diện bản scan"]')).not.toBeNull();
     expect(container.textContent).toContain("RETRIEVAL_MIN_GROUP_VECTOR_SCORE");
-    expect(container.textContent).toContain("AUDIENCE_CONTEXT_ENABLED");
     expect(container.textContent).toContain("SCAN_DETECTION_ENABLED");
+    expect(container.textContent).not.toContain("AUDIENCE_CONTEXT_ENABLED");
+    expect(container.textContent).not.toContain("OFFICIAL_PRIORITY_ENABLED");
   });
 
   it("không tải tab Tham số khi chỉ mở tab Chatbot", async () => {
@@ -718,7 +720,7 @@ describe("TuningTab", () => {
     expect(field.textContent).not.toContain("nhóm mặc định");
     await act(async () => (field.querySelector('[aria-label="Giải thích: Ngưỡng chọn nhóm"]') as HTMLButtonElement).click());
     await vi.waitFor(() => expect(document.body.textContent).toContain("không thì chỉ nhóm mặc định"));
-    for (const label of ["Nêu đối tượng áp dụng trong ngữ cảnh", "Tự nhận diện bản scan"]) {
+    for (const label of ["Tách từ tiếng Việt cho tìm kiếm từ khoá", "Tự nhận diện bản scan"]) {
       const toggle = container.querySelector(`[aria-label="${label}"]`)!;
       expect(fieldOf(toggle).querySelector(`[aria-label="Giải thích: ${label}"]`)).not.toBeNull();
     }
@@ -741,5 +743,36 @@ describe("TuningTab", () => {
     expect(container.textContent).toContain("RERANKER_VECTOR_WEIGHT");
     expect(fieldOf(inputByLabel(container, "Ngưỡng căn cứ: cosine vector")).textContent).toContain("Nguồn: Chưa hiệu chỉnh");
     expect(container.textContent).toContain("1 thay đổi chưa lưu");
+  });
+
+  it("ẩn lựa chọn Cố định của Cách chia đoạn khi Bộ đoạn chia cố định đang tắt", async () => {
+    await renderTab();
+
+    const toggle = container.querySelector('[aria-label="Cách chia đoạn"]')!;
+    expect(toggle).not.toBeNull();
+    expect(buttonByText(toggle, "Theo Điều, Khoản")).toBeDefined();
+    expect(buttonByText(toggle, "Cố định")).toBeUndefined();
+    expect(container.textContent).toContain("CHUNK_STRATEGY");
+    expect(container.textContent).toContain("FIXED_CHUNKS_ENABLED");
+  });
+
+  it("bật bộ đoạn cố định thì hiện lựa chọn Cố định, tắt lại thì Cách chia đoạn về Theo Điều, Khoản", async () => {
+    mockTuning.get.mockResolvedValue(makeConfig({ chunking: { fixed_chunks_enabled: true, chunk_strategy: "fixed" } }));
+    mockTuning.save.mockResolvedValue(makeConfig({ chunking: { fixed_chunks_enabled: false, chunk_strategy: "legal" } }));
+    await renderTab();
+
+    const toggle = container.querySelector('[aria-label="Cách chia đoạn"]')!;
+    expect(buttonByText(toggle, "Cố định")?.getAttribute("data-state")).toBe("on");
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Bộ đoạn chia cố định"]')!.click();
+    });
+
+    expect(buttonByText(toggle, "Cố định")).toBeUndefined();
+    await save();
+
+    expect(mockTuning.save).toHaveBeenCalledWith({
+      chunking: { fixed_chunks_enabled: false, chunk_strategy: "legal" },
+    });
   });
 });

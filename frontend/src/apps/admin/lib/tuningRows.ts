@@ -44,7 +44,19 @@ export interface FlagRow extends RowBase {
   kind: "flag";
 }
 
-export type TuningRow = NumberRow | FlagRow;
+export interface ChoiceOption {
+  value: string;
+  label: string;
+  /** `rowId` của cờ trong cùng form; tắt cờ thì ẩn lựa chọn này. */
+  requires?: string;
+}
+
+export interface ChoiceRow extends RowBase {
+  kind: "choice";
+  options: ChoiceOption[];
+}
+
+export type TuningRow = NumberRow | FlagRow | ChoiceRow;
 
 export interface TuningSection {
   id: string;
@@ -179,24 +191,6 @@ export const TUNING_SECTIONS: TuningSection[] = [
         name: "BM25_SEGMENTATION_ENABLED",
         note: "Từ ghép như \"học phần\" được tính là một từ thay vì hai từ rời.",
         detail: "Tắt thì BM25 tách theo khoảng trắng, dùng để so với RAG cơ bản.",
-      },
-      {
-        kind: "flag",
-        block: "retrieval",
-        key: "official_priority_enabled",
-        label: "Ưu tiên văn bản chính thức",
-        name: "OFFICIAL_PRIORITY_ENABLED",
-        note: "Đoạn từ văn bản chính thức đứng trước đoạn không chính thức cùng mức liên quan; không bỏ đoạn nào.",
-      },
-      {
-        kind: "flag",
-        block: "retrieval",
-        key: "audience_context_enabled",
-        label: "Nêu đối tượng áp dụng trong ngữ cảnh",
-        name: "AUDIENCE_CONTEXT_ENABLED",
-        note: "Prompt nêu văn bản, ngày ban hành và đối tượng áp dụng của từng đoạn.",
-        detail:
-          "Prompt ghi tên văn bản, ngày ban hành, đối tượng áp dụng của từng đoạn và hồ sơ sinh viên. Tắt để so với RAG cơ bản (prompt cũ, không có ba dòng đó).",
       },
     ],
   },
@@ -376,9 +370,31 @@ export const TUNING_SECTIONS: TuningSection[] = [
   {
     id: "ingest",
     title: "Nạp tài liệu",
-    description: "Áp dụng khi parse và chia đoạn tài liệu, không ảnh hưởng tài liệu đã nạp",
+    description: "Chiến lược chia đoạn, bộ đoạn cố định và nhận diện bản scan khi nạp tài liệu",
     readOnlyChunking: true,
     rows: [
+      {
+        kind: "choice",
+        block: "chunking",
+        key: "chunk_strategy",
+        label: "Cách chia đoạn",
+        name: "CHUNK_STRATEGY",
+        note: "Lựa chọn Cố định chỉ có khi bật Bộ đoạn chia cố định.",
+        options: [
+          { value: "fixed", label: "Cố định", requires: "chunking.fixed_chunks_enabled" },
+          { value: "legal", label: "Theo Điều, Khoản" },
+        ],
+      },
+      {
+        kind: "flag",
+        block: "chunking",
+        key: "fixed_chunks_enabled",
+        label: "Bộ đoạn chia cố định",
+        name: "FIXED_CHUNKS_ENABLED",
+        note: "Đường cơ sở thực nghiệm. Tắt thì Cách chia đoạn về Theo Điều, Khoản.",
+        detail:
+          "Bật cờ chưa tạo đoạn: chạy `python -m scripts.backfill_chunks --apply` hoặc chia lại đoạn toàn kho. Tắt thì chỉ sinh bộ `legal` và Cách chia đoạn về Theo Điều, Khoản.",
+      },
       {
         kind: "flag",
         block: "chunking",
@@ -396,8 +412,30 @@ export const TUNING_SECTIONS: TuningSection[] = [
 
 export const TUNING_ROWS: TuningRow[] = TUNING_SECTIONS.flatMap((section) => section.rows);
 
+/** Lựa chọn còn hiện của một dòng `choice`: bỏ lựa chọn có cờ `requires` đang tắt trong form. */
+export function visibleChoiceOptions(row: ChoiceRow, form: Record<string, string | boolean>): ChoiceOption[] {
+  return row.options.filter((option) => !option.requires || Boolean(form[option.requires]));
+}
+
+/** Tắt cờ mà một lựa chọn đang chọn phụ thuộc vào thì quay về lựa chọn đầu tiên còn hiện (như backend). */
+export function resetTuningChoicesMissingFlag(form: Record<string, string | boolean>): Record<string, string | boolean> {
+  let next = form;
+  for (const row of TUNING_ROWS) {
+    if (row.kind !== "choice") continue;
+    const id = rowId(row);
+    const visible = visibleChoiceOptions(row, next);
+    if (visible.length && !visible.some((option) => option.value === next[id])) {
+      next = { ...next, [id]: visible[0].value };
+    }
+  }
+  return next;
+}
+
 /** Các trường chia đoạn chỉ đọc (không nằm trong khối chỉnh được ở tab Tham số). */
-type ChunkKey = Exclude<keyof TuningConfig["chunking"], "applies" | "scan_detection_enabled">;
+type ChunkKey = Exclude<
+  keyof TuningConfig["chunking"],
+  "applies" | "scan_detection_enabled" | "chunk_strategy" | "fixed_chunks_enabled"
+>;
 
 /** Tham số chia đoạn: chỉ đọc ở giai đoạn này, đặt trong `.env`. */
 export const CHUNK_ROWS: Array<{ key: ChunkKey; label: string; name: string }> = [
@@ -410,9 +448,9 @@ export const CHUNK_ROWS: Array<{ key: ChunkKey; label: string; name: string }> =
 ];
 
 /** Giá trị hiện tại của một dòng trong cấu hình đọc từ GET /config. */
-export function rowValue(config: TuningConfig, row: TuningRow): number | boolean | null {
+export function rowValue(config: TuningConfig, row: TuningRow): string | number | boolean | null {
   const block = config[row.block] as Record<string, unknown>;
-  return (block[row.key] ?? null) as number | boolean | null;
+  return (block[row.key] ?? null) as string | number | boolean | null;
 }
 
 /** Giới hạn trên thực tế: `top_k` không vượt RETRIEVAL_MAX_TOP_K của API. */

@@ -593,6 +593,8 @@ def test_get_config_exposes_tuning_blocks() -> None:
         "child_chunk_size": settings.child_chunk_size,
         "child_chunk_overlap": settings.child_chunk_overlap,
         "min_child_chunk_chars": settings.min_child_chunk_chars,
+        "chunk_strategy": settings.chunk_strategy,
+        "fixed_chunks_enabled": settings.fixed_chunks_enabled,
         "scan_detection_enabled": settings.scan_detection_enabled,
         "applies": "next_chunk",
     }
@@ -859,6 +861,8 @@ def test_every_config_payload_key_is_returned_by_get_config() -> None:
         ("retrieval", "bm25_segmentation_enabled"),
         ("retrieval", "official_priority_enabled"),
         ("retrieval", "audience_context_enabled"),
+        ("experiment", "official_priority_enabled"),
+        ("experiment", "audience_context_enabled"),
         ("answer", "advisory_enabled"),
         ("chunking", "scan_detection_enabled"),
         ("guardrails", "scope_enabled"),

@@ -48,8 +48,8 @@ const EXPERIMENT = {
   reranker_enabled: true,
   cache_enabled: true,
   audience_priority_enabled: true,
-  chunk_strategy: "legal",
-  fixed_chunks_enabled: false,
+  audience_context_enabled: true,
+  official_priority_enabled: true,
 };
 
 describe("ConfigPage", () => {
@@ -94,7 +94,8 @@ describe("ConfigPage", () => {
         reranker_enabled: false,
         cache_enabled: true,
         audience_priority_enabled: true,
-        chunk_strategy: "legal",
+        audience_context_enabled: true,
+        official_priority_enabled: true,
       },
     });
 
@@ -164,53 +165,14 @@ describe("ConfigPage", () => {
     expect(container.querySelector('[aria-label="Thay đổi chưa lưu"]')?.textContent).toContain("1 thay đổi chưa lưu");
   });
 
-  it("ẩn lựa chọn Cố định của Cách chia đoạn khi bộ đoạn cố định đang tắt", async () => {
+  it("không hiện Cách chia đoạn và Bộ đoạn chia cố định trên tab Chatbot", async () => {
     await act(async () => {
       root.render(<ConfigPage />);
     });
 
-    const toggle = await vi.waitFor(() => {
-      const el = container.querySelector('[aria-label="Cách chia đoạn"]');
-      expect(el).not.toBeNull();
-      return el!;
-    });
-    expect(buttonByText(toggle, "Theo Điều, Khoản")).toBeDefined();
-    expect(buttonByText(toggle, "Cố định")).toBeUndefined();
-    expect(container.textContent).toContain("FIXED_CHUNKS_ENABLED");
-    expect(container.textContent).toContain("Bật cờ chưa tạo đoạn");
-  });
-
-  it("bật bộ đoạn cố định thì hiện lựa chọn Cố định, tắt lại thì Cách chia đoạn về Theo Điều, Khoản", async () => {
-    mockExperiment.get.mockResolvedValue({
-      experiment: { ...EXPERIMENT, fixed_chunks_enabled: true, chunk_strategy: "fixed" },
-    });
-    mockExperiment.save.mockImplementation((payload) => Promise.resolve({ experiment: payload }));
-
-    await act(async () => {
-      root.render(<ConfigPage />);
-    });
-
-    const toggle = await vi.waitFor(() => {
-      const el = container.querySelector('[aria-label="Cách chia đoạn"]');
-      expect(el && buttonByText(el, "Cố định")).toBeTruthy();
-      return el!;
-    });
-    expect(buttonByText(toggle, "Cố định")?.getAttribute("data-state")).toBe("on");
-
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[aria-label="Bộ đoạn chia cố định"]')!.click();
-    });
-
-    expect(buttonByText(toggle, "Cố định")).toBeUndefined();
-    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
-    await act(async () => {
-      buttonByText(bar, "Lưu cấu hình")!.click();
-    });
-    await vi.waitFor(() =>
-      expect(mockExperiment.save).toHaveBeenCalledWith(
-        expect.objectContaining({ fixed_chunks_enabled: false, chunk_strategy: "legal" })
-      )
-    );
+    await vi.waitFor(() => expect(container.querySelector('[aria-label="Xếp hạng lại"]')).not.toBeNull());
+    expect(container.textContent).not.toContain("CHUNK_STRATEGY");
+    expect(container.textContent).not.toContain("FIXED_CHUNKS_ENABLED");
   });
 
   it("bật/tắt các bước LLM trước truy xuất và lưu cùng cờ thực nghiệm", async () => {
@@ -266,6 +228,37 @@ describe("ConfigPage", () => {
     await vi.waitFor(() =>
       expect(mockExperiment.save).toHaveBeenCalledWith(
         expect.objectContaining({ query_decomposition_enabled: true })
+      )
+    );
+  });
+
+  it("hiển thị và lưu hai cờ đối tượng áp dụng ngữ cảnh và ưu tiên văn bản chính thức trên tab Chatbot", async () => {
+    mockExperiment.save.mockImplementation(async (payload) => ({ experiment: payload }));
+    await act(async () => {
+      root.render(<ConfigPage />);
+    });
+
+    const contextSwitch = await vi.waitFor(
+      () => container.querySelector<HTMLButtonElement>('[aria-label="Nêu đối tượng áp dụng trong ngữ cảnh"]')!
+    );
+    const officialSwitch = container.querySelector<HTMLButtonElement>('[aria-label="Ưu tiên văn bản chính thức"]')!;
+    expect(contextSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(officialSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain("AUDIENCE_CONTEXT_ENABLED");
+    expect(container.textContent).toContain("OFFICIAL_PRIORITY_ENABLED");
+
+    await act(async () => {
+      contextSwitch.click();
+      officialSwitch.click();
+    });
+    const bar = await vi.waitFor(() => container.querySelector('[aria-label="Thay đổi chưa lưu"]')!);
+    await act(async () => {
+      buttonByText(bar, "Lưu cấu hình")!.click();
+    });
+
+    await vi.waitFor(() =>
+      expect(mockExperiment.save).toHaveBeenCalledWith(
+        expect.objectContaining({ audience_context_enabled: false, official_priority_enabled: false })
       )
     );
   });

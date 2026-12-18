@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { tuning as tuningApi } from "@/api/admin";
@@ -15,12 +16,14 @@ import { UnsavedChangesBar } from "@/apps/admin/components/UnsavedChangesBar";
 import { navigate, paths } from "@/apps/admin/lib/nav";
 import {
   CHUNK_ROWS,
+  resetTuningChoicesMissingFlag,
   rowId,
   rowMax,
   rowValue,
   TUNING_ROWS,
   TUNING_SECTIONS,
   validateNumber,
+  visibleChoiceOptions,
   type NumberRow,
   type TuningDependency,
   type TuningRow,
@@ -134,6 +137,11 @@ function defaultChip(state: TabState, row: TuningRow): { label: string; value: s
     if (typeof def !== "boolean" || current === def) return null;
     return { label: `Mặc định: ${def ? "Bật" : "Tắt"}`, value: def };
   }
+  if (row.kind === "choice") {
+    if (typeof def !== "string" || current === def) return null;
+    const option = visibleChoiceOptions(row, state.form).find((item) => item.value === def);
+    return option ? { label: `Mặc định: ${option.label}`, value: def } : null;
+  }
   const text = String(current).trim();
   if (def === null) {
     if (text === "") return null;
@@ -195,6 +203,7 @@ function buildPayload(state: TabState): TuningPayload {
     const value = state.form[id];
     const block = (payload[row.block] ??= {});
     if (row.kind === "flag") block[row.key] = Boolean(value);
+    else if (row.kind === "choice") block[row.key] = String(value);
     else block[row.key] = String(value).trim() === "" ? null : Number(value);
   }
   return payload;
@@ -237,7 +246,8 @@ export function TuningTab({ active = true }: { active?: boolean }) {
     input.focus({ preventScroll: true });
   };
 
-  const setValue: OnChange = (id, value) => setState((prev) => (prev ? { ...prev, form: { ...prev.form, [id]: value } } : prev));
+  const setValue: OnChange = (id, value) =>
+    setState((prev) => (prev ? { ...prev, form: resetTuningChoicesMissingFlag({ ...prev.form, [id]: value }) } : prev));
 
   const revert = () => {
     setState((prev) => (prev ? { ...prev, form: prev.baseline } : prev));
@@ -369,6 +379,34 @@ function TuningField({ row, state, error, onChange }: { row: TuningRow; state: T
           <div className="flex shrink-0 flex-col items-end gap-1">
             {row.kind === "flag" ? (
               <Switch id={inputId} checked={Boolean(value)} aria-label={row.label} onCheckedChange={(checked) => onChange(id, checked)} />
+            ) : row.kind === "choice" ? (
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                spacing={0}
+                value={String(value)}
+                aria-label={row.label}
+                onValueChange={(next) => {
+                  if (next) onChange(id, next);
+                }}
+              >
+                {visibleChoiceOptions(row, state.form).map((option) => {
+                  const selected = String(value) === option.value;
+                  return (
+                    <ToggleGroupItem
+                      key={option.value}
+                      value={option.value}
+                      size="sm"
+                      className={cn(
+                        "h-7 px-2.5 text-xs font-normal",
+                        selected && "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                      )}
+                    >
+                      {option.label}
+                    </ToggleGroupItem>
+                  );
+                })}
+              </ToggleGroup>
             ) : (
               <NumberInput row={row} inputId={inputId} state={state} error={error} onChange={onChange} />
             )}

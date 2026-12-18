@@ -396,9 +396,10 @@ export interface ExperimentConfig {
   cache_enabled: boolean;
   /** QT4: ưu tiên đoạn đúng khóa, ngành của sinh viên (không lọc cứng). */
   audience_priority_enabled: boolean;
-  chunk_strategy: "fixed" | "legal";
-  /** Bộ đoạn chia cố định (đường cơ sở thực nghiệm); tắt thì chunk_strategy chỉ nhận legal. */
-  fixed_chunks_enabled: boolean;
+  /** A1 (QT4): nêu đối tượng áp dụng, tên văn bản, ngày ban hành và hồ sơ sinh viên trong prompt. */
+  audience_context_enabled: boolean;
+  /** A1: đưa đoạn từ văn bản chính thức lên trước (sắp xếp ổn định, không lọc). */
+  official_priority_enabled: boolean;
 }
 
 /** Phần GET /config tab Tham số đọc (mục 2.7.1, env-to-admin-config). */
@@ -464,16 +465,19 @@ export interface TuningConfig {
     child_chunk_size: number;
     child_chunk_overlap: number;
     min_child_chunk_chars: number;
-    /** A1: tự nhận diện bản scan (trường duy nhất của khối này chỉnh được ở tab Tham số). */
+    chunk_strategy: "fixed" | "legal";
+    /** Bộ đoạn chia cố định (đường cơ sở thực nghiệm); tắt thì chunk_strategy chỉ nhận legal. */
+    fixed_chunks_enabled: boolean;
+    /** A1: tự nhận diện bản scan. */
     scan_detection_enabled: boolean;
     applies: "next_chunk";
   };
   /** Mặc định code, khoá "<khối>.<khóa>". */
-  tuning_defaults: Record<string, number | boolean | null>;
+  tuning_defaults: Record<string, string | number | boolean | null>;
 }
 
 export type TuningBlock = "llm" | "retrieval" | "reranker" | "guardrails" | "conversation" | "answer" | "chunking";
-export type TuningValue = number | boolean | null;
+export type TuningValue = string | number | boolean | null;
 /** Body PUT /config của tab Tham số: chỉ các trường đã đổi. */
 export type TuningPayload = Partial<Record<TuningBlock, Record<string, TuningValue>>>;
 

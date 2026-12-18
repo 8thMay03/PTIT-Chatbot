@@ -654,12 +654,13 @@ def test_fixed_strategy_is_rejected_while_fixed_chunks_disabled(admin_client, co
     monkeypatch.setattr(settings, "fixed_chunks_enabled", False)
     monkeypatch.setattr(settings, "chunk_strategy", "legal")
 
-    response = admin_client.put("/api/config", json={"experiment": {"chunk_strategy": "fixed"}})
+    for payload in ({"chunking": {"chunk_strategy": "fixed"}}, {"experiment": {"chunk_strategy": "fixed"}}):
+        response = admin_client.put("/api/config", json=payload)
 
-    assert response.status_code == 422
-    assert "FIXED_CHUNKS_ENABLED" in response.json()["detail"]
-    assert settings.chunk_strategy == "legal"
-    assert "chunk_strategy" not in _rows(config_store_db)
+        assert response.status_code == 422
+        assert "FIXED_CHUNKS_ENABLED" in response.json()["detail"]
+        assert settings.chunk_strategy == "legal"
+        assert "chunk_strategy" not in _rows(config_store_db)
 
 
 def test_enabling_fixed_chunks_with_fixed_strategy_in_one_save_persists(admin_client, config_store_db, monkeypatch) -> None:
@@ -667,13 +668,13 @@ def test_enabling_fixed_chunks_with_fixed_strategy_in_one_save_persists(admin_cl
     monkeypatch.setattr(settings, "chunk_strategy", "legal")
 
     response = admin_client.put(
-        "/api/config", json={"experiment": {"fixed_chunks_enabled": True, "chunk_strategy": "fixed"}}
+        "/api/config", json={"chunking": {"fixed_chunks_enabled": True, "chunk_strategy": "fixed"}}
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["experiment"]["fixed_chunks_enabled"] is True
-    assert response.json()["experiment"]["chunk_strategy"] == "fixed"
-    assert admin_client.get("/api/config").json()["experiment"]["fixed_chunks_enabled"] is True
+    assert response.json()["chunking"]["fixed_chunks_enabled"] is True
+    assert response.json()["chunking"]["chunk_strategy"] == "fixed"
+    assert admin_client.get("/api/config").json()["chunking"]["fixed_chunks_enabled"] is True
     assert "fixed_chunks_enabled" in config_store.PERSISTED_FIELDS
 
 
@@ -684,10 +685,10 @@ def test_disabling_fixed_chunks_moves_strategy_back_to_legal(admin_client, confi
     monkeypatch.setattr(settings, "chunk_strategy", "fixed")
     before = bm25_module._cache_generation
 
-    response = admin_client.put("/api/config", json={"experiment": {"fixed_chunks_enabled": False}})
+    response = admin_client.put("/api/config", json={"chunking": {"fixed_chunks_enabled": False}})
 
     assert response.status_code == 200, response.text
-    assert response.json()["experiment"]["chunk_strategy"] == "legal"
+    assert response.json()["chunking"]["chunk_strategy"] == "legal"
     assert settings.chunk_strategy == "legal"
     assert bm25_module._cache_generation > before
 

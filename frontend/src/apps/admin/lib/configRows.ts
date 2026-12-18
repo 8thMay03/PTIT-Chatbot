@@ -11,8 +11,9 @@ type FlagKey =
   | "reranker_enabled"
   | "cache_enabled"
   | "audience_priority_enabled"
-  | "fixed_chunks_enabled";
-type ChoiceKey = "retrieval_mode" | "chunk_strategy";
+  | "audience_context_enabled"
+  | "official_priority_enabled";
+type ChoiceKey = "retrieval_mode";
 
 export type ConfigRow =
   | { kind: "flag"; key: FlagKey; label: string; name: string; component: string; note?: string }
@@ -88,24 +89,20 @@ export const CONFIG_ROWS: ConfigRow[] = [
     note: "Đoạn khớp khóa, ngành của sinh viên (hoặc áp dụng chung) đứng trước đoạn của khóa, ngành khác; không bỏ đoạn nào. Kho chưa khai báo đối tượng thì không đổi kết quả.",
   },
   {
-    kind: "choice",
-    key: "chunk_strategy",
-    label: "Cách chia đoạn",
-    name: "CHUNK_STRATEGY",
-    component: "bộ đoạn được truy xuất",
-    note: "Lựa chọn Cố định chỉ có khi bật Bộ đoạn chia cố định.",
-    options: [
-      { value: "fixed", label: "Cố định", requires: "fixed_chunks_enabled" },
-      { value: "legal", label: "Theo Điều, Khoản" },
-    ],
+    kind: "flag",
+    key: "audience_context_enabled",
+    label: "Nêu đối tượng áp dụng trong ngữ cảnh",
+    name: "AUDIENCE_CONTEXT_ENABLED",
+    component: "bộ tạo prompt",
+    note: "Prompt nêu tên văn bản, ngày ban hành, đối tượng áp dụng của từng đoạn và hồ sơ sinh viên để LLM chọn trường hợp phù hợp.",
   },
   {
     kind: "flag",
-    key: "fixed_chunks_enabled",
-    label: "Bộ đoạn chia cố định",
-    name: "FIXED_CHUNKS_ENABLED",
-    component: "bộ chia đoạn",
-    note: "Đường cơ sở thực nghiệm. Bật cờ chưa tạo đoạn: chạy đồng bộ bộ đoạn cố định (scripts.backfill_chunks --apply) hoặc chia lại đoạn toàn kho. Tắt thì Cách chia đoạn về Theo Điều, Khoản.",
+    key: "official_priority_enabled",
+    label: "Ưu tiên văn bản chính thức",
+    name: "OFFICIAL_PRIORITY_ENABLED",
+    component: "bộ truy xuất",
+    note: "Đoạn từ văn bản chính thức đứng trước đoạn không chính thức cùng mức liên quan; không bỏ đoạn nào.",
   },
 ];
 

@@ -753,8 +753,9 @@ def get_runtime_config_dict() -> dict:
             "reranker_enabled": settings.reranker_enabled,
             "cache_enabled": settings.cache_enabled,
             "audience_priority_enabled": settings.audience_priority_enabled,
-            "chunk_strategy": settings.chunk_strategy,
-            "fixed_chunks_enabled": settings.fixed_chunks_enabled,
+            # Vẫn giữ trong khối "retrieval" để client cũ đọc được.
+            "audience_context_enabled": settings.audience_context_enabled,
+            "official_priority_enabled": settings.official_priority_enabled,
         },
         "guardrails": {
             "scope_enabled": settings.guardrail_scope_enabled,
@@ -789,8 +790,8 @@ def get_runtime_config_dict() -> dict:
             # A1 (QT5): nối khuyến cáo đối chiếu văn bản gốc (tab Tham số).
             "advisory_enabled": settings.advisory_enabled,
         },
-        # Phần lớn chỉ đọc: đặt trong `.env`, có hiệu lực ở lần chia đoạn sau (POST /api/ingest/chunk).
-        # Riêng `scan_detection_enabled` chỉnh được ở tab Tham số.
+        # Các trường kích thước chỉ đọc (`.env`, hiệu lực ở lần chia đoạn sau); chiến lược chia
+        # đoạn, bộ đoạn cố định và tự nhận diện bản scan chỉnh được ở tab Tham số.
         "chunking": {
             "chunk_size": settings.chunk_size,
             "chunk_overlap": settings.chunk_overlap,
@@ -798,7 +799,8 @@ def get_runtime_config_dict() -> dict:
             "child_chunk_size": settings.child_chunk_size,
             "child_chunk_overlap": settings.child_chunk_overlap,
             "min_child_chunk_chars": settings.min_child_chunk_chars,
-            # A1: tự nhận diện bản scan (tab Tham số); các trường còn lại chỉ đọc.
+            "chunk_strategy": settings.chunk_strategy,
+            "fixed_chunks_enabled": settings.fixed_chunks_enabled,
             "scan_detection_enabled": settings.scan_detection_enabled,
             "applies": "next_chunk",
         },
@@ -844,13 +846,9 @@ class TunableRange(NamedTuple):
 # Trường thêm vào PUT /config cùng tab Tham số. Sai kiểu/miền thì từ chối cả request (422);
 # các trường cũ (top_k, multi_query_count, ...) vẫn kẹp về biên như trước.
 TUNABLE_RANGES: dict[tuple[str, str], TunableRange] = {
-    # A1: ba cờ cải tiến của lõi RAG, cùng kiểu với cờ ưu tiên đối tượng áp dụng nhưng đặt ở
-    # tab Tham số để nhóm đo bật/tắt từng bước của bảng 3.5.3.
     ("retrieval", "bm25_segmentation_enabled"): TunableRange("bm25_segmentation_enabled", bool),
-    ("retrieval", "official_priority_enabled"): TunableRange("official_priority_enabled", bool),
-    ("retrieval", "audience_context_enabled"): TunableRange("audience_context_enabled", bool),
-    # A1: tự nhận diện bản scan thuộc bước nạp → khối `chunking`, nhưng vẫn chỉnh được ở tab
-    # Tham số để đo "có/không tự nhận diện" trên cùng một tệp. Các trường chunking khác chỉ đọc.
+    # Các cờ chia đoạn chỉnh được ở tab Tham số (kích thước đoạn vẫn chỉ đọc).
+    ("chunking", "fixed_chunks_enabled"): TunableRange("fixed_chunks_enabled", bool),
     ("chunking", "scan_detection_enabled"): TunableRange("scan_detection_enabled", bool),
     ("answer", "advisory_enabled"): TunableRange("advisory_enabled", bool),
     ("retrieval", "hybrid_folded_vector_weight"): TunableRange(
@@ -893,6 +891,7 @@ TUNING_FIELDS: dict[str, str] = {
     "guardrails.min_bm25_norm_score": "retrieval_min_bm25_norm_score",
     "guardrails.min_bm25_folded_norm_score": "retrieval_min_bm25_folded_norm_score",
     "guardrails.min_rerank_score": "retrieval_min_rerank_score",
+    "chunking.chunk_strategy": "chunk_strategy",
     **{f"{block}.{key}": spec.field for (block, key), spec in TUNABLE_RANGES.items()},
 }
 
@@ -937,14 +936,25 @@ def _apply_tunable_fields(payload: dict) -> None:
 
 def _validate_experiment_choices(payload: dict) -> None:
     experiment = payload.get("experiment") or {}
+    chunking = payload.get("chunking") or {}
     for key, allowed in EXPERIMENT_CHOICES.items():
         value = experiment.get(key)
         if value is not None and value not in allowed:
             raise ConfigValidationError(f"{key} phải là một trong: {', '.join(allowed)}.")
-    fixed_enabled = experiment.get("fixed_chunks_enabled")
+    chunk_strategy_from_chunking = chunking.get("chunk_strategy")
+    if chunk_strategy_from_chunking is not None and chunk_strategy_from_chunking not in EXPERIMENT_CHOICES["chunk_strategy"]:
+        raise ConfigValidationError(
+            f"chunk_strategy phải là một trong: {', '.join(EXPERIMENT_CHOICES['chunk_strategy'])}."
+        )
+    fixed_enabled = chunking.get("fixed_chunks_enabled")
+    if fixed_enabled is None:
+        fixed_enabled = experiment.get("fixed_chunks_enabled")
     if fixed_enabled is None:
         fixed_enabled = settings.fixed_chunks_enabled
-    if experiment.get("chunk_strategy") == "fixed" and not fixed_enabled:
+    requested_strategy = (
+        chunk_strategy_from_chunking if chunk_strategy_from_chunking is not None else experiment.get("chunk_strategy")
+    )
+    if requested_strategy == "fixed" and not fixed_enabled:
         raise ConfigValidationError(
             "Bộ đoạn chia cố định đang tắt: bật FIXED_CHUNKS_ENABLED trước khi chọn chunk_strategy = fixed."
         )
@@ -1066,6 +1076,11 @@ def update_runtime_config(payload: dict) -> dict:
         settings.retrieval_default_top_k = max(1, min(20, int(retrieval["top_k"])))
     if "hybrid_vector_weight" in retrieval and retrieval["hybrid_vector_weight"] is not None:
         settings.hybrid_vector_weight = max(0.0, min(1.0, float(retrieval["hybrid_vector_weight"])))
+    # Tương thích client cũ gửi qua khối `retrieval`; tab Chatbot gửi qua `experiment`.
+    if "official_priority_enabled" in retrieval and retrieval["official_priority_enabled"] is not None:
+        settings.official_priority_enabled = bool(retrieval["official_priority_enabled"])
+    if "audience_context_enabled" in retrieval and retrieval["audience_context_enabled"] is not None:
+        settings.audience_context_enabled = bool(retrieval["audience_context_enabled"])
 
     # Embedding
     embedding = payload.get("embedding") or {}
@@ -1085,6 +1100,10 @@ def update_runtime_config(payload: dict) -> dict:
     if "candidate_multiplier" in reranker and reranker["candidate_multiplier"] is not None:
         settings.reranker_candidate_multiplier = max(1, min(8, int(reranker["candidate_multiplier"])))
 
+    previous_strategy = settings.chunk_strategy
+    # Trường tab Tham số áp trước khối `experiment` cho hai cờ đã chuyển sang tab Chatbot.
+    _apply_tunable_fields(payload)
+
     # Cờ thực nghiệm (Bảng 2.25)
     experiment = payload.get("experiment") or {}
     for key in (
@@ -1098,14 +1117,21 @@ def update_runtime_config(payload: dict) -> dict:
         "reranker_enabled",
         "cache_enabled",
         "audience_priority_enabled",
+        "audience_context_enabled",
+        "official_priority_enabled",
         "fixed_chunks_enabled",
     ):
         if experiment.get(key) is not None:
             setattr(settings, key, bool(experiment[key]))
-    previous_strategy = settings.chunk_strategy
     for key in EXPERIMENT_CHOICES:
         if experiment.get(key) is not None:
             setattr(settings, key, experiment[key])
+    # Chiến lược chia đoạn và bộ đoạn cố định ở khối `chunking` (tab Tham số) thắng nếu gửi cùng lúc.
+    chunking = payload.get("chunking") or {}
+    if chunking.get("fixed_chunks_enabled") is not None:
+        settings.fixed_chunks_enabled = bool(chunking["fixed_chunks_enabled"])
+    if chunking.get("chunk_strategy") is not None:
+        settings.chunk_strategy = chunking["chunk_strategy"]
     # Tắt cờ khi đang đo bộ fixed: quay về legal trong cùng lần lưu.
     enforce_fixed_chunks_flag()
     if settings.chunk_strategy != previous_strategy:
@@ -1144,7 +1170,6 @@ def update_runtime_config(payload: dict) -> dict:
         if value != thresholds_from_settings().min_rerank_score:
             settings.retrieval_min_rerank_score = value
 
-    _apply_tunable_fields(payload)
     return get_runtime_config_dict()
 
 
