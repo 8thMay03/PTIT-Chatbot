@@ -28,47 +28,54 @@ export function ChatEmptyState({
 
   if (desktop) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto p-10">
-        <div className="flex w-full max-w-[760px] flex-col gap-7">
-          <motion.div {...presets.riseSm} className="flex flex-col gap-2 text-center">
-            <h1 className="text-[30px] font-semibold leading-[38px] tracking-[-0.025em]">
-              Chào {firstName(user)}, bạn cần tra cứu gì?
-            </h1>
-            <p className="text-[15px] leading-[22px] text-[var(--muted-foreground)]">
-              Hỏi về quy chế, học vụ, học phí, lịch thi và đời sống sinh viên. Mỗi câu trả lời đều có nguồn văn bản.
-            </p>
-          </motion.div>
+      <div className="flex flex-1 flex-col items-center justify-center overflow-x-hidden overflow-y-auto p-10">
+        <div className="relative w-full max-w-[760px]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-[112px] z-0 h-[440px] w-[900px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-[72px]"
+            style={{ background: "var(--empty-glow)" }}
+          />
+          <div className="relative z-10 flex flex-col gap-7">
+            <motion.div {...presets.riseSm} className="flex flex-col gap-2 text-center">
+              <h1 className="text-[30px] font-semibold leading-[38px] tracking-[-0.025em]">
+                Chào {firstName(user)}, bạn cần tra cứu gì?
+              </h1>
+              <p className="text-[15px] leading-[22px] text-[var(--muted-foreground)]">
+                Hỏi về quy chế, học vụ, học phí, lịch thi và đời sống sinh viên. Mỗi câu trả lời đều có nguồn văn bản.
+              </p>
+            </motion.div>
 
-          <motion.div
-            {...presets.riseSm}
-            transition={
-              presets.reduced
-                ? presets.riseSm.transition
-                : { ...presets.riseSm.transition, delay: 0.06 }
-            }
-          >
-            <Composer
-              elevated
-              busy={busy}
-              placeholder="Nhập câu hỏi..."
-              initialText={initialText}
-              onSend={onAsk}
-              onStop={onStop}
-            />
-          </motion.div>
+            <motion.div
+              {...presets.riseSm}
+              transition={
+                presets.reduced
+                  ? presets.riseSm.transition
+                  : { ...presets.riseSm.transition, delay: 0.06 }
+              }
+            >
+              <Composer
+                elevated
+                busy={busy}
+                placeholder="Nhập câu hỏi..."
+                initialText={initialText}
+                onSend={onAsk}
+                onStop={onStop}
+              />
+            </motion.div>
 
-          {popular.length ? (
-            <div className="flex flex-col gap-2.5">
-              <div className="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-[var(--subtle-foreground)]">
-                Câu hỏi phổ biến
+            {popular.length ? (
+              <div className="flex flex-col gap-2.5">
+                <div className="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-[var(--subtle-foreground)]">
+                  Câu hỏi phổ biến
+                </div>
+                <SuggestedBento items={popular} onPick={onPickPopular} disabled={busy} />
               </div>
-              <SuggestedBento items={popular} onPick={onPickPopular} disabled={busy} />
-            </div>
-          ) : null}
+            ) : null}
 
-          <p className="text-center text-xs leading-4 text-[var(--subtle-foreground)]">
-            Trả lời dựa trên văn bản của Học viện. Hãy đối chiếu văn bản gốc trước khi làm thủ tục.
-          </p>
+            <p className="text-center text-xs leading-4 text-[var(--subtle-foreground)]">
+              Trả lời dựa trên văn bản của Học viện. Hãy đối chiếu văn bản gốc trước khi làm thủ tục.
+            </p>
+          </div>
         </div>
       </div>
     );

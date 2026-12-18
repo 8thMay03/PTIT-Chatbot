@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.0",
+    "@fontsource/inter": "^5.3.2",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^4.3.1",
     "class-variance-authority": "^0.7.1",

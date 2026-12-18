@@ -60,8 +60,10 @@ export function Composer({
       </label>
       <div
         className={cn(
-          "flex items-end gap-2 rounded-[16px] border border-[var(--input)] bg-[var(--card)] p-1.5 pl-4 transition-colors focus-within:border-[var(--primary)]",
-          elevated ? "p-2 pl-[18px] shadow-[var(--v2-shadow-md)]" : "shadow-[var(--v2-shadow-xs)]"
+          "flex items-end gap-2 rounded-[16px] bg-[var(--card)] p-1.5 pl-4 transition-shadow focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]",
+          elevated
+            ? "p-2 pl-[18px] shadow-[var(--composer-shadow-elevated)]"
+            : "shadow-[var(--composer-shadow)]"
         )}
       >
         <textarea

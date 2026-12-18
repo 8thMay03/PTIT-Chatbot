@@ -29,7 +29,7 @@
   --calm-lilac-ink: #4b3c80;
 
   /* v2 (PTIT UI / shadcn, documents/chuong-2/ui/v2/ptit-ui.css) */
-  --v2-paper: #fafaf8;
+  --v2-paper: #faf9f9;
   --v2-muted: #f4f3f0;
   --v2-secondary: #f1efeb;
   --v2-muted-ink: #6b6760;
@@ -45,9 +45,20 @@
   --v2-info: #2f4f8f;
   --v2-info-soft: #e8eef9;
   --v2-mark: #fbf0c6;
-  --v2-lichthi: #f8f1d8;
-  --v2-doisong: #e6eef6;
-  --v2-doisong-fg: #2c4d6e;
+  --v2-hocphi: #fcf1f0;
+  --v2-hocphi-fg: #9f1d1d;
+  --v2-lichthi: #f0f5f1;
+  --v2-lichthi-fg: #2f5233;
+  --v2-quyche: #faf4e8;
+  --v2-quyche-fg: #7a4f0c;
+  --v2-hocvu: #f2f4f8;
+  --v2-hocvu-fg: #2c3e5a;
+  --v2-doisong: #f6f5f3;
+  --v2-doisong-fg: #3f3a34;
+  --composer-shadow: 0 4px 16px rgba(185, 28, 28, 0.06), 0 1px 4px rgba(24, 24, 27, 0.05);
+  --composer-shadow-elevated: 0 8px 28px rgba(185, 28, 28, 0.09), 0 2px 8px rgba(24, 24, 27, 0.05);
+  --composer-focus-ring: rgba(185, 28, 28, 0.18);
+  --empty-glow: radial-gradient(ellipse at center, rgba(242, 171, 166, 0.6) 0%, rgba(248, 204, 200, 0.38) 42%, rgba(253, 235, 233, 0.16) 75%, rgba(250, 249, 249, 0) 100%);
   --v2-radius-sm: 6px;
   --v2-radius: 8px;
   --v2-radius-lg: 12px;
@@ -56,7 +67,7 @@
   --v2-shadow-sm: 0 1px 3px rgba(28, 27, 26, 0.08), 0 1px 2px rgba(28, 27, 26, 0.04);
   --v2-shadow-md: 0 8px 24px -6px rgba(28, 27, 26, 0.12), 0 2px 6px rgba(28, 27, 26, 0.05);
   --v2-shadow-lg: 0 24px 48px -12px rgba(28, 27, 26, 0.22);
-  --font-v2: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-v2: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --radius: 14px;
   /* Trắng thuần cho chữ/icon nằm trên nền màu đậm (nút chính, nút xóa). */
@@ -104,14 +115,14 @@
   --ui-warning-soft: var(--v2-warning-soft);
   --ui-info: var(--v2-info);
   --ui-info-soft: var(--v2-info-soft);
-  --g-hocphi: var(--v2-primary-soft);
-  --g-hocphi-fg: var(--calm-red);
+  --g-hocphi: var(--v2-hocphi);
+  --g-hocphi-fg: var(--v2-hocphi-fg);
   --g-lichthi: var(--v2-lichthi);
-  --g-lichthi-fg: var(--calm-butter-ink);
-  --g-quyche: var(--calm-sage);
-  --g-quyche-fg: var(--calm-sage-ink);
-  --g-hocvu: var(--calm-lilac);
-  --g-hocvu-fg: var(--calm-lilac-ink);
+  --g-lichthi-fg: var(--v2-lichthi-fg);
+  --g-quyche: var(--v2-quyche);
+  --g-quyche-fg: var(--v2-quyche-fg);
+  --g-hocvu: var(--v2-hocvu);
+  --g-hocvu-fg: var(--v2-hocvu-fg);
   --g-doisong: var(--v2-doisong);
   --g-doisong-fg: var(--v2-doisong-fg);
 }
