@@ -49,7 +49,7 @@
   .slide {
     position: relative;
     width: 1280px; height: 720px;
-    background: var(--bg);
+    background: #FAF9F6;
     overflow: hidden;
     display: flex; flex-direction: column;
     padding: 34px 48px 30px 48px;
@@ -61,15 +61,11 @@
 
   .deco-tr {
     position: absolute; top: -110px; right: -100px;
-    width: 280px; height: 280px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 65%, rgba(217, 119, 87, 0.18), rgba(143, 29, 26, 0.03) 68%, transparent 74%);
-    pointer-events: none;
+    width: 280px; height: 280px; pointer-events: none; z-index: 0;
   }
   .deco-bl {
     position: absolute; bottom: -120px; left: -110px;
-    width: 300px; height: 300px; border-radius: 50%;
-    background: radial-gradient(circle at 60% 40%, rgba(217, 119, 87, 0.12), transparent 70%);
-    pointer-events: none;
+    width: 300px; height: 300px; pointer-events: none; z-index: 0;
   }
 
   .pg-num {
@@ -125,11 +121,11 @@
 
   /* Slide 1: Cover */
   .slide-cover { padding: 44px 60px 42px 60px; justify-content: space-between; }
-  .cover-top { display: flex; align-items: center; gap: 22px; z-index: 2; }
+  .cover-top { position: relative; display: flex; align-items: center; gap: 22px; z-index: 2; }
   .cover-logo { height: 78px; width: auto; object-fit: contain; }
   .cover-org .ministry { font-size: 18px; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
   .cover-org .school { font-size: 22px; font-weight: 800; color: var(--brand); letter-spacing: 0.02em; margin-top: 4px; }
-  .cover-center { z-index: 2; text-align: center; max-width: 1140px; margin: 0 auto; }
+  .cover-center { position: relative; z-index: 2; text-align: center; max-width: 1140px; margin: 0 auto; }
   .cover-badge {
     font-size: 24px; font-weight: 800; letter-spacing: 0.06em;
     color: var(--ink); margin-bottom: 18px;
@@ -139,7 +135,7 @@
     letter-spacing: -0.02em; color: var(--brand);
   }
   .cover-bottom {
-    z-index: 2; display: flex; justify-content: center;
+    position: relative; z-index: 2; display: flex; justify-content: center;
     padding-top: 20px; border-top: 1.5px solid var(--border);
   }
   .cover-meta {
@@ -258,7 +254,7 @@
     image-rendering: -webkit-optimize-contrast;
   }
 
-  /* Slide 14: Two large crisp phones centered (no box-shadow) */
+  /* Slide 13: Two large crisp phones centered (no box-shadow) */
   .phones-duo {
     flex: 1; display: flex; align-items: center; justify-content: center; gap: 68px; min-height: 0;
   }
@@ -281,7 +277,7 @@
   }
   .phone-cap { font-size: 22px; font-weight: 800; color: var(--brand); text-align: center; }
 
-  /* Slide 14: Single full-width Admin screenshot (no box-shadow) */
+  /* Slide 14 & 15: Single full-width screenshot (no box-shadow) */
   .admin-full {
     flex: 1; min-height: 0;
     background: #FFFFFF; border: 1.5px solid #D8D2CA; border-radius: 14px;
@@ -292,7 +288,7 @@
     image-rendering: -webkit-optimize-contrast;
   }
 
-  /* Slide 15: Conclusion */
+  /* Slide 16: Conclusion */
   .concl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; flex: 1; }
   .concl-col {
     background: var(--surface); border: 1.5px solid var(--border); border-radius: 18px;
@@ -300,11 +296,11 @@
   }
   .concl-h { font-size: 27px; font-weight: 800; color: var(--brand); }
 
-  /* Slide 16: Thank You */
+  /* Slide 17: Thank You */
   .slide-end { align-items: center; justify-content: center; text-align: center; padding: 60px 80px; }
-  .end-logo { height: 92px; margin-bottom: 28px; }
-  .end-title { font-size: 52px; font-weight: 800; color: var(--brand); line-height: 1.22; max-width: 1000px; margin-bottom: 20px; }
-  .end-sub { font-size: 25px; color: var(--ink-2); font-weight: 700; }
+  .end-logo { position: relative; z-index: 2; height: 92px; margin-bottom: 28px; }
+  .end-title { position: relative; z-index: 2; font-size: 52px; font-weight: 800; color: var(--brand); line-height: 1.22; max-width: 1000px; margin-bottom: 20px; }
+  .end-sub { position: relative; z-index: 2; font-size: 25px; color: var(--ink-2); font-weight: 700; }
 
   @media screen {
     body { overflow: hidden; }
@@ -326,7 +322,7 @@
   }
 
   @media print {
-    html, body { background: #FFFFFF; width: 1280px; margin: 0; padding: 0; }
+    html, body { background: #FAF9F6; width: 1280px; margin: 0; padding: 0; }
     .deck { display: block; width: 1280px; }
     .slide {
       display: flex !important; transform: none !important; box-shadow: none !important;
@@ -342,11 +338,11 @@
 
   <!-- SLIDE 1: BÌA -->
   <section class="slide slide-cover active">
-    <div class="deco-tr"></div>
-    <div class="deco-bl"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR1" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR1)"/></svg>
+    <svg class="deco-bl" viewBox="0 0 300 300" aria-hidden="true"><defs><radialGradient id="dBL1" cx="60%" cy="40%" r="85%" fx="60%" fy="40%"><stop offset="0%" stop-color="#F6E9E3"/><stop offset="70%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="150" cy="150" r="150" fill="url(#dBL1)"/></svg>
 
     <div class="cover-top">
-      <img class="cover-logo" src="assets/ptit-logo.png" alt="Logo PTIT" />
+      <img class="cover-logo" src="assets/ptit-logo-clean.png" alt="Logo PTIT" />
       <div class="cover-org">
         <div class="ministry">BỘ KHOA HỌC VÀ CÔNG NGHỆ</div>
         <div class="school">HỌC VIỆN CÔNG NGHỆ BƯU CHÍNH VIỄN THÔNG</div>
@@ -377,7 +373,7 @@
 
   <!-- SLIDE 2: NỘI DUNG -->
   <section class="slide">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR2" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR2)"/></svg>
     <h2 class="s-title center" style="margin-top: 10px; font-size: 46px;">NỘI DUNG</h2>
     <div class="s-body">
       <div class="agenda-2x2">
@@ -404,7 +400,7 @@
 
   <!-- SLIDE 3: LÝ DO CHỌN ĐỀ TÀI -->
   <section class="slide">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR3" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR3)"/></svg>
     <h2 class="s-title">LÝ DO CHỌN ĐỀ TÀI</h2>
     <div class="s-body">
       <div class="why-context">
@@ -442,7 +438,7 @@
 
   <!-- SLIDE 4: ĐIỂM MỚI & TRỌNG TÂM -->
   <section class="slide">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR4" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR4)"/></svg>
     <h2 class="s-title">ĐIỂM MỚI &amp; TRỌNG TÂM ĐỀ TÀI</h2>
     <div class="s-body">
       <div class="focus-grid">
@@ -485,7 +481,7 @@
 
   <!-- SLIDE 5: CÔNG NGHỆ SỬ DỤNG (LOGO VECTOR SVG) -->
   <section class="slide">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR5" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR5)"/></svg>
     <h2 class="s-title">CÔNG NGHỆ SỬ DỤNG</h2>
     <div class="s-body">
       <div class="tech-grid">
@@ -599,7 +595,7 @@
 
   <!-- SLIDE 6: BIỂU ĐỒ USE CASE TỔNG QUAN (VISUAL PARADIGM) -->
   <section class="slide slide-visual">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR6" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR6)"/></svg>
     <h2 class="s-title" style="margin-bottom: 12px;">BIỂU ĐỒ USE CASE TỔNG QUAN</h2>
     <div class="s-body">
       <div class="diagram-full">
@@ -611,7 +607,7 @@
 
   <!-- SLIDE 7: KIẾN TRÚC TỔNG THỂ HỆ THỐNG (VISUAL PARADIGM) -->
   <section class="slide slide-visual">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR7" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR7)"/></svg>
     <h2 class="s-title" style="margin-bottom: 12px;">KIẾN TRÚC TỔNG THỂ HỆ THỐNG</h2>
     <div class="s-body">
       <div class="diagram-full">
@@ -623,7 +619,7 @@
 
   <!-- SLIDE 8: LUỒNG XỬ LÝ & THUẬT TOÁN RAG CẢI TIẾN (100% VECTOR SVG) -->
   <section class="slide slide-visual">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR8" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR8)"/></svg>
     <h2 class="s-title" style="margin-bottom: 12px;">LUỒNG XỬ LÝ &amp; THUẬT TOÁN RAG CẢI TIẾN</h2>
     <div class="s-body">
       <div class="diagram-full" style="padding: 8px 10px;">
@@ -756,7 +752,7 @@
 
   <!-- SLIDE 9: SƠ ĐỒ CƠ SỞ DỮ LIỆU (VISUAL PARADIGM) -->
   <section class="slide slide-visual">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR9" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR9)"/></svg>
     <h2 class="s-title" style="margin-bottom: 12px;">SƠ ĐỒ CƠ SỞ DỮ LIỆU</h2>
     <div class="s-body">
       <div class="diagram-full">
@@ -768,7 +764,7 @@
 
   <!-- SLIDE 10: KẾT QUẢ THỰC NGHIỆM 1 -->
   <section class="slide">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR10" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR10)"/></svg>
     <h2 class="s-title">KẾT QUẢ THỰC NGHIỆM: SO VỚI RAG CƠ BẢN</h2>
     <div class="s-body">
       <div class="eval1-layout">
@@ -871,7 +867,7 @@
 
   <!-- SLIDE 11: TỐC ĐỘ, NGƯỠNG CĂN CỨ & KIỂM THỬ -->
   <section class="slide">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR11" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR11)"/></svg>
     <h2 class="s-title">TỐC ĐỘ, NGƯỠNG CĂN CỨ &amp; KIỂM THỬ</h2>
     <div class="s-body">
       <div class="grid-2x2">
@@ -925,7 +921,7 @@
 
   <!-- SLIDE 12: GIAO DIỆN ỨNG DỤNG VỎ MOBILE WEBVIEW (PHÓNG TO) -->
   <section class="slide" style="padding: 20px 30px 18px 30px;">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR12" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR12)"/></svg>
     <h2 class="s-title center" style="font-size: 36px; margin-bottom: 8px;">GIAO DIỆN ỨNG DỤNG VỎ MOBILE WEBVIEW</h2>
     <div class="s-body">
       <div class="phones-duo" style="gap: 40px;">
@@ -948,21 +944,9 @@
     <div class="pg-num">12</div>
   </section>
 
-  <!-- SLIDE 13: GIAO DIỆN TRỢ LÝ HỎI ĐÁP TRÊN WEB (MỚI) -->
-  <section class="slide slide-visual">
-    <div class="deco-tr"></div>
-    <h2 class="s-title center" style="margin-bottom: 12px;">GIAO DIỆN TRỢ LÝ HỎI ĐÁP TRÊN WEB</h2>
-    <div class="s-body">
-      <div class="admin-full">
-        <img src="assets/web-chat.jpg" alt="Giao diện trợ lý hỏi đáp PTIT trên trình duyệt Web" />
-      </div>
-    </div>
-    <div class="pg-num">13</div>
-  </section>
-
-  <!-- SLIDE 14: GIAO DIỆN HỎI ĐÁP & TRÍCH DẪN SINH VIÊN (2 HÌNH LỚN PHÓNG TO) -->
+  <!-- SLIDE 13: GIAO DIỆN HỎI ĐÁP & TRÍCH DẪN SINH VIÊN (2 HÌNH LỚN PHÓNG TO) -->
   <section class="slide" style="padding: 20px 30px 18px 30px;">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR13" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR13)"/></svg>
     <h2 class="s-title center" style="font-size: 36px; margin-bottom: 8px;">GIAO DIỆN HỎI ĐÁP &amp; TRÍCH DẪN SINH VIÊN</h2>
     <div class="s-body">
       <div class="phones-duo" style="gap: 56px;">
@@ -976,12 +960,24 @@
         </div>
       </div>
     </div>
+    <div class="pg-num">13</div>
+  </section>
+
+  <!-- SLIDE 14: GIAO DIỆN TRỢ LÝ HỎI ĐÁP TRÊN WEB -->
+  <section class="slide slide-visual">
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR14" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR14)"/></svg>
+    <h2 class="s-title center" style="margin-bottom: 12px;">GIAO DIỆN TRỢ LÝ HỎI ĐÁP TRÊN WEB</h2>
+    <div class="s-body">
+      <div class="admin-full">
+        <img src="assets/web-chat-zoom.png" alt="Giao diện trợ lý hỏi đáp PTIT trên trình duyệt Web" />
+      </div>
+    </div>
     <div class="pg-num">14</div>
   </section>
 
   <!-- SLIDE 15: GIAO DIỆN QUẢN TRỊ TÀI LIỆU TRI THỨC (1 HÌNH DUY NHẤT) -->
   <section class="slide slide-visual">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR15" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR15)"/></svg>
     <h2 class="s-title center" style="margin-bottom: 12px;">GIAO DIỆN QUẢN TRỊ TÀI LIỆU TRI THỨC</h2>
     <div class="s-body">
       <div class="admin-full">
@@ -993,7 +989,7 @@
 
   <!-- SLIDE 16: KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN -->
   <section class="slide">
-    <div class="deco-tr"></div>
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR16" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR16)"/></svg>
     <h2 class="s-title">KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN</h2>
     <div class="s-body">
       <div class="concl-grid">
@@ -1028,9 +1024,9 @@
 
   <!-- SLIDE 17: CẢM ƠN -->
   <section class="slide slide-end">
-    <div class="deco-tr"></div>
-    <div class="deco-bl"></div>
-    <img class="end-logo" src="assets/ptit-logo.png" alt="Logo PTIT" />
+    <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR17" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR17)"/></svg>
+    <svg class="deco-bl" viewBox="0 0 300 300" aria-hidden="true"><defs><radialGradient id="dBL17" cx="60%" cy="40%" r="85%" fx="60%" fy="40%"><stop offset="0%" stop-color="#F6E9E3"/><stop offset="70%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="150" cy="150" r="150" fill="url(#dBL17)"/></svg>
+    <img class="end-logo" src="assets/ptit-logo-clean.png" alt="Logo PTIT" />
     <div class="end-title">CẢM ƠN QUÝ THẦY CÔ<br />ĐÃ LẮNG NGHE!</div>
     <div class="end-sub">Nhóm 5 rất mong nhận được ý kiến đóng góp từ Hội đồng.</div>
   </section>
