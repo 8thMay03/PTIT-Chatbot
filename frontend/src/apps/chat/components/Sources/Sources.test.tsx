@@ -2,7 +2,14 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Source, SourceDetail } from "@/api/types";
-import { knownClauseNumbers, parseClauses, stripMarkdownSyntax } from "@/apps/chat/lib/sources";
+import {
+  groupClauseBlocks,
+  knownClauseNumbers,
+  normalizeCitationMarkdown,
+  parseClauses,
+  prepareCitationMarkdown,
+  stripMarkdownSyntax,
+} from "@/apps/chat/lib/sources";
 
 const mockGetSource = vi.fn();
 
@@ -112,10 +119,16 @@ describe("C5 & C6 Sources drawer, clean markdown, P3 highlight & SourceView", ()
     expect(sheet?.textContent).toContain("Sổ tay sinh viên khóa D24");
     expect(sheet?.textContent).not.toContain("#####");
     expect(sheet?.textContent).toContain("Văn bản chính thức");
+    // Tiêu đề lặp "Điều 6. Học phí" ở đầu excerpt được ẩn vì header đã hiển thị.
+    expect(sheet?.querySelector("h5")).toBeNull();
+    // In đậm Markdown được render thành thẻ <strong> thật.
+    expect(sheet?.querySelector("strong")?.textContent).toBe("Học phí năm học 2026–2027");
 
-    const marks = sheet?.querySelectorAll("mark");
-    expect(marks).toHaveLength(1);
-    expect(marks?.[0].textContent).toContain("Học phí năm học 2026–2027");
+    const highlightedBlocks = sheet?.querySelectorAll('[data-clause-highlighted="true"]');
+    expect(highlightedBlocks).toHaveLength(1);
+    expect(highlightedBlocks?.[0].getAttribute("role")).toBe("mark");
+    expect(highlightedBlocks?.[0].textContent).toContain("Học phí năm học 2026–2027");
+    expect(highlightedBlocks?.[0].textContent).not.toContain("4 tuần đầu");
 
     const seeAllBtn = Array.from(sheet?.querySelectorAll("button") ?? []).find((b) =>
       b.textContent?.includes("Xem cả Điều")
@@ -156,7 +169,127 @@ describe("C5 & C6 Sources drawer, clean markdown, P3 highlight & SourceView", ()
     expect(container.textContent).toContain("Chương III · Học phí");
     expect(container.textContent).toContain("Điều 6. Học phí");
     expect(container.textContent).toContain("Hết hạn 01/02/2028");
-    expect(container.querySelectorAll("mark")).toHaveLength(0);
+    expect(container.querySelectorAll('[data-clause-highlighted="true"]')).toHaveLength(0);
     expect(container.querySelector('a[href="/api/sources/c1/file"]')?.textContent).toContain("Mở tệp gốc");
+  });
+
+  it("render đầy đủ bảng Markdown, list con, link trần và highlight trọn khối Khoản đa block", async () => {
+    const richSource: Source = {
+      ...BASE_SOURCE,
+      clauses: ["2"],
+      locator: "Điều 25. Đánh giá học phần · Khoản 2",
+      section_path: "Chương IV > Điều 25. Đánh giá học phần",
+      article: "Điều 25",
+      excerpt: [
+        "##### Điều 25. Đánh giá học phần",
+        "",
+        "1. Điểm thành phần [1] xem tại https://qldt.ptit.edu.vn.",
+        "2. **Điểm I** áp dụng khi:",
+        "- a) Có *lý do chính đáng* &amp; đơn xác nhận.",
+        "- b) Bảng quy đổi:",
+        "",
+        "| Thang 10 | Thang chữ |",
+        "| --- | --- |",
+        "| 8.5 - 10 | A |",
+        "",
+        "3. Điểm bảo lưu giữ nguyên.",
+      ].join("\n"),
+    };
+
+    await act(async () => {
+      root.render(
+        <SourcesSheet
+          open={true}
+          items={[richSource]}
+          activeId={1}
+          onOpen={vi.fn()}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    const sheet = document.body.querySelector('[aria-label="Nguồn trích dẫn"]');
+    expect(sheet).not.toBeNull();
+    // Không biến [1] trong văn bản gốc thành chip citation giả.
+    expect(sheet?.querySelector("button.citation-chip")).toBeNull();
+    expect(sheet?.textContent).toContain("[1]");
+    // Link trần được linkify mở tab mới.
+    const urlLink = sheet?.querySelector<HTMLAnchorElement>('a[href="https://qldt.ptit.edu.vn"]');
+    expect(urlLink?.getAttribute("target")).toBe("_blank");
+    expect(urlLink?.getAttribute("rel")).toBe("noopener noreferrer");
+
+    // Khoản 2 được highlight trọn khối gồm cả list con và bảng bên trong.
+    const highlighted = sheet?.querySelectorAll('[data-clause-highlighted="true"]');
+    expect(highlighted).toHaveLength(1);
+    const hl = highlighted?.[0];
+    expect(hl?.querySelector("strong")?.textContent).toBe("Điểm I");
+    expect(hl?.querySelector("em")?.textContent).toBe("lý do chính đáng");
+    expect(hl?.textContent).toContain("lý do chính đáng & đơn xác nhận");
+    expect(hl?.querySelector("div.doc-table-wrapper > table.doc-table")).not.toBeNull();
+    expect(hl?.querySelectorAll("tbody tr")).toHaveLength(1);
+    // Khoản 3 không bị highlight và giữ nguyên số thứ tự start="3".
+    expect(hl?.textContent).not.toContain("Điểm bảo lưu");
+    expect(sheet?.querySelector('ol[start="3"]')?.textContent).toContain("Điểm bảo lưu");
+  });
+
+  it("vá nhẹ Markdown lỗi ranh giới chunk và giữ nguyên code block", () => {
+    expect(normalizeCitationMarkdown('**"** ***Niên khóa kết thúc"*** &amp; `a &amp; b`')).toBe(
+      '" ***Niên khóa kết thúc"*** & `a &amp; b`'
+    );
+    expect(normalizeCitationMarkdown("học phí** năm 2026 và **tín chỉ**")).toBe(
+      "học phí năm 2026 và **tín chỉ**"
+    );
+    expect(normalizeCitationMarkdown("**học phí** và **tín chỉ")).toBe(
+      "**học phí** và tín chỉ"
+    );
+
+    const prepared = prepareCitationMarkdown(
+      "##### Điều 6. Học phí\n\n#### Biểu mức thu\n1. Mức thu.",
+      ["Điều 6. Học phí · Khoản 1"]
+    );
+    expect(prepared).toBe("#### Biểu mức thu\n1. Mức thu.");
+
+    const blocks = groupClauseBlocks("1. A\n2. B\n3. C", new Set(["2"]));
+    expect(blocks).toHaveLength(3);
+    expect(blocks[1]).toMatchObject({ highlighted: true, clauseNum: "2" });
+  });
+
+  it("hiển thị nút Xem thêm / Thu gọn khi trích đoạn trong card vượt ngưỡng 260px", async () => {
+    const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 420,
+    });
+
+    try {
+      await act(async () => {
+        root.render(
+          <SourcesSheet
+            open={true}
+            items={[BASE_SOURCE]}
+            activeId={1}
+            onOpen={vi.fn()}
+            onClose={vi.fn()}
+          />
+        );
+      });
+
+      const sheet = document.body.querySelector('[aria-label="Nguồn trích dẫn"]');
+      const toggleBtn = Array.from(sheet?.querySelectorAll("button") ?? []).find((b) =>
+        b.textContent?.includes("Xem thêm")
+      );
+      expect(toggleBtn).toBeDefined();
+      expect(toggleBtn?.getAttribute("aria-expanded")).toBe("false");
+
+      act(() => {
+        toggleBtn?.click();
+      });
+
+      expect(toggleBtn?.getAttribute("aria-expanded")).toBe("true");
+      expect(toggleBtn?.textContent).toContain("Thu gọn");
+    } finally {
+      if (desc) Object.defineProperty(HTMLElement.prototype, "scrollHeight", desc);
+      else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+    }
   });
 });

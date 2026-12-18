@@ -32,12 +32,12 @@ export function SourceView({
   if (desktop) {
     return (
       <Dialog open={true} onOpenChange={(next) => !next && onClose()}>
-        <DialogContent className="max-h-[85vh] max-w-[680px] overflow-hidden p-0">
-          <DialogHeader className="border-b border-[var(--ui-border)] px-6 py-4">
+        <DialogContent className="max-h-[85vh] max-w-[680px] sm:max-w-[680px] overflow-hidden p-0">
+          <DialogHeader className="min-w-0 border-b border-[var(--ui-border)] px-6 py-4">
             <DialogTitle className="text-[17px] font-semibold">{title}</DialogTitle>
             <div className="text-xs text-[var(--muted-foreground)]">{subLabel}</div>
           </DialogHeader>
-          <div className="max-h-[60vh] overflow-y-auto px-6 py-5">
+          <div className="min-w-0 max-h-[60vh] overflow-y-auto px-6 py-5">
             <SourcePassageBody source={source} detail={detail} error={error} />
           </div>
           <Separator className="bg-[var(--ui-border)]" />
@@ -84,7 +84,7 @@ export function SourceView({
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-4">
+      <main className="min-w-0 flex-1 overflow-y-auto p-4">
         <SourcePassageBody source={source} detail={detail} error={error} />
       </main>
 

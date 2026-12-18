@@ -39,7 +39,11 @@ export function CitationHoverTooltip({
           ) : null}
           {hovered.source.excerpt ? (
             <p className="line-clamp-3 text-[13px] leading-[19px] text-[var(--foreground)]/85">
-              {plainExcerpt(hovered.source.excerpt)}
+              {plainExcerpt(hovered.source.excerpt, [
+                hovered.source.locator,
+                hovered.source.section_path,
+                hovered.source.article,
+              ])}
             </p>
           ) : null}
         </motion.div>

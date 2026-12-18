@@ -1,4 +1,5 @@
 import type { Source } from "@/api/types";
+import { markdownToPlainText } from "@/lib/markdown";
 
 /**
  * Câu trả lời đã mang câu khuyến cáo QT5 (backend nối bằng code) hay chưa.
@@ -15,15 +16,12 @@ export function hasAdvisory(answer: string): boolean {
   return folded.includes("doi chieu van ban goc");
 }
 
-/** Bỏ ký hiệu Markdown thô ở trích đoạn xem nhanh (spec 09 P2). */
-export function plainExcerpt(raw: string): string {
-  return raw
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
-    .replace(/\*(.*?)\*/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
+/** Bỏ ký hiệu Markdown/HTML thô ở trích đoạn xem nhanh (spec 09 P2). */
+export function plainExcerpt(
+  raw: string,
+  displayedHeaders: Array<string | null | undefined> = []
+): string {
+  return markdownToPlainText(raw, displayedHeaders);
 }
 
 /**

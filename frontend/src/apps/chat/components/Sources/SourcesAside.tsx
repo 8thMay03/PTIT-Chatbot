@@ -47,7 +47,7 @@ export function SourcesAside({
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
-      <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
+      <div className="min-w-0 flex-1 space-y-2.5 overflow-y-auto p-4">
         {items.map((source) => (
           <SourceDetailCard
             key={source.citation_id}

@@ -28,7 +28,7 @@ export function SourcePassageBody({
       {error ? <ErrorAlert message={error} guidance="Bạn có thể thử tải lại hoặc mở tệp gốc." /> : null}
 
       {detail ? (
-        <motion.div {...presets.fade} className="flex flex-col gap-3">
+        <motion.div {...presets.fade} className="flex min-w-0 flex-col gap-3">
           {chapter ? (
             <div className="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-[var(--subtle-foreground)]">
               {chapter}
@@ -39,7 +39,12 @@ export function SourcePassageBody({
               {heading}
             </h2>
           ) : null}
-          <ClauseExcerptBox text={detail.content} source={source} inBox={false} />
+          <ClauseExcerptBox
+            text={detail.content}
+            source={source}
+            inBox={false}
+            displayedHeaders={[heading, detail.section_path, source.section_path, source.article]}
+          />
         </motion.div>
       ) : !error ? (
         <div className="space-y-2.5 pt-2" aria-hidden="true">
