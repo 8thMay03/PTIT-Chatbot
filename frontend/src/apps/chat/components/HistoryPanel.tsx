@@ -1,4 +1,4 @@
-import { LogOut, PanelLeftClose, SquarePen } from "lucide-react";
+import { NotePencil, SidebarSimple, SignOut } from "@phosphor-icons/react";
 import { AnimatePresence } from "motion/react";
 import type { ConversationItem, StudentProfile } from "@/api/types";
 import { cohortLine, initial, isLastWeek, isToday } from "@/apps/chat/lib/format";
@@ -94,7 +94,7 @@ export function HistoryPanel({
             onClick={onNew}
             className="grid size-8 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] transition-colors hover:bg-black/5 hover:text-[var(--foreground)]"
           >
-            <SquarePen className="size-4" aria-hidden="true" />
+            <NotePencil className="size-4" aria-hidden="true" />
           </button>
           {onCollapse ? (
             <button
@@ -105,7 +105,7 @@ export function HistoryPanel({
               onClick={onCollapse}
               className="grid size-8 place-items-center rounded-[var(--v2-radius)] text-[var(--muted-foreground)] transition-colors hover:bg-black/5 hover:text-[var(--foreground)]"
             >
-              <PanelLeftClose className="size-4" aria-hidden="true" />
+              <SidebarSimple className="size-4" aria-hidden="true" />
             </button>
           ) : null}
         </div>
@@ -135,7 +135,7 @@ export function HistoryPanel({
           aria-label="Đăng xuất"
           onClick={onLogout}
         >
-          <LogOut className="size-4" aria-hidden="true" />
+          <SignOut className="size-4" aria-hidden="true" />
         </button>
       </div>
     </aside>

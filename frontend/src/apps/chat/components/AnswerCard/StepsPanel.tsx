@@ -1,4 +1,4 @@
-import { Check, Loader2 } from "lucide-react";
+import { Check, CircleNotch } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMotionPresets } from "@/components/common";
 import type { StepLog, TurnPhase } from "@/apps/chat/hooks/useChat";
@@ -37,7 +37,7 @@ export function StepsPanel({
                   className="flex items-start gap-2 text-[13px] leading-[19px]"
                 >
                   {item.status === "start" ? (
-                    <Loader2
+                    <CircleNotch
                       className="mt-0.5 size-4 shrink-0 animate-spin text-[var(--primary)]"
                       aria-hidden="true"
                     />
@@ -54,7 +54,7 @@ export function StepsPanel({
               ))
             ) : (
               <div className="flex items-center gap-2 text-[13px] text-[var(--muted-foreground)]">
-                <Loader2 className="size-4 shrink-0 animate-spin text-[var(--primary)]" aria-hidden="true" />
+                <CircleNotch className="size-4 shrink-0 animate-spin text-[var(--primary)]" aria-hidden="true" />
                 <span>Đang tìm trong văn bản…</span>
               </div>
             )}

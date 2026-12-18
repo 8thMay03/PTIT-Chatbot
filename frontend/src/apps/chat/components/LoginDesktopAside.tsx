@@ -1,11 +1,11 @@
-import { BookOpen, ShieldCheck, Users } from "lucide-react";
+import { BookOpenText, ShieldCheck, Users } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import loginIllustration from "@/assets/login-illustration.svg";
 import { CiteChip, useMotionPresets } from "@/components/common";
 
 const DESKTOP_VALUES = [
   {
-    icon: BookOpen,
+    icon: BookOpenText,
     title: "Có nguồn trích dẫn",
     desc: "Tên văn bản, Điều, Khoản",
   },

@@ -233,12 +233,12 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
   if (desktop) {
     return (
       <LayoutGroup>
-        <div className="flex h-dvh w-full bg-[var(--background)] text-[var(--foreground)]">
+        <div className="flex h-dvh w-full overflow-x-hidden bg-[var(--background)] text-[var(--foreground)]">
           <a href="#noi-dung-chinh" className={SKIP_LINK_CLASS}>
             Tới nội dung chính
           </a>
           <DesktopSidebar open={sidebarOpen} onCollapse={() => setSidebarOpen(false)} panel={historyPanel} />
-          <main id="noi-dung-chinh" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col outline-none">
+          <main id="noi-dung-chinh" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden outline-none">
             {sidebarOpen ? null : <SidebarRail onExpand={() => setSidebarOpen(true)} onNew={startNew} />}
             {hasTurns ? (
               <>
@@ -252,7 +252,7 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
                     {chat.title || chat.turns[0].question}
                   </span>
                 </header>
-                <div ref={threadScrollRef} className="flex-1 overflow-y-auto px-10 py-8">
+                <div ref={threadScrollRef} className="flex-1 overflow-x-auto overflow-y-auto px-10 py-8">
                   {thread}
                 </div>
                 <div className="px-10 pb-5">
@@ -304,7 +304,7 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
 
   return (
     <LayoutGroup>
-      <div className="flex h-dvh flex-col bg-[var(--background)] text-[var(--foreground)]">
+      <div className="flex h-dvh flex-col overflow-x-hidden bg-[var(--background)] text-[var(--foreground)]">
         <a href="#noi-dung-chinh" className={SKIP_LINK_CLASS}>
           Tới nội dung chính
         </a>
@@ -321,7 +321,7 @@ export function ChatPage({ user, embed, onSignedOut }: Props) {
             id="noi-dung-chinh"
             tabIndex={-1}
             ref={threadScrollRef}
-            className="flex-1 overflow-y-auto px-4 py-5 outline-none"
+            className="flex-1 overflow-x-auto overflow-y-auto px-4 py-5 outline-none"
           >
             {thread}
           </main>

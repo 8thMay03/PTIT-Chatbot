@@ -1,4 +1,4 @@
-import { ChevronLeft, ExternalLink } from "lucide-react";
+import { ArrowSquareOut, CaretLeft } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useMotionPresets } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,7 @@ export function SourceView({
                 rel="noopener noreferrer"
                 className="inline-flex h-9 items-center gap-1.5 rounded-[var(--v2-radius)] border border-[var(--input)] bg-[var(--card)] px-3.5 text-[13px] font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
               >
-                <ExternalLink className="size-4" aria-hidden="true" />
+                <ArrowSquareOut className="size-4" aria-hidden="true" />
                 Mở tệp gốc
               </a>
             ) : null}
@@ -76,7 +76,7 @@ export function SourceView({
           aria-label="Quay lại"
           onClick={onBack}
         >
-          <ChevronLeft className="size-5" aria-hidden="true" />
+          <CaretLeft className="size-5" aria-hidden="true" />
         </button>
         <div className="min-w-0 flex-1 pr-2">
           <div className="truncate text-[15px] font-semibold leading-5 tracking-[-0.01em]">{title}</div>
@@ -96,7 +96,7 @@ export function SourceView({
             rel="noopener noreferrer"
             className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[var(--v2-radius)] border border-[var(--input)] bg-[var(--card)] px-4 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
           >
-            <ExternalLink className="size-4" aria-hidden="true" />
+            <ArrowSquareOut className="size-4" aria-hidden="true" />
             Mở tệp gốc
           </a>
         ) : null}

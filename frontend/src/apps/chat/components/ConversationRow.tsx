@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { DotsThree, PencilSimple, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import type { ConversationItem } from "@/api/types";
 import {
@@ -81,7 +81,7 @@ export function ConversationRow({
               aria-label="Thao tác"
               className="grid size-6 shrink-0 place-items-center rounded-[var(--v2-radius-sm)] text-[var(--muted-foreground)] opacity-0 transition-opacity hover:bg-black/10 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 lg:opacity-0 max-lg:opacity-100"
             >
-              <MoreHorizontal className="size-3.5" aria-hidden="true" />
+              <DotsThree className="size-3.5" weight="bold" aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-36">
@@ -91,11 +91,11 @@ export function ConversationRow({
                 setEditing(true);
               }}
             >
-              <Pencil className="size-3.5" aria-hidden="true" />
+              <PencilSimple className="size-3.5" aria-hidden="true" />
               Đổi tên
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onClick={onDelete}>
-              <Trash2 className="size-3.5" aria-hidden="true" />
+              <Trash className="size-3.5" aria-hidden="true" />
               Xóa
             </DropdownMenuItem>
           </DropdownMenuContent>

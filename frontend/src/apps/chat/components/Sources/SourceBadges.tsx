@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import type { Source, SourceDetail } from "@/api/types";
 import { formatDay } from "@/apps/chat/lib/format";
@@ -23,7 +23,7 @@ export function SourceBadges({
           variant="outline"
           className="h-[22px] gap-1 border-transparent bg-[var(--ui-success-soft)] px-2 text-xs font-medium text-[var(--ui-success)]"
         >
-          <Check className="size-3" strokeWidth={2.4} aria-hidden="true" />
+          <Check className="size-3" weight="bold" aria-hidden="true" />
           Văn bản chính thức
         </Badge>
       ) : null}

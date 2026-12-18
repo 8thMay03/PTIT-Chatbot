@@ -1,4 +1,4 @@
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ArrowSquareOut, CaretDown } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useMotionPresets } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,7 @@ export function SourceDetailCard({
             <span className="block truncate text-xs leading-4 text-[var(--muted-foreground)]">{where}</span>
           ) : null}
         </span>
-        <ChevronDown className="size-4 shrink-0 text-[var(--subtle-foreground)]" aria-hidden="true" />
+        <CaretDown className="size-4 shrink-0 text-[var(--subtle-foreground)]" aria-hidden="true" />
       </button>
     );
   }
@@ -87,7 +87,7 @@ export function SourceDetailCard({
             rel="noopener noreferrer"
             className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[var(--v2-radius)] px-3 text-[13px] font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
           >
-            <ExternalLink className="size-3.5" aria-hidden="true" />
+            <ArrowSquareOut className="size-3.5" aria-hidden="true" />
             Tệp gốc
           </a>
         ) : null}

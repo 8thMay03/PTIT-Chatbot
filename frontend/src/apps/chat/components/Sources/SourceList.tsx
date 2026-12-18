@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { CaretRight } from "@phosphor-icons/react";
 import type { Source } from "@/api/types";
 import { formatDay, sourceTitle } from "@/apps/chat/lib/format";
 
@@ -30,7 +30,7 @@ export function SourceList({ items, onOpen }: { items: Source[]; onOpen: (source
                 <span className="block truncate text-xs leading-4 text-[var(--muted-foreground)]">{meta}</span>
               ) : null}
             </span>
-            <ChevronRight className="size-4 shrink-0 text-[var(--subtle-foreground)]" aria-hidden="true" />
+            <CaretRight className="size-4 shrink-0 text-[var(--subtle-foreground)]" aria-hidden="true" />
           </button>
         );
       })}

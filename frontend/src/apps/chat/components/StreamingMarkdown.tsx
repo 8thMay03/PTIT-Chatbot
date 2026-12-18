@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown } from "@phosphor-icons/react";
 import type { Source } from "@/api/types";
 import { useSmoothText } from "@/apps/chat/hooks/useSmoothText";
 import { injectStreamingCursor, splitMarkdownBlocks, stabilizeMarkdown } from "@/apps/chat/lib/smoothText";

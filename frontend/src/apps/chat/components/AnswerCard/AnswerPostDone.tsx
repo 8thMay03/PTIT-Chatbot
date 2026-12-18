@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, CornerDownRight, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ArrowElbowDownRight, Check, Copy, ThumbsDown, ThumbsUp } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { notify } from "@/lib/notify";
@@ -112,7 +112,7 @@ export function AnswerPostDone({
               aria-pressed={turn.rating === "helpful"}
               onClick={() => onRate("helpful")}
             >
-              <ThumbsUp className="size-4" aria-hidden="true" />
+              <ThumbsUp className="size-4" weight={turn.rating === "helpful" ? "fill" : "regular"} aria-hidden="true" />
             </motion.button>
             <motion.button
               whileTap={presets.reduced ? undefined : { scale: 0.96 }}
@@ -127,7 +127,7 @@ export function AnswerPostDone({
               aria-pressed={turn.rating === "not_helpful"}
               onClick={() => onRate("not_helpful")}
             >
-              <ThumbsDown className="size-4" aria-hidden="true" />
+              <ThumbsDown className="size-4" weight={turn.rating === "not_helpful" ? "fill" : "regular"} aria-hidden="true" />
             </motion.button>
               </>
             ) : null}
@@ -148,7 +148,7 @@ export function AnswerPostDone({
                   onClick={() => onAskRelated(question)}
                   className="inline-flex h-[34px] items-center gap-2 rounded-[var(--v2-radius)] border border-[var(--ui-border)] bg-[var(--card)] px-3 text-[13px] font-normal text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
                 >
-                  <CornerDownRight className="size-3.5 shrink-0 text-[var(--subtle-foreground)]" aria-hidden="true" />
+                  <ArrowElbowDownRight className="size-3.5 shrink-0 text-[var(--subtle-foreground)]" aria-hidden="true" />
                   <span>{question}</span>
                 </motion.button>
               ))}
@@ -166,7 +166,7 @@ export function AnswerPostDone({
                   onClick={() => onAskRelated(question)}
                   className="flex w-full items-center gap-2.5 border-t border-[var(--border-subtle)] py-2.5 text-left text-sm leading-5 text-[var(--foreground)] hover:text-[var(--primary)] disabled:opacity-50"
                 >
-                  <CornerDownRight className="size-4 shrink-0 text-[var(--subtle-foreground)]" aria-hidden="true" />
+                  <ArrowElbowDownRight className="size-4 shrink-0 text-[var(--subtle-foreground)]" aria-hidden="true" />
                   <span className="flex-1">{question}</span>
                 </button>
               ))}

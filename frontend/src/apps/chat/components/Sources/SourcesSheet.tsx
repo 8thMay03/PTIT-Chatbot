@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@phosphor-icons/react";
 import { Drawer } from "vaul";
 import type { Source } from "@/api/types";
 import { distinctDocumentCount } from "@/apps/chat/lib/sources";

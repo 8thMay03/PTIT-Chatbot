@@ -1,4 +1,4 @@
-import { PanelLeftOpen, SquarePen } from "lucide-react";
+import { NotePencil, SidebarSimple } from "@phosphor-icons/react";
 
 interface Props {
   onExpand: () => void;
@@ -20,10 +20,10 @@ export function SidebarRail({ onExpand, onNew }: Props) {
         onClick={onExpand}
         className={BUTTON}
       >
-        <PanelLeftOpen className="size-4" aria-hidden="true" />
+        <SidebarSimple className="size-4" aria-hidden="true" />
       </button>
       <button type="button" aria-label="Hội thoại mới" onClick={onNew} className={BUTTON}>
-        <SquarePen className="size-4" aria-hidden="true" />
+        <NotePencil className="size-4" aria-hidden="true" />
       </button>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { BookOpen, Users } from "lucide-react";
+import { BookOpenText, Users } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { ErrorAlert, useMotionPresets } from "@/components/common";
@@ -18,7 +18,7 @@ interface Props {
 
 const MOBILE_VALUES = [
   {
-    icon: BookOpen,
+    icon: BookOpenText,
     title: "Trả lời từ văn bản chính thức",
     desc: "Kèm số hiệu Điều, Khoản để bạn đối chiếu.",
   },

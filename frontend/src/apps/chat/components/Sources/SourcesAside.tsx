@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useMotionPresets } from "@/components/common";
 import type { Source } from "@/api/types";

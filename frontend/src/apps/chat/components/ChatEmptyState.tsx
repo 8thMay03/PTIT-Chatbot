@@ -82,7 +82,7 @@ export function ChatEmptyState({
   }
 
   return (
-    <main id="noi-dung-chinh" tabIndex={-1} className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4 pt-6 outline-none">
+    <main id="noi-dung-chinh" tabIndex={-1} className="flex flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto px-4 pb-4 pt-6 outline-none">
       <motion.div {...presets.riseSm} className="flex flex-col gap-1.5 px-1">
         <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em]">
           Chào {firstName(user)},

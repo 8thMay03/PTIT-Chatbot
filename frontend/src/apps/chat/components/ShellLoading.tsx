@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { CircleNotch } from "@phosphor-icons/react";
 import { Skeleton } from "@/components/ui/skeleton";
 
 // S1b: trong ứng dụng vỏ, WebView chờ danh tính (CN01, auth_source = shell).
@@ -12,7 +12,7 @@ export function ShellLoading() {
         P
       </div>
       <div className="flex items-center gap-2 text-[15px] font-semibold">
-        <Loader2 className="size-4 animate-spin text-[var(--primary)]" aria-hidden="true" />
+        <CircleNotch className="size-4 animate-spin text-[var(--primary)]" aria-hidden="true" />
         Đang đăng nhập từ ứng dụng…
       </div>
       <div className="text-xs text-[var(--muted-foreground)]">Không cần nhập mã sinh viên và mật khẩu.</div>

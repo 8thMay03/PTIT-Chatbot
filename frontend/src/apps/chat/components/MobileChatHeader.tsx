@@ -1,4 +1,4 @@
-import { SquarePen } from "lucide-react";
+import { NotePencil } from "@phosphor-icons/react";
 import { HistoryButton } from "@/apps/chat/components/HistoryButton";
 import { ServerStatusDot } from "@/apps/chat/components/ServerStatusDot";
 import type { ServerHealth } from "@/apps/chat/hooks/useServerHealth";
@@ -31,7 +31,7 @@ export function MobileChatHeader({ title, subtitle, onOpenHistory, onNew, health
         aria-label="Hội thoại mới"
         onClick={onNew}
       >
-        <SquarePen className="size-5" aria-hidden="true" />
+        <NotePencil className="size-5" aria-hidden="true" />
       </button>
     </header>
   );

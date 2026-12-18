@@ -1,4 +1,4 @@
-import { History } from "lucide-react";
+import { ClockCounterClockwise } from "@phosphor-icons/react";
 
 export function HistoryButton({ onClick, label = "Lịch sử hội thoại" }: { onClick: () => void; label?: string }) {
   return (
@@ -8,7 +8,7 @@ export function HistoryButton({ onClick, label = "Lịch sử hội thoại" }: 
       aria-label={label}
       onClick={onClick}
     >
-      <History className="size-5" aria-hidden="true" />
+      <ClockCounterClockwise className="size-5" aria-hidden="true" />
     </button>
   );
 }

@@ -1,5 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
-import { AlertCircle, Ban, Building2, ChevronDown, Lock, RefreshCw, Search, ServerCrash, Square, WifiOff } from "lucide-react";
+import {
+  ArrowsClockwise,
+  Buildings,
+  CaretDown,
+  HardDrives,
+  LockSimple,
+  MagnifyingGlass,
+  Prohibit,
+  Stop,
+  WarningCircle,
+  WifiSlash,
+} from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Rating, Source } from "@/api/types";
@@ -110,7 +121,7 @@ export function AnswerCard({
           type="button"
           onClick={onRetry}
         >
-          <RefreshCw className="size-3.5" aria-hidden="true" />
+          <ArrowsClockwise className="size-3.5" aria-hidden="true" />
           {label}
         </button>
       </div>
@@ -119,7 +130,7 @@ export function AnswerCard({
 
   if (turn.phase === "stopped" && !hasAnswerText) {
     return (
-      <StatusCard tone="neutral" icon={<Square className="size-4" aria-hidden="true" />} title="Đã dừng">
+      <StatusCard tone="neutral" icon={<Stop className="size-4" weight="fill" aria-hidden="true" />} title="Đã dừng">
         <p className="text-[13px] leading-[19px] text-[var(--muted-foreground)]">
           Câu trả lời chưa hoàn tất nên không được lưu. Bạn có thể hỏi lại.
         </p>
@@ -131,7 +142,7 @@ export function AnswerCard({
   if (turn.phase === "error" && !hasAnswerText) {
     if (turn.error === "network") {
       return (
-        <StatusCard tone="error" icon={<WifiOff className="size-[18px]" aria-hidden="true" />} title="Mất kết nối">
+        <StatusCard tone="error" icon={<WifiSlash className="size-[18px]" aria-hidden="true" />} title="Mất kết nối">
           <p>Không gửi được câu hỏi.</p>
           {retryButton}
         </StatusCard>
@@ -139,14 +150,14 @@ export function AnswerCard({
     }
     if (turn.error === "server") {
       return (
-        <StatusCard tone="error" icon={<ServerCrash className="size-[18px]" aria-hidden="true" />} title="Máy chủ đang gặp sự cố">
+        <StatusCard tone="error" icon={<HardDrives className="size-[18px]" aria-hidden="true" />} title="Máy chủ đang gặp sự cố">
           <p>Không gửi được câu hỏi.</p>
           {retryButton}
         </StatusCard>
       );
     }
     return (
-      <StatusCard tone="error" icon={<AlertCircle className="size-[18px]" aria-hidden="true" />} title="Chưa tạo được câu trả lời">
+      <StatusCard tone="error" icon={<WarningCircle className="size-[18px]" aria-hidden="true" />} title="Chưa tạo được câu trả lời">
         <p>{turn.errorDetail || "Dịch vụ trả lời đang bận. Câu hỏi của bạn vẫn được lưu."}</p>
         {retryButton}
       </StatusCard>
@@ -158,7 +169,7 @@ export function AnswerCard({
     return (
       <StatusCard
         tone="neutral"
-        icon={isPersonal ? <Lock className="size-4" aria-hidden="true" /> : <Ban className="size-4" aria-hidden="true" />}
+        icon={isPersonal ? <LockSimple className="size-4" aria-hidden="true" /> : <Prohibit className="size-4" aria-hidden="true" />}
         title={isPersonal ? "Mình không tra cứu được dữ liệu cá nhân" : "Câu hỏi nằm ngoài phạm vi hỗ trợ"}
       >
         <div className="text-[13px] leading-[19px] text-[var(--muted-foreground)]">
@@ -173,13 +184,13 @@ export function AnswerCard({
     return (
       <StatusCard
         tone="butter"
-        icon={<Search className="size-4" aria-hidden="true" />}
+        icon={<MagnifyingGlass className="size-4" aria-hidden="true" />}
         title="Chưa đủ căn cứ để trả lời"
       >
         <p className="text-[13px] leading-[19px] text-[var(--muted-foreground)]">{parsed.note}</p>
         {parsed.department ? (
           <div className="mt-2.5 flex items-center gap-3 rounded-[10px] bg-[var(--muted)] p-3">
-            <Building2 className="size-4 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
+            <Buildings className="size-4 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-medium leading-[18px] text-[var(--foreground)]">
                 {parsed.department}
@@ -221,7 +232,7 @@ export function AnswerCard({
             className="inline-flex items-center gap-1 rounded-[var(--v2-radius-sm)] px-2 py-1 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
           >
             <span>{collapseLabel}</span>
-            <ChevronDown
+            <CaretDown
               className={cn("size-3.5 transition-transform", stepsExpanded && "rotate-180")}
               aria-hidden="true"
             />
@@ -259,7 +270,7 @@ export function AnswerCard({
       {/* Lỗi sau khi đã stream một phần chữ: giữ phần đã hiện + thẻ gián đoạn + Thử lại */}
       {turn.phase === "error" && hasAnswerText ? (
         <div className="mt-3">
-          <StatusCard tone="error" icon={<AlertCircle className="size-4" aria-hidden="true" />} title="Câu trả lời bị gián đoạn">
+          <StatusCard tone="error" icon={<WarningCircle className="size-4" aria-hidden="true" />} title="Câu trả lời bị gián đoạn">
             <p>{turn.errorDetail || "Chưa nhận đủ nội dung từ hệ thống."}</p>
             {retryButton}
           </StatusCard>

@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Stop } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useMotionPresets } from "@/components/common";
 import { cn } from "@/lib/utils";
@@ -60,7 +60,7 @@ export function Composer({
       </label>
       <div
         className={cn(
-          "flex items-end gap-2 rounded-[16px] bg-[var(--card)] p-1.5 pl-4 transition-shadow focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]",
+          "flex items-end gap-2 rounded-[30px] bg-[var(--card)] p-1.5 pl-4 transition-shadow focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]",
           elevated
             ? "p-2 pl-[18px] shadow-[var(--composer-shadow-elevated)]"
             : "shadow-[var(--composer-shadow)]"
@@ -93,7 +93,7 @@ export function Composer({
               elevated ? "size-10" : "size-9"
             )}
           >
-            <Square className="size-[14px]" fill="currentColor" aria-hidden="true" />
+            <Stop className="size-[14px]" weight="fill" aria-hidden="true" />
           </motion.button>
         ) : (
           <motion.button
@@ -109,7 +109,7 @@ export function Composer({
                 : "cursor-not-allowed bg-[var(--muted)] text-[var(--subtle-foreground)]"
             )}
           >
-            <ArrowUp className="size-[18px]" strokeWidth={2.2} aria-hidden="true" />
+            <ArrowUp className="size-[18px]" weight="bold" aria-hidden="true" />
           </motion.button>
         )}
       </div>
