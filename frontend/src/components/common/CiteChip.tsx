@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { markdownToPlainText } from "@/lib/markdown";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Source } from "@/api/types";
 
@@ -30,6 +31,9 @@ export function CiteChip({ id, active = false, source, showPopover = false, onCl
 
   const title = source.document_title || source.source_name || "Văn bản nguồn";
   const where = source.locator || source.section_path;
+  const excerptPreview = source.excerpt
+    ? markdownToPlainText(source.excerpt, [where, source.locator, source.section_path, source.article])
+    : "";
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -40,9 +44,9 @@ export function CiteChip({ id, active = false, source, showPopover = false, onCl
       <PopoverContent align="start" className="w-80 space-y-2 p-3 text-left">
         <div className="text-[13px] leading-snug font-medium text-[var(--foreground)]">{title}</div>
         {where ? <div className="text-xs text-[var(--muted-foreground)]">{where}</div> : null}
-        {source.excerpt ? (
+        {excerptPreview ? (
           <p className="line-clamp-3 rounded-md bg-[var(--muted)] px-2.5 py-2 text-xs leading-relaxed text-[var(--foreground)]">
-            {source.excerpt}
+            {excerptPreview}
           </p>
         ) : null}
         {onClick ? (

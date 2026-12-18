@@ -10,19 +10,18 @@ import type { Source } from "@/api/types";
 
 export type MarkdownSource = Partial<Source> & { heading?: string | null };
 
+export interface RenderMarkdownOptions {
+  /** Tự động chuyển URL trần (http/https/mailto) và email thành thẻ `<a>`. */
+  linkify?: boolean;
+  /** Bật plugin biến `[n]` thành chip trích dẫn (tắt khi render nội dung nguồn). */
+  enableCitations?: boolean;
+}
+
 interface MarkdownEnv {
   sources?: MarkdownSource[];
 }
 
 const CITATION_CLASS = "citation-chip";
-
-const md = new MarkdownIt({
-  html: true,
-  linkify: false,
-  // Giữ xuống dòng đơn: tài liệu PDF/DOCX tách dòng theo layout.
-  breaks: true,
-  typographer: false,
-});
 
 /** Class CSS đã có trong `document.css`/`chat.css`, giữ nguyên giao diện cũ. */
 const TOKEN_CLASSES: Partial<Record<string, string>> = {
@@ -53,10 +52,6 @@ function decorateTokens(tokens: Token[]): void {
   }
 }
 
-md.core.ruler.push("doc_classes", (state) => {
-  decorateTokens(state.tokens);
-});
-
 const RAW_TABLE_OPEN = /<table\b/gi;
 const RAW_TABLE_CLOSE = /<\/table>/gi;
 
@@ -71,38 +66,8 @@ function wrapRawHtmlTables(tokens: Token[]): void {
   }
 }
 
-md.core.ruler.push("doc_raw_tables", (state) => {
-  wrapRawHtmlTables(state.tokens);
-});
-
 const renderToken: RendererRule = (tokens, idx, options, _env, self) =>
   self.renderToken(tokens, idx, options);
-
-const defaultTableOpen = md.renderer.rules.table_open || renderToken;
-const defaultTableClose = md.renderer.rules.table_close || renderToken;
-
-md.renderer.rules.table_open = (tokens, idx, options, env, self) =>
-  `<div class="doc-table-wrapper">${defaultTableOpen(tokens, idx, options, env, self)}`;
-md.renderer.rules.table_close = (tokens, idx, options, env, self) =>
-  `${defaultTableClose(tokens, idx, options, env, self)}</div>`;
-
-md.renderer.rules.fence = (tokens, idx) => {
-  const token = tokens[idx];
-  const info = token.info ? md.utils.escapeHtml(token.info.trim()) : "";
-  const langClass = info ? ` language-${info}` : "";
-  return (
-    `<pre class="doc-pre"><code class="doc-code-block${langClass}">` +
-    `${md.utils.escapeHtml(token.content)}</code></pre>\n`
-  );
-};
-
-md.renderer.rules.code_block = (tokens, idx) =>
-  `<pre class="doc-pre"><code class="doc-code-block">${md.utils.escapeHtml(
-    tokens[idx].content
-  )}</code></pre>\n`;
-
-md.renderer.rules.image = (tokens, idx) =>
-  md.utils.escapeHtml(String(tokens[idx].content || tokens[idx].attrGet("alt") || ""));
 
 /**
  * Plugin chip trích dẫn `[n]`.
@@ -146,7 +111,75 @@ function citationPlugin(instance: MarkdownItInstance): void {
   };
 }
 
-md.use(citationPlugin);
+function createMarkdownInstance({
+  linkify,
+  enableCitations,
+}: Required<RenderMarkdownOptions>): MarkdownItInstance {
+  const instance = new MarkdownIt({
+    html: true,
+    linkify,
+    // Giữ xuống dòng đơn: tài liệu PDF/DOCX tách dòng theo layout.
+    breaks: true,
+    typographer: false,
+  });
+
+  if (linkify) {
+    // Chỉ linkify URL có scheme (http/https/mailto) và email, tránh nhận nhầm tên file hay "Điều 1.Học".
+    instance.linkify.set({ fuzzyLink: false, fuzzyEmail: true });
+  }
+
+  instance.core.ruler.push("doc_classes", (state) => {
+    decorateTokens(state.tokens);
+  });
+
+  instance.core.ruler.push("doc_raw_tables", (state) => {
+    wrapRawHtmlTables(state.tokens);
+  });
+
+  const defaultTableOpen = instance.renderer.rules.table_open || renderToken;
+  const defaultTableClose = instance.renderer.rules.table_close || renderToken;
+
+  instance.renderer.rules.table_open = (tokens, idx, options, env, self) =>
+    `<div class="doc-table-wrapper">${defaultTableOpen(tokens, idx, options, env, self)}`;
+  instance.renderer.rules.table_close = (tokens, idx, options, env, self) =>
+    `${defaultTableClose(tokens, idx, options, env, self)}</div>`;
+
+  instance.renderer.rules.fence = (tokens, idx) => {
+    const token = tokens[idx];
+    const info = token.info ? instance.utils.escapeHtml(token.info.trim()) : "";
+    const langClass = info ? ` language-${info}` : "";
+    return (
+      `<pre class="doc-pre"><code class="doc-code-block${langClass}">` +
+      `${instance.utils.escapeHtml(token.content)}</code></pre>\n`
+    );
+  };
+
+  instance.renderer.rules.code_block = (tokens, idx) =>
+    `<pre class="doc-pre"><code class="doc-code-block">${instance.utils.escapeHtml(
+      tokens[idx].content
+    )}</code></pre>\n`;
+
+  instance.renderer.rules.image = (tokens, idx) =>
+    instance.utils.escapeHtml(String(tokens[idx].content || tokens[idx].attrGet("alt") || ""));
+
+  if (enableCitations) {
+    instance.use(citationPlugin);
+  }
+
+  return instance;
+}
+
+const instanceCache = new Map<string, MarkdownItInstance>();
+
+function getMarkdownInstance(options: Required<RenderMarkdownOptions>): MarkdownItInstance {
+  const key = `${options.linkify ? 1 : 0}:${options.enableCitations ? 1 : 0}`;
+  let instance = instanceCache.get(key);
+  if (!instance) {
+    instance = createMarkdownInstance(options);
+    instanceCache.set(key, instance);
+  }
+  return instance;
+}
 
 const ALLOWED_TAGS = [
   "a",
@@ -279,8 +312,157 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 });
 
 /** Trả về HTML đã render + sanitize. */
-export function renderMarkdownHtml(rawText: string, sources: MarkdownSource[] = []): string {
+export function renderMarkdownHtml(
+  rawText: string,
+  sources: MarkdownSource[] = [],
+  options: RenderMarkdownOptions = {}
+): string {
   if (!rawText) return "";
-  const rendered = md.render(String(rawText), { sources });
+  const resolved: Required<RenderMarkdownOptions> = {
+    linkify: options.linkify ?? false,
+    enableCitations: options.enableCitations ?? true,
+  };
+  const instance = getMarkdownInstance(resolved);
+  const rendered = instance.render(
+    String(rawText),
+    resolved.enableCitations ? { sources } : {}
+  );
   return DOMPurify.sanitize(rendered, SANITIZE_CONFIG);
+}
+
+const HTML_ENTITY_MAP: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " ",
+};
+
+function decodeBasicEntities(text: string): string {
+  return text.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/gi, (match) => {
+    return HTML_ENTITY_MAP[match.toLowerCase()] ?? match;
+  });
+}
+
+function normalizeHeadingKey(raw: string): string {
+  return decodeBasicEntities(raw)
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/\s*#+\s*$/, "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`~]/g, "")
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[:.\-–—\s]+$/, "")
+    .trim();
+}
+
+/**
+ * Ẩn dòng heading ATX đầu tiên nếu trùng với tiêu đề đã hiển thị ở header.
+ * Giữ nguyên mọi sub-heading bên trong phần thân văn bản.
+ */
+export function stripDuplicateLeadingHeading(
+  rawText: string,
+  displayedHeaders: Array<string | null | undefined> = []
+): string {
+  if (!rawText) return "";
+  const normalized = rawText.replace(/\r\n?/g, "\n");
+  if (!displayedHeaders.length) return normalized;
+
+  const lines = normalized.split("\n");
+  let firstIdx = 0;
+  while (firstIdx < lines.length && !lines[firstIdx].trim()) {
+    firstIdx += 1;
+  }
+  if (firstIdx >= lines.length) return "";
+
+  const headingMatch = /^#{1,6}\s+(.+?)\s*#*$/.exec(lines[firstIdx].trim());
+  if (!headingMatch) return normalized;
+
+  const headingKey = normalizeHeadingKey(headingMatch[1]);
+  if (!headingKey) return normalized;
+
+  const headerKeys = new Set<string>();
+  for (const header of displayedHeaders) {
+    if (!header) continue;
+    const fullKey = normalizeHeadingKey(header);
+    if (fullKey) headerKeys.add(fullKey);
+
+    for (const segment of header.split(/\s*[>›/]\s*/)) {
+      const segKey = normalizeHeadingKey(segment);
+      if (segKey) headerKeys.add(segKey);
+      const beforeDot = segment.split(/\s*[·|]\s*/)[0];
+      const dotKey = normalizeHeadingKey(beforeDot);
+      if (dotKey) headerKeys.add(dotKey);
+    }
+  }
+
+  if (!headerKeys.has(headingKey)) return normalized;
+
+  let nextIdx = firstIdx + 1;
+  while (nextIdx < lines.length && !lines[nextIdx].trim()) {
+    nextIdx += 1;
+  }
+  return lines.slice(nextIdx).join("\n");
+}
+
+/**
+ * Chuyển chuỗi Markdown/HTML thô sang plain-text sạch cho tooltip / popover xem nhanh.
+ * Giữ nội dung đọc được (bảng ngăn cách bằng "·", link giữ nhãn), không để lọt ký tự Markdown thô.
+ */
+export function markdownToPlainText(
+  rawText: string,
+  displayedHeaders: Array<string | null | undefined> = []
+): string {
+  if (!rawText) return "";
+  const withoutDup = stripDuplicateLeadingHeading(rawText, displayedHeaders);
+
+  const lines = withoutDup.split("\n");
+  const cleanedLines: string[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    // Bỏ dòng mở/đóng fenced code block và dòng kẻ ngang.
+    if (/^(?:`{3,}|~{3,})/.test(trimmed)) continue;
+    if (/^(?:[-*_]\s*){3,}$/.test(trimmed)) continue;
+    // Bỏ dòng phân cách header của bảng Markdown (| --- | :---: |).
+    if (/^\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*\|?)?$/.test(trimmed)) continue;
+
+    let line = trimmed;
+    // Bảng pipe: bỏ dấu | hai đầu, đổi | giữa các cột thành " · ".
+    if (line.includes("|") && (/^\|/.test(line) || /\|\s*$/.test(line) || (line.match(/\|/g)?.length ?? 0) >= 2)) {
+      line = line
+        .replace(/^\|+/, "")
+        .replace(/\|+$/, "")
+        .split("|")
+        .map((cell) => cell.trim())
+        .filter(Boolean)
+        .join(" · ");
+    }
+
+    line = line
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^\s*(?:>\s*)+/, "")
+      .replace(/^\s*[-*+]\s+/, "")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<\/(?:td|th|tr|p|div|li|h[1-6])>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\\([\\`*_{}[\]()#+\-.!|])/g, "$1")
+      .replace(/~~([\s\S]*?)~~/g, "$1")
+      .replace(/\*{1,3}([^*\n]+?)\*{1,3}/g, "$1")
+      .replace(/(^|[\s([{"'“‘])_{1,3}([^_\n]+?)_{1,3}(?=$|[\s)\]}"'”’.,;:!?])/g, "$1$2")
+      .replace(/\*\*/g, "")
+      .replace(/__/g, "");
+
+    line = decodeBasicEntities(line).replace(/\s+/g, " ").trim();
+    if (line) cleanedLines.push(line);
+  }
+
+  return cleanedLines.join(" ").replace(/\s+/g, " ").trim();
 }

@@ -51,7 +51,7 @@ export function SourceDetailCard({
   return (
     <motion.article
       {...presets.riseSm}
-      className="flex flex-col gap-3 rounded-[12px] border border-[#ecd3d1] bg-[var(--card)] p-4 shadow-[0_0_0_3px_var(--primary-soft)]"
+      className="flex min-w-0 flex-col gap-3 rounded-[12px] border border-[#ecd3d1] bg-[var(--card)] p-4 shadow-[0_0_0_3px_var(--primary-soft)]"
     >
       <div className="flex items-start gap-2.5">
         <span className="mt-0.5 inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-[5px] border border-[#ecd3d1] bg-[var(--primary-soft)] px-[5px] text-[11px] font-semibold text-[var(--primary)]">
@@ -66,7 +66,15 @@ export function SourceDetailCard({
       <SourceBadges source={source} detail={detail} />
       <ReplacedBanner detail={detail} />
 
-      {source.excerpt ? <ClauseExcerptBox text={source.excerpt} source={source} inBox /> : null}
+      {source.excerpt ? (
+        <ClauseExcerptBox
+          text={source.excerpt}
+          source={source}
+          inBox
+          collapsible
+          displayedHeaders={[where, source.locator, source.section_path, detail?.section_path, source.article]}
+        />
+      ) : null}
 
       <div className="flex gap-2">
         {onOpenFull ? (

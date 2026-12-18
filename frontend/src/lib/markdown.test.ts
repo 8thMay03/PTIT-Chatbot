@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { renderMarkdownHtml, type MarkdownSource } from "./markdown";
+import {
+  markdownToPlainText,
+  renderMarkdownHtml,
+  stripDuplicateLeadingHeading,
+  type MarkdownSource,
+} from "./markdown";
 
 function parse(html: string): HTMLDivElement {
   const container = document.createElement("div");
@@ -230,5 +235,63 @@ describe("renderMarkdownHtml – lỗi hiển thị", () => {
 
     expect(container.querySelector("h1.doc-h1")).not.toBeNull();
     expect(container.querySelector("p.doc-p")).not.toBeNull();
+  });
+});
+
+describe("renderMarkdownHtml – chế độ citation (linkify & tắt chip [n])", () => {
+  it("tắt citationPlugin để [1] trong văn bản gốc không thành nút citation giả", () => {
+    const sources: MarkdownSource[] = [{ citation_id: 1, locator: "Điều 1" }];
+    const container = parse(
+      renderMarkdownHtml("Ghi chú [1] theo phụ lục.", sources, {
+        enableCitations: false,
+      })
+    );
+
+    expect(container.querySelector("button.citation-chip")).toBeNull();
+    expect(container.textContent).toContain("Ghi chú [1] theo phụ lục.");
+  });
+
+  it("bật linkify cho URL trần và email, nhưng không bắt nhầm tên file", () => {
+    const container = parse(
+      renderMarkdownHtml(
+        "Xem tại https://qldt.ptit.edu.vn hoặc gửi daotao@ptit.edu.vn (tệp so-tay.docx).",
+        [],
+        { linkify: true, enableCitations: false }
+      )
+    );
+    const links = Array.from(container.querySelectorAll("a.doc-link"));
+
+    expect(links).toHaveLength(2);
+    expect(links[0].getAttribute("href")).toBe("https://qldt.ptit.edu.vn");
+    expect(links[0].getAttribute("target")).toBe("_blank");
+    expect(links[0].getAttribute("rel")).toBe("noopener noreferrer");
+    expect(links[1].getAttribute("href")).toBe("mailto:daotao@ptit.edu.vn");
+    expect(container.textContent).toContain("so-tay.docx");
+  });
+});
+
+describe("stripDuplicateLeadingHeading & markdownToPlainText", () => {
+  it("ẩn dòng heading đầu khi trùng tiêu đề header, giữ sub-heading bên trong", () => {
+    const input = "##### Điều 6. Học phí\n\n1. Nội dung chính.\n\n#### Ghi chú\nChi tiết.";
+    expect(stripDuplicateLeadingHeading(input, ["Điều 6. Học phí · Khoản 1"])).toBe(
+      "1. Nội dung chính.\n\n#### Ghi chú\nChi tiết."
+    );
+    // Không ẩn nếu header chỉ có "Điều 6" (thiếu tên "Học phí").
+    expect(stripDuplicateLeadingHeading(input, ["Điều 6"])).toBe(input);
+  });
+
+  it("chuyển bảng, link, italic, HTML về plain text sạch", () => {
+    const raw =
+      "##### Điều 6. Học phí\n\n| Học kỳ | Mức thu |\n| --- | --- |\n| HK1 | *650.000đ* &amp; [chi tiết](https://ptit.edu.vn) |\n<br><b>Lưu ý</b>";
+    const plain = markdownToPlainText(raw, ["Điều 6. Học phí · Khoản 1"]);
+
+    expect(plain).not.toContain("|");
+    expect(plain).not.toContain("#####");
+    expect(plain).not.toContain("https://ptit.edu.vn");
+    expect(plain).not.toContain("*");
+    expect(plain).not.toContain("<b>");
+    expect(plain).toContain("Học kỳ · Mức thu");
+    expect(plain).toContain("650.000đ & chi tiết");
+    expect(plain).toContain("Lưu ý");
   });
 });

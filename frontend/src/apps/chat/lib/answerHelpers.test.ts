@@ -27,4 +27,12 @@ describe("plainExcerpt", () => {
       "Điều 12 Học phí thu theo số tín chỉ."
     );
   });
+
+  it("làm sạch bảng Markdown, link, chữ nghiêng, HTML và bỏ heading lặp ở đầu", () => {
+    const raw =
+      "##### Điều 6. Học phí\n| Mục | Giá trị |\n| --- | --- |\n| Tín chỉ | _650k_ xem [tại đây](https://ptit.edu.vn) |";
+    const out = plainExcerpt(raw, ["Điều 6. Học phí · Khoản 1"]);
+
+    expect(out).toBe("Mục · Giá trị Tín chỉ · 650k xem tại đây");
+  });
 });

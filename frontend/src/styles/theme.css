@@ -224,6 +224,30 @@
   padding: 0;
 }
 
+.doc-table-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 10px 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.doc-table-wrapper > table {
+  margin: 0;
+}
+
+.prose a,
+.prose .doc-link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-word;
+}
+
+.prose a:hover,
+.prose .doc-link:hover {
+  color: var(--primary-hover);
+}
+
 .prose table {
   width: 100%;
   border-collapse: collapse;
@@ -241,6 +265,112 @@
 .prose th {
   background: var(--muted);
   font-weight: 500;
+}
+
+/* Nội dung Markdown trong citation (card trích đoạn & dialog Xem cả Điều). */
+.prose-citation {
+  font-size: 15px;
+  line-height: 25px;
+  overflow-wrap: anywhere;
+}
+
+.prose-citation > :first-child {
+  margin-top: 0;
+}
+
+.prose-citation > :last-child {
+  margin-bottom: 0;
+}
+
+.prose-citation h1,
+.prose-citation h2,
+.prose-citation h3,
+.prose-citation h4,
+.prose-citation h5,
+.prose-citation h6 {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.prose-citation h1,
+.prose-citation h2,
+.prose-citation h3 {
+  font-size: 16px;
+}
+
+.prose-citation h4,
+.prose-citation h5,
+.prose-citation h6 {
+  font-size: 15px;
+}
+
+.prose-citation-compact {
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.prose-citation-compact h1,
+.prose-citation-compact h2,
+.prose-citation-compact h3,
+.prose-citation-compact h4,
+.prose-citation-compact h5,
+.prose-citation-compact h6 {
+  margin: 8px 0 4px;
+  font-size: 14px;
+}
+
+.prose-citation-compact p {
+  margin: 0 0 6px;
+}
+
+.prose-citation-compact ul,
+.prose-citation-compact ol {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+
+.prose-citation-compact li {
+  margin: 2px 0;
+}
+
+.prose-citation-compact .doc-table-wrapper {
+  margin: 6px 0;
+}
+
+.prose-citation-compact table {
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.prose-citation-compact th,
+.prose-citation-compact td {
+  padding: 4px 7px;
+}
+
+.prose-citation-compact code {
+  font-size: 12px;
+}
+
+.prose-citation-compact pre {
+  margin: 6px 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.citation-clause-highlight {
+  border-radius: var(--v2-radius);
+  border-left: 3px solid color-mix(in srgb, var(--ui-warning) 55%, transparent);
+  background: color-mix(in srgb, var(--mark) 82%, transparent);
+  padding: 10px 12px;
+}
+
+.citation-clause-highlight.prose-citation-compact {
+  padding: 8px 10px;
+}
+
+.citation-clause-highlight table {
+  background: var(--card);
 }
 
 /* Đoạn đang được trỏ ở danh sách bên phải, tô tương ứng trong bản Markdown (A6). */

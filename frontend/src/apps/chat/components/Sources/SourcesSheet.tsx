@@ -61,7 +61,7 @@ export function SourcesSheet({
             </button>
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto px-4 pb-5">
+          <div className="min-w-0 flex-1 space-y-2.5 overflow-y-auto px-4 pb-5">
             {items.map((source) => (
               <SourceDetailCard
                 key={source.citation_id}
