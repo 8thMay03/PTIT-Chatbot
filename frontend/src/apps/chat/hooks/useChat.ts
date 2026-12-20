@@ -59,7 +59,7 @@ export function useChat({ onConversationStarted, onUnauthorized, onOffline }: Op
               sources: event.sources ?? [],
               steps: turn.steps.map((s) => ({ ...s, status: "done" as const })),
               retrievedCount: turn.retrievedCount || (event.sources ?? []).length,
-              streamCached: Boolean(event.from_cache),
+              streamCached: true,
               answerStatus: event.answer_status,
               related: event.related_questions ?? [],
               relatedPending: Boolean(event.related_pending),

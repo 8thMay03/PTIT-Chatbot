@@ -1,18 +1,23 @@
 const CURSOR_HTML = '<span class="v2-cursor" data-testid="streaming-cursor" aria-hidden="true"></span>';
 
-// Tham số điều tốc theo tốc độ đến thực tế (Plan 11 B4).
-const EMA_ALPHA = 0.3;
+const EMA_ALPHA = 0.25;
 const ARRIVAL_WINDOW_MS = 1000;
-const TARGET_LAG_SECONDS = 0.2;
-const MIN_TARGET_BACKLOG = 6;
-const CATCHUP_HORIZON_SECONDS = 0.5;
-const MIN_REVEAL_CPS = 20;
-const MAX_REVEAL_CPS = 1500;
+const TARGET_LAG_SECONDS = 0.35;
+const MIN_TARGET_BACKLOG = 10;
+const CATCHUP_HORIZON_SECONDS = 1.4;
+const MIN_REVEAL_CPS = 30;
+const BASE_REVEAL_CPS = 48;
+const MAX_REVEAL_CPS = 68;
+const DRAIN_BASE_CPS = 48;
+const DRAIN_MAX_SECONDS = 16.0;
+const DRAIN_MAX_CPS = 72;
 
 const WORD_CHAR_RE = /[\p{L}\p{M}\p{N}_]/u;
 const COMBINING_MARK_RE = /\p{M}/u;
 const MAX_HOLD_TAIL_WORD = 24;
 const MAX_SCAN_AHEAD_WORD = 18;
+const TRAILING_PUNCT_RE = /^[.,;:!?…)"'”’]+/;
+const MARKDOWN_SYNTAX_RE = /(?:\*\*|__|~~|`{1,3}|^#{1,6}\s+|^>\s+|^[-*+]\s+)/gm;
 
 export interface ArrivalSample {
   t: number;
@@ -27,17 +32,21 @@ function isWordChar(ch: string | undefined): boolean {
   return Boolean(ch && WORD_CHAR_RE.test(ch));
 }
 
-/** Ước lượng tốc độ hiển thị (ký tự/giây) dựa theo EMA tốc độ đến và backlog hiện tại. */
 export function computeRevealRate(curTextLength: number, cur: number, emaRate: number | null): number {
-  const fallbackRate = clamp(curTextLength * 3, 40, 300);
-  const arrivalRate = emaRate ?? fallbackRate;
-  const backlog = curTextLength - cur;
+  const backlog = Math.max(0, curTextLength - cur);
+  const fallbackRate = clamp(curTextLength * 2, MIN_REVEAL_CPS, BASE_REVEAL_CPS);
+  const arrivalRate = emaRate !== null ? Math.min(emaRate, BASE_REVEAL_CPS) : fallbackRate;
   const targetBacklog = Math.max(MIN_TARGET_BACKLOG, arrivalRate * TARGET_LAG_SECONDS);
   return clamp(
     arrivalRate + (backlog - targetBacklog) / CATCHUP_HORIZON_SECONDS,
     MIN_REVEAL_CPS,
     MAX_REVEAL_CPS
   );
+}
+
+export function computeDrainRate(remainingChars: number): number {
+  if (remainingChars <= 0) return DRAIN_BASE_CPS;
+  return clamp(Math.max(DRAIN_BASE_CPS, remainingChars / DRAIN_MAX_SECONDS), DRAIN_BASE_CPS, DRAIN_MAX_CPS);
 }
 
 /** Cập nhật cửa sổ trượt và EMA tốc độ đến của gói dữ liệu stream. */
@@ -236,6 +245,52 @@ export function completedParagraphEnd(text: string): number {
     }
   }
   return lastBreak;
+}
+
+function hasVisibleChars(slice: string): boolean {
+  return slice.replace(/[*_`~#>\s-]+/g, "").length > 0;
+}
+
+function countReadableChars(slice: string): number {
+  return Math.max(1, slice.replace(MARKDOWN_SYNTAX_RE, "").length);
+}
+
+/** Bước tiến tối thiểu 1 từ hiển thị trọn vẹn (kèm dấu câu/khoảng trắng), bỏ qua bước rỗng chỉ có cú pháp Markdown. */
+export function advanceVisibleWordStep(
+  text: string,
+  cur: number,
+  minChars: number
+): { next: number; visibleChars: number } {
+  const len = text.length;
+  if (cur >= len) return { next: len, visibleChars: 0 };
+
+  let next = snapToWordBoundary(text, Math.min(len, cur + Math.max(1, minChars)), cur, true);
+
+  if (next < len && !hasVisibleChars(text.slice(cur, next))) {
+    let probe = next;
+    while (probe < len && !hasVisibleChars(text.slice(cur, probe + 1))) {
+      probe += 1;
+    }
+    next = probe < len ? snapToWordBoundary(text, Math.min(len, probe + 1), cur, true) : len;
+  }
+
+  while (next < len && (text[next] === "*" || text[next] === "_" || text[next] === "~" || text[next] === "`")) {
+    next += 1;
+  }
+
+  const punctMatch = TRAILING_PUNCT_RE.exec(text.slice(next));
+  if (punctMatch) {
+    next += punctMatch[0].length;
+  }
+
+  while (next < len && (text[next] === " " || text[next] === "\t")) {
+    next += 1;
+  }
+
+  return {
+    next,
+    visibleChars: countReadableChars(text.slice(cur, next)),
+  };
 }
 
 /** Chèn con trỏ `▍` vào cuối phần tử chữ cuối (sau DOMPurify) để không rớt xuống dòng riêng. */

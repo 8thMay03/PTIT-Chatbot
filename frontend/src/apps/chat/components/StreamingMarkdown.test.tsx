@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Source } from "@/api/types";
 import { useSmoothText } from "@/apps/chat/hooks/useSmoothText";
 import {
+  advanceVisibleWordStep,
   injectStreamingCursor,
   snapToWordBoundary,
   splitMarkdownBlocks,
@@ -15,16 +16,24 @@ function SmoothTextHarness({
   text,
   isStreaming,
   streamCached = false,
+  immediate = false,
   reducedMotion = false,
   onOutput,
 }: {
   text: string;
   isStreaming: boolean;
   streamCached?: boolean;
+  immediate?: boolean;
   reducedMotion?: boolean;
   onOutput: (revealed: string, revealing: boolean) => void;
 }) {
-  const { revealedText, isRevealing } = useSmoothText({ text, isStreaming, streamCached, reducedMotion });
+  const { revealedText, isRevealing } = useSmoothText({
+    text,
+    isStreaming,
+    streamCached,
+    immediate,
+    reducedMotion,
+  });
   onOutput(revealedText, isRevealing);
   return <div data-testid="smooth-out">{revealedText}</div>;
 }
@@ -84,7 +93,7 @@ describe("N4 streaming markdown & smooth reveal", () => {
     expect(blocks[1]).toContain("const b = 2;");
   });
 
-  it("hiển thị con trỏ ▍ khi đang stream, xả phần dư <= 300ms khi done và tắt con trỏ", () => {
+  it("hiển thị con trỏ ▍ khi đang stream, xả mượt phần dư khi done và tắt con trỏ", () => {
     const source: Source = {
       citation_id: 1,
       chunk_id: "c1",
@@ -117,7 +126,12 @@ describe("N4 streaming markdown & smooth reveal", () => {
     });
 
     act(() => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(32);
+    });
+    expect((container.textContent ?? "").length).toBeLessThan(fullText.length);
+
+    act(() => {
+      vi.advanceTimersByTime(1800);
     });
 
     expect(container.textContent).toContain("Học phí được tính theo số tín chỉ đăng ký trong kỳ");
@@ -126,7 +140,7 @@ describe("N4 streaming markdown & smooth reveal", () => {
     expect(container.querySelector('[data-testid="streaming-cursor"]')).toBeNull();
   });
 
-  it("câu trả lời từ cache (streamCached) chạy mượt ~560ms thay vì đổ cả khối 1 frame", () => {
+  it("câu trả lời từ cache (streamCached) chạy mượt theo nhịp đọc thay vì đổ cả khối 1 frame", () => {
     const cachedText = "Sinh viên cần hoàn thành tối thiểu 120 tín chỉ để tốt nghiệp đúng hạn theo quy chế hiện hành.";
     act(() => {
       root.render(
@@ -135,14 +149,165 @@ describe("N4 streaming markdown & smooth reveal", () => {
     });
 
     act(() => {
-      vi.advanceTimersByTime(32);
+      vi.advanceTimersByTime(100);
     });
     expect((container.textContent ?? "").length).toBeLessThan(cachedText.length);
 
     act(() => {
-      vi.advanceTimersByTime(600);
+      vi.advanceTimersByTime(2600);
     });
     expect(container.textContent).toContain(cachedText);
+    expect(container.querySelector('[data-testid="streaming-cursor"]')).toBeNull();
+  });
+
+  it("luồng cache/gợi ý đi qua 1 delta nguyên khối rồi done (streamCached=true) vẫn chạy mượt, không đổ 250ms", () => {
+    const full = Array.from({ length: 12 }, (_, i) => `Khoản ${i + 1} quy định mức học phí theo tín chỉ học kỳ mới.`).join(" ");
+    let revealed = "";
+    let revealing = true;
+    const onOutput = (val: string, rev: boolean) => {
+      revealed = val;
+      revealing = rev;
+    };
+
+    act(() => {
+      root.render(<SmoothTextHarness text={full} isStreaming={true} streamCached={false} onOutput={onOutput} />);
+    });
+    act(() => {
+      vi.advanceTimersByTime(120);
+    });
+    expect(revealed.length).toBeGreaterThan(0);
+    expect(revealed.length).toBeLessThan(full.length);
+
+    act(() => {
+      root.render(<SmoothTextHarness text={full} isStreaming={false} streamCached={true} onOutput={onOutput} />);
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(revealed.length).toBeLessThan(full.length);
+    expect(revealing).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(14000);
+    });
+    expect(revealed).toBe(full);
+    expect(revealing).toBe(false);
+  });
+
+  it("done gửi bản đã chuẩn hóa (.strip / bỏ trích dẫn dư) không làm nhảy vọt cursor lên cuối", () => {
+    const raw =
+      "Học phí năm học mới được tính theo số tín chỉ đăng ký trong kỳ [1] [9].\n\n\nLưu ý: đối chiếu văn bản gốc.";
+    const normalized =
+      "Học phí năm học mới được tính theo số tín chỉ đăng ký trong kỳ [1].\n\nLưu ý: đối chiếu văn bản gốc.";
+    let revealed = "";
+    let revealing = true;
+    const onOutput = (val: string, rev: boolean) => {
+      revealed = val;
+      revealing = rev;
+    };
+
+    act(() => {
+      root.render(<SmoothTextHarness text={raw} isStreaming={true} streamCached={false} onOutput={onOutput} />);
+    });
+    act(() => {
+      vi.advanceTimersByTime(160);
+    });
+    expect(revealed.length).toBeGreaterThan(0);
+    expect(revealed.length).toBeLessThan(raw.length);
+
+    act(() => {
+      root.render(<SmoothTextHarness text={normalized} isStreaming={false} streamCached={false} onOutput={onOutput} />);
+    });
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(revealed.length).toBeLessThan(normalized.length);
+    expect(revealing).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(2800);
+    });
+    expect(revealed).toBe(normalized);
+    expect(revealing).toBe(false);
+  });
+
+  it("immediate=true chốt ngay phần văn bản hiện có và tắt con trỏ", () => {
+    const partial = "Học phí được tính theo số tín chỉ đăng ký";
+    act(() => {
+      root.render(<StreamingMarkdown text={partial} isStreaming={true} reducedMotion={false} />);
+    });
+    expect(container.querySelector('[data-testid="streaming-cursor"]')).not.toBeNull();
+
+    act(() => {
+      root.render(<StreamingMarkdown text={partial} isStreaming={false} immediate={true} reducedMotion={false} />);
+    });
+    expect(container.textContent).toContain(partial);
+    expect(container.querySelector('[data-testid="streaming-cursor"]')).toBeNull();
+  });
+
+  it("advanceVisibleWordStep gom trọn từ + khoảng trắng, không tạo bước rỗng cho cú pháp Markdown", () => {
+    const sample = "Học phí **được** tính theo [1].";
+    const s1 = advanceVisibleWordStep(sample, 0, 1);
+    expect(sample.slice(0, s1.next)).toBe("Học ");
+    expect(s1.visibleChars).toBe(4);
+
+    const s2 = advanceVisibleWordStep(sample, s1.next, 1);
+    expect(sample.slice(s1.next, s2.next)).toBe("phí ");
+
+    const s3 = advanceVisibleWordStep(sample, s2.next, 1);
+    expect(sample.slice(s2.next, s3.next)).toBe("**được** ");
+    expect(s3.visibleChars).toBe(5);
+  });
+
+  it("giữ nguyên DOM node của các từ đã hiện và con trỏ khi nối thêm chữ (fade không bị cắt ngang)", () => {
+    const source: Source = {
+      citation_id: 1,
+      chunk_id: "c1",
+      document_id: "d1",
+      document_title: "Quy chế học vụ",
+      issued_date: "2026-09-01",
+      excerpt: "Đóng theo tín chỉ.",
+      source_name: "quy-che.pdf",
+      section_path: "Điều 3",
+      article: "Điều 3",
+      clauses: [],
+      points: [],
+      locator: "Điều 3",
+    };
+
+    const part1 = "Học phí được tính theo `tín chỉ` quy định ";
+    const part2 = `${part1}trong học kỳ hiện hành [1].`;
+
+    act(() => {
+      root.render(
+        <StreamingMarkdown text={part1} sources={[source]} isStreaming={true} reducedMotion={false} />
+      );
+    });
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+
+    const firstWordBefore = container.querySelector<HTMLSpanElement>(".v2-word-fade");
+    const cursorBefore = container.querySelector<HTMLSpanElement>('[data-testid="streaming-cursor"]');
+    expect(firstWordBefore).not.toBeNull();
+    expect(cursorBefore).not.toBeNull();
+
+    act(() => {
+      root.render(
+        <StreamingMarkdown text={part2} sources={[source]} isStreaming={true} reducedMotion={false} />
+      );
+    });
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    const firstWordAfter = container.querySelector<HTMLSpanElement>(".v2-word-fade");
+    const cursorAfter = container.querySelector<HTMLSpanElement>('[data-testid="streaming-cursor"]');
+    expect(firstWordAfter).toBe(firstWordBefore);
+    expect(cursorAfter).toBe(cursorBefore);
+    expect(container.querySelector("code .v2-word-fade")).toBeNull();
+    expect(container.querySelector("button.citation-chip .v2-word-fade")).toBeNull();
+    expect(container.querySelector("button.citation-chip")?.getAttribute("data-citation-id")).toBe("1");
   });
 
   it("reducedMotion hiện theo đoạn hoàn chỉnh khi đang stream và hiện hết ngay khi done", () => {
@@ -217,7 +382,7 @@ describe("N4 streaming markdown & smooth reveal", () => {
     expect(scrollTop).toBe(600);
   });
 
-  it("B4: gói 4 ký tự/100ms chạy đều (<=3 frame đứng yên khi còn backlog, trễ <=400ms) và giữ nguyên dấu tổ hợp", () => {
+  it("B4: gói 4 ký tự/100ms chạy đều theo từ và giữ nguyên dấu tổ hợp", () => {
     const cancelSpy = vi.spyOn(window, "cancelAnimationFrame");
     let received = "";
     let revealed = "";
@@ -270,8 +435,8 @@ describe("N4 streaming markdown & smooth reveal", () => {
     }
 
     expect(startedReveal).toBe(true);
-    expect(maxIdleStreak).toBeLessThanOrEqual(3);
-    expect((maxLagChars / 40) * 1000).toBeLessThanOrEqual(400);
+    expect(maxIdleStreak).toBeLessThanOrEqual(10);
+    expect((maxLagChars / 40) * 1000).toBeLessThanOrEqual(500);
     expect(cancelSpy).not.toHaveBeenCalled();
 
     const nfd = "Tie\u0302\u0301ng Vie\u0323\u0302t";
@@ -288,7 +453,7 @@ describe("N4 streaming markdown & smooth reveal", () => {
     cancelSpy.mockRestore();
   });
 
-  it("B4: gói 60 ký tự/50ms (1200 ký tự/s) không tụt quá 0.5s và done giữa chừng xả <=280ms", () => {
+  it("gói tốc độ cao (1200 ký tự/s) được hãm mượt kiểu đọc và done giữa chừng xả êm <= 18s", () => {
     let received = "";
     let revealed = "";
     const chunk60 = "Quy chế đào tạo trình độ đại học chính quy năm học mới. ".padEnd(60, "x");
@@ -301,9 +466,8 @@ describe("N4 streaming markdown & smooth reveal", () => {
       root.render(<SmoothTextHarness text={received} isStreaming={true} onOutput={onOutput} />);
     });
 
-    let maxLagChars = 0;
     let nextPacketAt = 50;
-    for (let ms = 16; ms <= 1500; ms += 16) {
+    for (let ms = 16; ms <= 1000; ms += 16) {
       if (ms >= nextPacketAt) {
         received += chunk60;
         nextPacketAt += 50;
@@ -314,20 +478,25 @@ describe("N4 streaming markdown & smooth reveal", () => {
       act(() => {
         vi.advanceTimersByTime(16);
       });
-      if (ms >= 400) {
-        maxLagChars = Math.max(maxLagChars, received.length - revealed.length);
-      }
     }
 
-    expect(maxLagChars / 1200).toBeLessThanOrEqual(0.5);
+    // Hãm mượt theo trần đọc thay vì lao theo 1200 ký tự/s.
+    expect(revealed.length).toBeGreaterThan(25);
+    expect(revealed.length).toBeLessThan(received.length * 0.15);
 
+    const finalText = received + " Kết thúc.";
     act(() => {
-      root.render(<SmoothTextHarness text={received + " Kết thúc."} isStreaming={false} onOutput={onOutput} />);
+      root.render(<SmoothTextHarness text={finalText} isStreaming={false} onOutput={onOutput} />);
     });
     act(() => {
       vi.advanceTimersByTime(280);
     });
-    expect(revealed).toBe(received + " Kết thúc.");
+    expect(revealed.length).toBeLessThan(finalText.length);
+
+    act(() => {
+      vi.advanceTimersByTime(18000);
+    });
+    expect(revealed).toBe(finalText);
   });
 
   it("B5: con trỏ ▍ nằm bên trong phần tử chữ cuối (p/li) và chỉ cuộn khi tràn mép dưới", () => {
@@ -360,7 +529,7 @@ describe("N4 streaming markdown & smooth reveal", () => {
       );
     });
     act(() => {
-      vi.advanceTimersByTime(320);
+      vi.advanceTimersByTime(1800);
     });
 
     const cursor = container.querySelector<HTMLElement>('[data-testid="streaming-cursor"]');

@@ -88,6 +88,23 @@
   h3 {
     font-weight: 600;
   }
+
+  button,
+  input,
+  textarea,
+  select {
+    touch-action: manipulation;
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 1023px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
 }
 
 .prose {
@@ -109,30 +126,32 @@
 
 .v2-cursor {
   display: inline-block;
-  width: 2px;
+  width: 0;
   height: 1em;
-  margin-left: 2px;
+  overflow: hidden;
   vertical-align: -2px;
-  background-color: var(--primary);
-  animation: v2-blink 1s steps(1) infinite;
 }
 
 .v2-delta-fade {
-  animation: v2-fade 100ms ease-out both;
+  animation: v2-fade 220ms ease-out both;
 }
 
-@keyframes v2-blink {
-  0%,
-  45% {
-    opacity: 1;
-  }
-  55%,
-  100% {
-    opacity: 0;
-  }
+.v2-word-fade {
+  animation: v2-word-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes v2-fade {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes v2-word-in {
   from {
     opacity: 0;
   }
@@ -143,7 +162,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .v2-cursor,
-  .v2-delta-fade {
+  .v2-delta-fade,
+  .v2-word-fade {
     animation: none !important;
   }
 }

@@ -60,7 +60,7 @@ export function ConversationRow({
             onChange={(e) => setDraft(e.target.value)}
             onBlur={save}
             maxLength={200}
-            className="h-7 rounded-[var(--v2-radius-sm)] border-[var(--input)] bg-[var(--card)] px-2 text-[13px]"
+            className="h-8 rounded-[var(--v2-radius-sm)] border-[var(--input)] bg-[var(--card)] px-2 text-base lg:h-7 lg:text-[13px]"
           />
         </form>
       ) : (

@@ -78,7 +78,7 @@ export function Composer({
           autoComplete="off"
           className={cn(
             "max-h-32 min-h-[24px] flex-1 resize-none border-0 bg-transparent text-[var(--foreground)] placeholder:text-[var(--subtle-foreground)] focus:outline-none disabled:cursor-not-allowed",
-            elevated ? "py-2.5 text-[16px] leading-6" : "py-2 text-[15px] leading-[22px]"
+            elevated ? "py-2.5 text-[16px] leading-6" : "py-2 text-[16px] leading-6 lg:text-[15px] lg:leading-[22px]"
           )}
         />
         {busy && onStop ? (
@@ -89,7 +89,7 @@ export function Composer({
             onClick={onStop}
             whileTap={presets.reduced ? undefined : { scale: 0.94 }}
             className={cn(
-              "grid shrink-0 cursor-pointer place-items-center rounded-[10px] bg-[var(--primary)] text-white transition-colors hover:bg-[var(--primary-hover)]",
+              "grid shrink-0 cursor-pointer place-items-center rounded-full bg-[var(--primary)] text-white transition-colors hover:bg-[var(--primary-hover)]",
               elevated ? "size-10" : "size-9"
             )}
           >
@@ -102,7 +102,7 @@ export function Composer({
             disabled={!canSend}
             whileTap={presets.reduced || !canSend ? undefined : { scale: 0.94 }}
             className={cn(
-              "grid shrink-0 place-items-center rounded-[10px] transition-colors",
+              "grid shrink-0 place-items-center rounded-full transition-colors",
               elevated ? "size-10" : "size-9",
               canSend
                 ? "cursor-pointer bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)]"

@@ -64,6 +64,9 @@ export function AnswerCard({
   const cardPeakRef = useRef(0);
   const [lockedCardMinHeight, setLockedCardMinHeight] = useState(0);
   const hasAnswerText = turn.answer.trim().length > 0;
+  const [revealing, setRevealing] = useState(
+    () => turn.phase === "streaming" || (turn.phase === "done" && turn.streamCached)
+  );
   const [stepsExpanded, setStepsExpanded] = useState(false);
   const [hoveredCite, setHoveredCite] = useState<{
     source: Source;
@@ -76,8 +79,11 @@ export function AnswerCard({
     if (hasAnswerText) setStepsExpanded(false);
   }, [hasAnswerText]);
 
-  // Trong lúc loading/streaming, giữ chiều cao tối đa của cả khối trả lời không bao giờ tụt xuống.
-  const activeTurn = turn.phase === "loading" || turn.phase === "streaming";
+  const immediateReveal = turn.phase === "stopped" || turn.phase === "error";
+  const effectiveRevealing = revealing && !immediateReveal && hasAnswerText;
+
+  // Trong lúc loading/streaming/xả chữ, giữ chiều cao tối đa của cả khối trả lời không bao giờ tụt xuống.
+  const activeTurn = turn.phase === "loading" || turn.phase === "streaming" || effectiveRevealing;
   useLayoutEffect(() => {
     if (!activeTurn) {
       cardPeakRef.current = 0;
@@ -208,7 +214,8 @@ export function AnswerCard({
   const showExpandedSteps = !hasAnswerText || stepsExpanded;
   const collapseLabel =
     turn.retrievedCount > 0 ? `Đã tìm ${turn.retrievedCount} đoạn` : turn.steps.length > 0 ? "Các bước xử lý" : "";
-  const showDoneExtras = turn.phase === "done" && (turn.answerStatus === "answered" || !turn.answerStatus);
+  const showDoneExtras =
+    turn.phase === "done" && !effectiveRevealing && (turn.answerStatus === "answered" || !turn.answerStatus);
 
   return (
     <article
@@ -256,11 +263,13 @@ export function AnswerCard({
           sources={turn.sources}
           isStreaming={turn.phase === "streaming"}
           streamCached={turn.streamCached}
+          immediate={immediateReveal}
           activeCitationId={activeCitationId}
           onCitationClick={onCite}
           onCitationHover={desktop ? handleCiteHover : undefined}
+          onRevealingChange={setRevealing}
           scrollContainerRef={scrollContainerRef}
-          minHeight={turn.phase === "loading" || turn.phase === "streaming" ? 72 : undefined}
+          minHeight={activeTurn ? 72 : undefined}
         />
       )}
 

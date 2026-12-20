@@ -1,28 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import {
+  advanceVisibleWordStep,
   completedParagraphEnd,
+  computeDrainRate,
   computeRevealRate,
   recordArrivalSample,
-  snapToWordBoundary,
-  stepByCharacterSafe,
   type ArrivalSample,
 } from "@/apps/chat/lib/smoothText";
 
-const CHARS_PER_FRAME_MIN = 2;
-const DONE_FLUSH_MAX_MS = 250;
-const CACHE_REVEAL_MS = 560;
 const START_MIN_CHARS = 12;
 const START_WAIT_MS = 150;
-const WORD_SNAP_THRESHOLD_CPS = 120;
+const MIN_STEP_CHARS = 5;
+const MAX_STEP_WAIT_MS = 105;
 
-type RevealMode = "idle" | "streaming" | "flush" | "cache";
+function commonPrefixLength(a: string, b: string): number {
+  const limit = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < limit && a.charCodeAt(i) === b.charCodeAt(i)) {
+    i += 1;
+  }
+  return i;
+}
+
+type RevealMode = "idle" | "streaming" | "drain";
 
 export interface UseSmoothTextOptions {
   text: string;
   isStreaming: boolean;
-  /** Bật riêng cho câu trả lời vừa lấy từ cache trong lượt hỏi hiện tại (~560ms). */
+  /** Bật riêng cho câu trả lời vừa lấy từ cache hoặc câu hỏi gợi ý trong lượt hiện tại. */
   streamCached?: boolean;
+  /** Chốt ngay phần văn bản hiện có (khi người dùng bấm Dừng hoặc gặp lỗi). */
+  immediate?: boolean;
   reducedMotion?: boolean;
 }
 
@@ -36,35 +45,36 @@ export function useSmoothText({
   text,
   isStreaming,
   streamCached = false,
+  immediate = false,
   reducedMotion,
 }: UseSmoothTextOptions): SmoothTextResult {
   const prefersReduced = useReducedMotion();
   const reduced = reducedMotion ?? Boolean(prefersReduced);
 
-  const initialCursor = reduced
-    ? isStreaming
-      ? completedParagraphEnd(text)
-      : text.length
-    : isStreaming || (streamCached && text.length > 0)
-      ? 0
-      : text.length;
+  const initialCursor = immediate
+    ? text.length
+    : reduced
+      ? isStreaming
+        ? completedParagraphEnd(text)
+        : text.length
+      : isStreaming || (streamCached && text.length > 0)
+        ? 0
+        : text.length;
 
   const [cursor, setCursor] = useState<number>(initialCursor);
   const cursorRef = useRef(initialCursor);
   const textRef = useRef(text);
   const isStreamingRef = useRef(isStreaming);
+  const immediateRef = useRef(immediate);
   const reducedRef = useRef(reduced);
 
   const prevTextRef = useRef(text);
   const prevStreamingRef = useRef(isStreaming);
   const streamSeqRef = useRef(0);
   const modeRef = useRef<RevealMode>(
-    streamCached && text.length > 0 ? "cache" : isStreaming ? "streaming" : "idle"
+    immediate || reduced ? "idle" : isStreaming ? "streaming" : streamCached && text.length > 0 ? "drain" : "idle"
   );
-  const phaseStartRef = useRef<number | null>(
-    streamCached && text.length > 0 ? performance.now() : null
-  );
-  const flushFromRef = useRef(0);
+  const drainRateRef = useRef<number>(computeDrainRate(text.length));
 
   const samplesRef = useRef<ArrivalSample[]>(text.length > 0 ? [{ t: performance.now(), len: text.length }] : []);
   const emaRateRef = useRef<number | null>(null);
@@ -74,6 +84,7 @@ export function useSmoothText({
 
   textRef.current = text;
   isStreamingRef.current = isStreaming;
+  immediateRef.current = immediate;
   reducedRef.current = reduced;
 
   const commitCursor = useCallback((next: number) => {
@@ -84,30 +95,62 @@ export function useSmoothText({
   if (prevTextRef.current !== text) {
     const now = performance.now();
     if (!text.startsWith(prevTextRef.current)) {
-      streamSeqRef.current += 1;
-      const resetVal = reduced
-        ? isStreaming
-          ? completedParagraphEnd(text)
-          : text.length
-        : isStreaming || (streamCached && text.length > 0)
-          ? 0
-          : text.length;
-      cursorRef.current = resetVal;
-      if (cursor !== resetVal) {
-        setCursor(resetVal);
+      const shared = commonPrefixLength(prevTextRef.current, text);
+      const minShared = Math.min(12, prevTextRef.current.trim().length, text.trim().length);
+      const isNormalizedSameAnswer =
+        !immediate &&
+        !reduced &&
+        (prevStreamingRef.current || modeRef.current === "drain") &&
+        minShared > 0 &&
+        (shared >= minShared ||
+          prevTextRef.current.trimStart().startsWith(text.trimStart().slice(0, minShared)));
+
+      if (isNormalizedSameAnswer) {
+        const kept = Math.min(cursorRef.current, text.length);
+        cursorRef.current = kept;
+        if (cursor !== kept) {
+          setCursor(kept);
+        }
+        if (!isStreaming && kept < text.length) {
+          modeRef.current = "drain";
+          drainRateRef.current = computeDrainRate(text.length - kept);
+          startedRef.current = true;
+        }
+      } else {
+        streamSeqRef.current += 1;
+        const resetVal = immediate
+          ? text.length
+          : reduced
+            ? isStreaming
+              ? completedParagraphEnd(text)
+              : text.length
+            : isStreaming || (streamCached && text.length > 0)
+              ? 0
+              : text.length;
+        cursorRef.current = resetVal;
+        if (cursor !== resetVal) {
+          setCursor(resetVal);
+        }
+        modeRef.current =
+          immediate || reduced
+            ? "idle"
+            : isStreaming
+              ? "streaming"
+              : streamCached && text.length > 0
+                ? "drain"
+                : "idle";
+        drainRateRef.current = computeDrainRate(text.length);
+        samplesRef.current = text.length > 0 ? [{ t: now, len: text.length }] : [];
+        emaRateRef.current = null;
+        firstDataAtRef.current = text.length > 0 ? now : null;
+        startedRef.current = !isStreaming || text.length >= START_MIN_CHARS;
+        fracCharsRef.current = 0;
       }
-      modeRef.current = streamCached && text.length > 0 ? "cache" : isStreaming ? "streaming" : "idle";
-      phaseStartRef.current = streamCached && text.length > 0 ? now : null;
-      flushFromRef.current = resetVal;
-      samplesRef.current = text.length > 0 ? [{ t: now, len: text.length }] : [];
-      emaRateRef.current = null;
-      firstDataAtRef.current = text.length > 0 ? now : null;
-      startedRef.current = !isStreaming || text.length >= START_MIN_CHARS;
-      fracCharsRef.current = 0;
     } else if (text.length > prevTextRef.current.length) {
-      if (prevTextRef.current === "" && streamCached && text.length > 0 && cursorRef.current === 0) {
-        modeRef.current = "cache";
-        phaseStartRef.current = now;
+      if (!immediate && !reduced && prevTextRef.current === "" && streamCached && text.length > 0 && cursorRef.current === 0) {
+        modeRef.current = "drain";
+        drainRateRef.current = computeDrainRate(text.length);
+        startedRef.current = true;
       }
       if (firstDataAtRef.current === null) firstDataAtRef.current = now;
       if (text.length >= START_MIN_CHARS) startedRef.current = true;
@@ -116,25 +159,33 @@ export function useSmoothText({
     prevTextRef.current = text;
   }
 
-  if (isStreaming) {
+  if (immediate) {
+    modeRef.current = "idle";
+    fracCharsRef.current = 0;
+    if (cursorRef.current !== text.length) {
+      cursorRef.current = text.length;
+      if (cursor !== text.length) {
+        setCursor(text.length);
+      }
+    }
+  } else if (isStreaming) {
     if (modeRef.current !== "streaming") {
       modeRef.current = "streaming";
-      phaseStartRef.current = null;
       if (text.length > 0 && firstDataAtRef.current === null) {
         firstDataAtRef.current = performance.now();
       }
       startedRef.current = text.length >= START_MIN_CHARS;
     }
-  } else if (cursorRef.current === 0 && streamCached && text.length > 0) {
-    if (modeRef.current !== "cache") {
-      modeRef.current = "cache";
-      phaseStartRef.current = performance.now();
-    }
   } else if (prevStreamingRef.current && cursorRef.current < text.length) {
-    modeRef.current = "flush";
-    phaseStartRef.current = performance.now();
-    flushFromRef.current = cursorRef.current;
+    modeRef.current = "drain";
+    drainRateRef.current = computeDrainRate(text.length - cursorRef.current);
     startedRef.current = true;
+  } else if (cursorRef.current === 0 && streamCached && text.length > 0) {
+    if (modeRef.current !== "drain") {
+      modeRef.current = "drain";
+      drainRateRef.current = computeDrainRate(text.length);
+      startedRef.current = true;
+    }
   } else if (modeRef.current === "idle" && cursorRef.current !== text.length && !reduced) {
     cursorRef.current = text.length;
     if (cursor !== text.length) {
@@ -146,11 +197,16 @@ export function useSmoothText({
   prevStreamingRef.current = isStreaming;
 
   const modeKey = `${modeRef.current}:${streamSeqRef.current}`;
-  const wantLoop =
-    !reduced &&
-    (isStreaming || modeRef.current === "flush" || modeRef.current === "cache");
+  const wantLoop = !reduced && !immediate && (isStreaming || modeRef.current === "drain");
 
   useEffect(() => {
+    if (immediate) {
+      if (cursorRef.current !== textRef.current.length) {
+        commitCursor(textRef.current.length);
+      }
+      return undefined;
+    }
+
     if (reduced) {
       const target = isStreamingRef.current ? completedParagraphEnd(textRef.current) : textRef.current.length;
       if (cursorRef.current !== target) {
@@ -168,18 +224,20 @@ export function useSmoothText({
 
     let frameId = 0;
     let lastFrameAt = performance.now();
+    let lastEmitAt = lastFrameAt;
 
     const tick = (now: number) => {
-      const dtMs = Math.max(8, now - lastFrameAt);
+      const dtMs = Math.max(0, Math.min(100, now - lastFrameAt));
       lastFrameAt = now;
       const curText = textRef.current;
       const streamingNow = isStreamingRef.current;
       const cur = cursorRef.current;
 
-      if (reducedRef.current) return;
+      if (reducedRef.current || immediateRef.current) return;
 
       if (cur >= curText.length) {
         fracCharsRef.current = 0;
+        lastEmitAt = now;
         if (!streamingNow) {
           modeRef.current = "idle";
           return;
@@ -188,48 +246,40 @@ export function useSmoothText({
         return;
       }
 
+      if (streamingNow && !startedRef.current) {
+        const waited = firstDataAtRef.current !== null ? now - firstDataAtRef.current : 0;
+        if (curText.length >= START_MIN_CHARS || waited >= START_WAIT_MS) {
+          startedRef.current = true;
+          lastEmitAt = now;
+        } else {
+          frameId = requestAnimationFrame(tick);
+          return;
+        }
+      }
+
+      const rate =
+        !streamingNow && modeRef.current === "drain"
+          ? drainRateRef.current
+          : computeRevealRate(curText.length, cur, emaRateRef.current);
+      const dtSec = dtMs / 1000;
+      fracCharsRef.current += rate * dtSec;
+
       let nextCursor = cur;
+      const budgetChars = Math.floor(fracCharsRef.current);
+      const readyForEnd = !streamingNow && cur + budgetChars >= curText.length;
+      const readyBySize = fracCharsRef.current >= MIN_STEP_CHARS;
+      const readyByTime = fracCharsRef.current >= 1 && now - lastEmitAt >= MAX_STEP_WAIT_MS;
 
-      if (!streamingNow && modeRef.current === "cache") {
-        const start = phaseStartRef.current ?? now;
-        phaseStartRef.current = start;
-        const progress = Math.min(1, (now - start) / CACHE_REVEAL_MS);
-        const rawTarget = Math.round(curText.length * progress);
-        nextCursor =
-          progress >= 1
-            ? curText.length
-            : snapToWordBoundary(curText, Math.max(cur + CHARS_PER_FRAME_MIN, rawTarget), cur, true);
-      } else if (!streamingNow && modeRef.current === "flush") {
-        const start = phaseStartRef.current ?? now;
-        phaseStartRef.current = start;
-        const progress = Math.min(1, (now - start) / DONE_FLUSH_MAX_MS);
-        const rawTarget = Math.round(flushFromRef.current + (curText.length - flushFromRef.current) * progress);
-        nextCursor =
-          progress >= 1 ? curText.length : snapToWordBoundary(curText, Math.max(cur + 1, rawTarget), cur, true);
-      } else {
-        if (!startedRef.current) {
-          const waited = firstDataAtRef.current !== null ? now - firstDataAtRef.current : 0;
-          if (curText.length >= START_MIN_CHARS || waited >= START_WAIT_MS) {
-            startedRef.current = true;
-          } else {
-            frameId = requestAnimationFrame(tick);
-            return;
-          }
+      if (readyForEnd || readyBySize || readyByTime) {
+        if (readyForEnd) {
+          nextCursor = curText.length;
+          fracCharsRef.current = 0;
+        } else {
+          const step = advanceVisibleWordStep(curText, cur, Math.max(1, budgetChars));
+          nextCursor = step.next;
+          fracCharsRef.current = Math.max(-24, fracCharsRef.current - step.visibleChars);
         }
-
-        const revealRate = computeRevealRate(curText.length, cur, emaRateRef.current);
-        const dtSec = Math.min(0.1, dtMs / 1000);
-        fracCharsRef.current += revealRate * dtSec;
-        const wholeChars = Math.floor(fracCharsRef.current);
-
-        if (wholeChars >= 1) {
-          const targetIdx = cur + wholeChars;
-          nextCursor =
-            revealRate < WORD_SNAP_THRESHOLD_CPS
-              ? stepByCharacterSafe(curText, targetIdx, cur)
-              : snapToWordBoundary(curText, targetIdx, cur, true);
-          fracCharsRef.current = Math.max(0, fracCharsRef.current - (nextCursor - cur));
-        }
+        lastEmitAt = now;
       }
 
       if (nextCursor > cur) commitCursor(nextCursor);
@@ -243,13 +293,15 @@ export function useSmoothText({
 
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [wantLoop, reduced, modeKey, commitCursor]);
+  }, [wantLoop, reduced, immediate, modeKey, commitCursor]);
 
-  const effectiveCursor = reduced
-    ? isStreaming
-      ? completedParagraphEnd(text)
-      : text.length
-    : Math.min(cursor, text.length);
+  const effectiveCursor = immediate
+    ? text.length
+    : reduced
+      ? isStreaming
+        ? completedParagraphEnd(text)
+        : text.length
+      : Math.min(cursor, text.length);
 
   return {
     revealedText: text.slice(0, effectiveCursor),

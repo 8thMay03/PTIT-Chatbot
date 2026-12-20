@@ -54,7 +54,7 @@ export function FeedbackSheet({
           onChange={(e) => setComment(e.target.value)}
           maxLength={1000}
           placeholder="VD: Thiếu thông tin cho sinh viên hệ liên thông"
-          className="h-24 resize-none rounded-[var(--v2-radius)] border-[var(--input)] bg-[var(--card)] text-[15px] leading-[22px]"
+          className="h-24 resize-none rounded-[var(--v2-radius)] border-[var(--input)] bg-[var(--card)] text-base leading-6 lg:text-[15px] lg:leading-[22px]"
         />
         <div className="text-right text-xs text-[var(--subtle-foreground)]">{comment.length}/1000</div>
       </div>

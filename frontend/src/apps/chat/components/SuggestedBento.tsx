@@ -21,15 +21,46 @@ function tileTone(groupName: string | null | undefined, index: number): GroupTon
   return tone === "faq" ? POSITION_TONES[index % POSITION_TONES.length] : tone;
 }
 
-function tileSpanClass(index: number, total: number): string {
-  if (total < 5) return "";
-  if (index === 0) return "col-start-1 row-start-1 row-span-3 lg:col-start-1 lg:row-start-1 lg:row-span-3";
-  if (index === 1) {
-    return "col-span-2 col-start-1 row-start-6 min-h-[112px] lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:row-span-5 lg:min-h-0";
+function bentoGridClass(total: number): string {
+  if (total >= 5) {
+    return "grid auto-rows-[minmax(60px,auto)] grid-cols-2 gap-2.5 lg:grid-cols-3 lg:grid-rows-[repeat(5,minmax(56px,auto))] lg:gap-3";
   }
-  if (index === 2) return "col-start-2 row-start-1 row-span-2 lg:col-start-2 lg:row-start-1 lg:row-span-2";
-  if (index === 3) return "col-start-2 row-start-3 row-span-3 lg:col-start-2 lg:row-start-3 lg:row-span-3";
-  if (index === 4) return "col-start-1 row-start-4 row-span-2 lg:col-start-1 lg:row-start-4 lg:row-span-2";
+  if (total === 4) {
+    return "grid grid-cols-2 grid-rows-[repeat(5,minmax(46px,auto))] gap-2.5 lg:grid-rows-[repeat(5,minmax(44px,auto))] lg:gap-3";
+  }
+  if (total === 3) {
+    return "grid grid-cols-2 grid-rows-2 auto-rows-[minmax(116px,auto)] gap-2.5 lg:grid-cols-5 lg:gap-3";
+  }
+  if (total === 2) {
+    return "grid grid-cols-2 auto-rows-[minmax(132px,auto)] gap-2.5 lg:gap-3";
+  }
+  return "grid grid-cols-1 auto-rows-[minmax(112px,auto)] gap-2.5 lg:gap-3";
+}
+
+function tileSpanClass(index: number, total: number): string {
+  if (total >= 5) {
+    if (index === 0) return "col-start-1 row-start-1 row-span-3 lg:col-start-1 lg:row-start-1 lg:row-span-3";
+    if (index === 1) {
+      return "col-span-2 col-start-1 row-start-6 min-h-[112px] lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:row-span-5 lg:min-h-0";
+    }
+    if (index === 2) return "col-start-2 row-start-1 row-span-2 lg:col-start-2 lg:row-start-1 lg:row-span-2";
+    if (index === 3) return "col-start-2 row-start-3 row-span-3 lg:col-start-2 lg:row-start-3 lg:row-span-3";
+    if (index === 4) return "col-start-1 row-start-4 row-span-2 lg:col-start-1 lg:row-start-4 lg:row-span-2";
+    return "";
+  }
+  if (total === 4) {
+    if (index === 0) return "col-start-1 row-start-1 row-span-3";
+    if (index === 1) return "col-start-2 row-start-1 row-span-2";
+    if (index === 2) return "col-start-1 row-start-4 row-span-2";
+    if (index === 3) return "col-start-2 row-start-3 row-span-3";
+    return "";
+  }
+  if (total === 3) {
+    if (index === 0) return "col-start-1 row-start-1 row-span-2 lg:col-span-2";
+    if (index === 1) return "col-start-2 row-start-1 lg:col-start-3 lg:col-span-3";
+    if (index === 2) return "col-start-2 row-start-2 lg:col-start-3 lg:col-span-3";
+    return "";
+  }
   return "";
 }
 
@@ -51,11 +82,7 @@ export function SuggestedBento({ items, onPick, disabled = false }: SuggestedBen
       variants={presets.stagger(0.09, presets.reduced ? 0 : 0.14)}
       initial="hidden"
       animate="show"
-      className={
-        items.length >= 5
-          ? "grid auto-rows-[minmax(60px,auto)] grid-cols-2 gap-2.5 lg:grid-cols-3 lg:grid-rows-[repeat(5,minmax(56px,auto))] lg:gap-3"
-          : "grid auto-rows-[minmax(120px,auto)] grid-cols-2 gap-2.5 lg:grid-cols-3 lg:gap-3"
-      }
+      className={bentoGridClass(items.length)}
     >
       {items.map((item, index) => {
         const tone = tileTone(item.group_name, index);

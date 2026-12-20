@@ -88,4 +88,39 @@ describe("C2 SuggestedBento", () => {
     });
     expect(container.innerHTML).toBe("");
   });
+
+  it("dựng bố cục bento kín cho 3, 4, 2 và 1 câu hỏi gợi ý", () => {
+    const onPick = vi.fn();
+
+    act(() => {
+      root.render(<SuggestedBento items={SAMPLE_ITEMS.slice(0, 3)} onPick={onPick} />);
+    });
+    let buttons = container.querySelectorAll("button");
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0].className).toContain("row-span-2");
+    expect(buttons[0].className).toContain("lg:col-span-2");
+    expect(buttons[1].className).toContain("col-start-2");
+    expect(buttons[1].className).toContain("lg:col-span-3");
+    expect(buttons[2].className).toContain("row-start-2");
+
+    act(() => {
+      root.render(<SuggestedBento items={SAMPLE_ITEMS.slice(0, 4)} onPick={onPick} />);
+    });
+    buttons = container.querySelectorAll("button");
+    expect(buttons).toHaveLength(4);
+    expect(buttons[0].className).toContain("row-span-3");
+    expect(buttons[3].className).toContain("row-span-3");
+
+    act(() => {
+      root.render(<SuggestedBento items={SAMPLE_ITEMS.slice(0, 2)} onPick={onPick} />);
+    });
+    expect(container.querySelectorAll("button")).toHaveLength(2);
+    expect(container.firstElementChild?.className).toContain("grid-cols-2");
+
+    act(() => {
+      root.render(<SuggestedBento items={SAMPLE_ITEMS.slice(0, 1)} onPick={onPick} />);
+    });
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+    expect(container.firstElementChild?.className).toContain("grid-cols-1");
+  });
 });

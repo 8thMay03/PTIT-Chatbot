@@ -125,7 +125,7 @@ export function LoginPage({ onSignedIn }: Props) {
                   autoCapitalize="characters"
                   aria-invalid={invalidFields.code ? "true" : undefined}
                   className={cn(
-                    "h-11 rounded-[var(--v2-radius)] border-[var(--input)] bg-[var(--card)] px-3.5 text-[15px] placeholder:text-[var(--subtle-foreground)]",
+                    "h-11 rounded-[var(--v2-radius)] border-[var(--input)] bg-[var(--card)] px-3.5 text-base placeholder:text-[var(--subtle-foreground)] lg:text-[15px]",
                     invalidFields.code && "border-[var(--destructive)] focus-visible:ring-[var(--destructive)]/20"
                   )}
                 />
@@ -151,7 +151,7 @@ export function LoginPage({ onSignedIn }: Props) {
                   autoComplete="current-password"
                   aria-invalid={invalidFields.password ? "true" : undefined}
                   className={cn(
-                    "h-11 rounded-[var(--v2-radius)] border-[var(--input)] bg-[var(--card)] px-3.5 text-[15px] placeholder:text-[var(--subtle-foreground)]",
+                    "h-11 rounded-[var(--v2-radius)] border-[var(--input)] bg-[var(--card)] px-3.5 text-base placeholder:text-[var(--subtle-foreground)] lg:text-[15px]",
                     invalidFields.password && "border-[var(--destructive)] focus-visible:ring-[var(--destructive)]/20"
                   )}
                 />
