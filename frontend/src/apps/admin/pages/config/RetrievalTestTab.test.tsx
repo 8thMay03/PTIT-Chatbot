@@ -151,8 +151,72 @@ describe("RetrievalTestTab", () => {
     expect(container.textContent).toContain("Quy định học phí");
     expect(container.textContent).toContain("Học phí một tín chỉ là 650.000 đồng.");
 
-    const link = container.querySelector<HTMLAnchorElement>('a[href="/admin/documents/d1"]')!;
-    act(() => link.click());
+  });
+
+  it("bấm thẻ đoạn mở khung chi tiết có toàn văn, điểm số, vị trí và nút mở tài liệu", async () => {
+    const base = result();
+    respondWith(
+      result({
+        retrieval_debug: {
+          ...base.retrieval_debug,
+          retrieved_chunks: [
+            { rank: 1, chunk_id: "c9", source_name: "Sổ tay" },
+            { rank: 2, chunk_id: "c1", parent_id: "p1", source_name: "Quy định học phí" },
+          ],
+          selected_chunks: [
+            {
+              rank: 1,
+              chunk_id: "c1",
+              parent_id: "p1",
+              document_id: "d1",
+              source_name: "Quy định học phí",
+              section_path: "Chương II > Điều 3",
+              chunk_index: 12,
+              evidence_text: "Học phí một tín chỉ là 650.000 đồng.",
+              text: "Điều 3. Mức học phí\n1. Học phí một tín chỉ là 650.000 đồng.\n2. Học phí học lại tính như học lần đầu.",
+              score: 0.97,
+              rrf_score: 0.016,
+              vector_score: 0.61,
+              bm25_score: 12.5,
+              bm25_norm_score: 0.8,
+              bm25_index: "folded",
+              rerank_score: 0.97,
+              is_official: true,
+            },
+          ],
+        },
+      })
+    );
+
+    await run();
+
+    const card = await vi.waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-list="after"] [data-chunk="p1"] button');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    await act(async () => {
+      card.click();
+    });
+
+    const sheet = await vi.waitFor(() => {
+      const el = document.body.querySelector('[data-chunk-detail="p1"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(sheet.textContent).toContain("RAG cải tiến · bước 5, sau xếp hạng lại");
+    expect(sheet.querySelector("[data-move='up']")!.textContent).toContain("từ #2");
+    expect(sheet.textContent).toContain("Văn bản chính thức");
+    expect(sheet.querySelector("[data-chunk-evidence]")!.textContent).toBe("Học phí một tín chỉ là 650.000 đồng.");
+    expect(sheet.querySelector("[data-chunk-text]")!.textContent).toContain("2. Học phí học lại tính như học lần đầu.");
+    expect(sheet.textContent).toContain("Chương II > Điều 3");
+    expect(sheet.textContent).toContain("12.500");
+    expect(sheet.textContent).toContain("bỏ dấu");
+
+    const open = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "Mở tài liệu")!;
+    await act(async () => {
+      open.click();
+    });
     expect(window.location.pathname).toBe("/admin/documents/d1");
   });
 

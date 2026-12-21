@@ -221,20 +221,35 @@ export interface ParseJob {
   progress_message: string | null;
 }
 
-/** Đoạn truy xuất của `POST /retrieval/test` (chỉ các trường màn Thử câu hỏi dùng). */
+/** Đoạn trong vết của `POST /retrieval/test` (chỉ các trường màn Thử câu hỏi dùng). */
 export interface RetrievalTestChunk {
   rank: number;
   chunk_id?: string;
   parent_id?: string;
   document_id?: string;
   source_name?: string;
+  heading?: string;
   section_path?: string;
+  chunk_index?: number;
+  parent_index?: number;
+  child_index?: number;
+  matched_child_count?: number;
+  /** Đoạn con khớp câu hỏi; `text` là đoạn cha (hoặc chính đoạn) đưa cho LLM. */
   evidence_text?: string;
   text?: string;
+  /** Điểm xếp thứ hạng của danh sách chứa đoạn: RRF trước xếp hạng lại, điểm reranker sau đó. */
+  score?: number;
+  rrf_score?: number;
   vector_score?: number;
+  bm25_score?: number;
   bm25_norm_score?: number;
   bm25_folded_norm_score?: number;
+  /** Chỉ mục BM25 quyết định thứ hạng: `accented` hoặc `folded`. */
+  bm25_index?: string;
   rerank_score?: number;
+  query_hits?: number;
+  audience_match?: string;
+  is_official?: boolean;
 }
 
 export interface RetrievalGateThresholds {

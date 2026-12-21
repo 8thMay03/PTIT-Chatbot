@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Loader2, Play } from "lucide-react";
 import { ErrorAlert } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
@@ -130,29 +131,173 @@ function DocumentLink({ documentId, name }: { documentId?: string | null; name: 
   );
 }
 
-function ChunkRow({ chunk, before }: { chunk: RetrievalTestChunk; before?: { rank: number | undefined } }) {
+/** Đoạn được bấm để xem chi tiết, kèm danh sách nó nằm trong và hạng ở bước truy xuất (nếu có). */
+interface ChunkDetail {
+  chunk: RetrievalTestChunk;
+  stage: string;
+  before?: { rank: number | undefined };
+}
+
+const ChunkDetailContext = createContext<((detail: ChunkDetail) => void) | null>(null);
+
+function ChunkRow({ chunk, stage, before }: { chunk: RetrievalTestChunk; stage: string; before?: { rank: number | undefined } }) {
+  const openDetail = useContext(ChunkDetailContext);
   const excerpt = (chunk.evidence_text ?? chunk.text ?? "").replace(/\s+/g, " ").trim();
   return (
-    <li className="space-y-1 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]" data-chunk={chunkKey(chunk)}>
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <Badge variant="outline">#{chunk.rank}</Badge>
-        {before ? <MoveBadge before={before.rank} after={chunk.rank} /> : null}
-        <DocumentLink documentId={chunk.document_id} name={chunk.source_name || "Văn bản"} />
-        {chunk.section_path ? <span className="text-muted-foreground">{chunk.section_path}</span> : null}
-      </div>
-      <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums">
-        <span>Từ khóa {score(chunk.bm25_norm_score)}</span>
-        <span>Không dấu {score(chunk.bm25_folded_norm_score)}</span>
-        <span>Ngữ nghĩa {score(chunk.vector_score)}</span>
-        <span>Xếp hạng lại {score(chunk.rerank_score)}</span>
-      </div>
-      {excerpt ? (
-        <p className="text-[13px] leading-relaxed text-foreground/80">
-          {excerpt.slice(0, 240)}
-          {excerpt.length > 240 ? "…" : ""}
-        </p>
-      ) : null}
+    <li data-chunk={chunkKey(chunk)}>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => openDetail?.({ chunk, stage, before })}
+        className="block w-full space-y-1 rounded-lg border p-3 text-left text-sm transition-colors [overflow-wrap:anywhere] hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <Badge variant="outline">#{chunk.rank}</Badge>
+          {before ? <MoveBadge before={before.rank} after={chunk.rank} /> : null}
+          <span className="font-medium text-primary">{chunk.source_name || "Văn bản"}</span>
+          {chunk.section_path ? <span className="text-muted-foreground">{chunk.section_path}</span> : null}
+        </span>
+        <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums">
+          <span>Từ khóa {score(chunk.bm25_norm_score)}</span>
+          <span>Không dấu {score(chunk.bm25_folded_norm_score)}</span>
+          <span>Ngữ nghĩa {score(chunk.vector_score)}</span>
+          <span>Xếp hạng lại {score(chunk.rerank_score)}</span>
+        </span>
+        {excerpt ? (
+          <span className="block text-[13px] leading-relaxed text-foreground/80">
+            {excerpt.slice(0, 240)}
+            {excerpt.length > 240 ? "…" : ""}
+          </span>
+        ) : null}
+      </button>
     </li>
+  );
+}
+
+const BM25_INDEX_LABEL: Record<string, string> = { accented: "có dấu", folded: "bỏ dấu" };
+const AUDIENCE_LABEL: Record<string, string> = {
+  match: "Đúng đối tượng",
+  general: "Áp dụng chung",
+  mismatch: "Khác đối tượng",
+};
+
+function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** Khung bên phải: toàn văn, vị trí và mọi điểm số của một đoạn trong vết. */
+function ChunkDetailSheet({ detail, onClose }: { detail: ChunkDetail | null; onClose: () => void }) {
+  const chunk = detail?.chunk;
+  const text = chunk?.text?.trim() ?? "";
+  const evidence = chunk?.evidence_text?.trim() ?? "";
+  const hasEvidence = evidence !== "" && evidence !== text;
+  const position: Array<[string, ReactNode]> = chunk
+    ? [
+        ["Mục", chunk.section_path],
+        ["Tiêu đề", chunk.heading],
+        ["Thứ tự đoạn", chunk.chunk_index],
+        ["Đoạn cha", chunk.parent_index],
+        ["Đoạn con", chunk.child_index],
+        ["Số đoạn con khớp", chunk.matched_child_count],
+        ["Mã đoạn", chunk.chunk_id],
+        ["Mã đoạn cha", chunk.parent_id],
+      ]
+    : [];
+  const scores: Array<[string, ReactNode]> = chunk
+    ? [
+        ["Điểm xếp thứ hạng ở danh sách này", score(chunk.score)],
+        ["Điểm RRF (trộn BM25 + vector)", score(chunk.rrf_score)],
+        ["Ngữ nghĩa (cosine)", score(chunk.vector_score)],
+        ["BM25 thô", score(chunk.bm25_score)],
+        ["Từ khóa (BM25 chuẩn hóa)", score(chunk.bm25_norm_score)],
+        ["Từ khóa không dấu", score(chunk.bm25_folded_norm_score)],
+        ["Chỉ mục BM25 quyết định", chunk.bm25_index ? (BM25_INDEX_LABEL[chunk.bm25_index] ?? chunk.bm25_index) : "—"],
+        ["Xếp hạng lại", score(chunk.rerank_score)],
+        ["Số truy vấn tìm thấy đoạn", chunk.query_hits ?? "—"],
+      ]
+    : [];
+  return (
+    <Sheet open={detail !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-xl" data-chunk-detail={chunk ? chunkKey(chunk) : undefined}>
+        {chunk && detail ? (
+          <>
+            <SheetHeader>
+              <SheetTitle className="pr-6 [overflow-wrap:anywhere]">{chunk.source_name || "Văn bản"}</SheetTitle>
+              <SheetDescription>{detail.stage}</SheetDescription>
+            </SheetHeader>
+            <div className="space-y-5 px-4 pb-6 text-sm [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">Hạng #{chunk.rank}</Badge>
+                {detail.before ? <MoveBadge before={detail.before.rank} after={chunk.rank} /> : null}
+                {chunk.is_official ? <Badge variant="secondary">Văn bản chính thức</Badge> : null}
+                {chunk.audience_match ? (
+                  <Badge variant="secondary">{AUDIENCE_LABEL[chunk.audience_match] ?? chunk.audience_match}</Badge>
+                ) : null}
+                {chunk.document_id ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="ml-auto"
+                    onClick={() => {
+                      onClose();
+                      navigate(paths.document(chunk.document_id!));
+                    }}
+                  >
+                    Mở tài liệu
+                  </Button>
+                ) : null}
+              </div>
+
+              <DetailSection title="Điểm số">
+                <Table>
+                  <TableBody>
+                    {scores.map(([label, value]) => (
+                      <TableRow key={label}>
+                        <TableCell className="whitespace-normal">{label}</TableCell>
+                        <TableCell className="text-right tabular-nums">{value}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </DetailSection>
+
+              <DetailSection title="Vị trí trong tài liệu">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                  {position
+                    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+                    .map(([label, value]) => (
+                      <div key={label} className="contents">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="tabular-nums">{value}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </DetailSection>
+
+              {hasEvidence ? (
+                <DetailSection title="Đoạn con khớp với câu hỏi">
+                  <p className="whitespace-pre-wrap rounded-lg border bg-muted/30 p-3 leading-relaxed" data-chunk-evidence="">
+                    {evidence}
+                  </p>
+                </DetailSection>
+              ) : null}
+
+              <DetailSection title={hasEvidence ? "Toàn văn đoạn cha đưa cho LLM" : "Toàn văn đoạn đưa cho LLM"}>
+                <p className="whitespace-pre-wrap rounded-lg border p-3 leading-relaxed" data-chunk-text="">
+                  {text || evidence || "—"}
+                </p>
+              </DetailSection>
+            </div>
+          </>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -205,13 +350,22 @@ function AnswerBlock({ result }: { result: RetrievalTestResult }) {
 /** Số ứng viên trước xếp hạng lại hiện sẵn; phần còn lại mở bằng nút. */
 const CANDIDATE_PREVIEW = 5;
 
-function ChunkList({ chunks, beforeRank }: { chunks: RetrievalTestChunk[]; beforeRank?: Map<string, number> }) {
+function ChunkList({
+  chunks,
+  stage,
+  beforeRank,
+}: {
+  chunks: RetrievalTestChunk[];
+  stage: string;
+  beforeRank?: Map<string, number>;
+}) {
   return (
     <ul className="space-y-2">
       {chunks.map((chunk) => (
         <ChunkRow
           key={chunkKey(chunk)}
           chunk={chunk}
+          stage={stage}
           before={beforeRank ? { rank: beforeRank.get(chunkKey(chunk)) } : undefined}
         />
       ))}
@@ -224,7 +378,7 @@ function CandidateList({ chunks }: { chunks: RetrievalTestChunk[] }) {
   const shown = expanded ? chunks : chunks.slice(0, CANDIDATE_PREVIEW);
   return (
     <div className="space-y-2">
-      <ChunkList chunks={shown} />
+      <ChunkList chunks={shown} stage="RAG cải tiến · bước 4, trước xếp hạng lại" />
       {chunks.length > CANDIDATE_PREVIEW ? (
         <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
           {expanded ? `Thu gọn về ${CANDIDATE_PREVIEW} ứng viên đầu` : `Hiện đủ ${chunks.length} ứng viên`}
@@ -495,7 +649,11 @@ function ImprovedSteps({ result, progress }: { result: RetrievalTestResult; prog
                 ? `Chấm lại từng cặp câu hỏi và đoạn, giữ ${selected.length} đoạn đưa cho LLM. Nhãn cho biết hạng ở bước 4.`
                 : `Đang tắt xếp hạng lại; giữ ${selected.length} đoạn đầu đưa cho LLM.`
             )}
-            <ChunkList chunks={selected} beforeRank={new Map(retrieved.map((chunk) => [chunkKey(chunk), chunk.rank]))} />
+            <ChunkList
+              chunks={selected}
+              stage="RAG cải tiến · bước 5, sau xếp hạng lại"
+              beforeRank={new Map(retrieved.map((chunk) => [chunkKey(chunk), chunk.rank]))}
+            />
           </div>
         ) : (
           muted("Không có đoạn nào để xếp hạng.")
@@ -542,7 +700,7 @@ function BasicSteps({ result, progress }: { result: RetrievalTestResult; progres
         {selected.length ? (
           <div className="space-y-2" data-list="basic">
             {muted(`Nhúng câu gốc, lấy ${selected.length} đoạn gần nhất theo cosine và đưa thẳng cho LLM.`)}
-            <ChunkList chunks={selected} />
+            <ChunkList chunks={selected} stage="RAG cơ bản · bước 4, truy xuất vector" />
           </div>
         ) : (
           muted("Không tìm thấy đoạn nào.")
@@ -654,6 +812,7 @@ export function RetrievalTestTab() {
   const [error, setError] = useState("");
   const [pipelines, setPipelines] = useState<RetrievalPipeline[]>([]);
   const [runs, setRuns] = useState<Partial<Record<RetrievalPipeline, Run>>>({});
+  const [detail, setDetail] = useState<ChunkDetail | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
@@ -797,12 +956,15 @@ export function RetrievalTestTab() {
       </Card>
 
       {shown.length ? (
-        <div className={shown.length > 1 ? "grid items-start gap-5 xl:grid-cols-2" : undefined}>
-          {shown.map((pipeline) => (
-            <ResultCard key={pipeline} pipeline={pipeline} run={runs[pipeline]} />
-          ))}
-        </div>
+        <ChunkDetailContext.Provider value={setDetail}>
+          <div className={shown.length > 1 ? "grid items-start gap-5 xl:grid-cols-2" : undefined}>
+            {shown.map((pipeline) => (
+              <ResultCard key={pipeline} pipeline={pipeline} run={runs[pipeline]} />
+            ))}
+          </div>
+        </ChunkDetailContext.Provider>
       ) : null}
+      <ChunkDetailSheet detail={detail} onClose={() => setDetail(null)} />
     </div>
   );
 }
