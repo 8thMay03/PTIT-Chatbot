@@ -2,9 +2,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/errors";
-import type { RetrievalTestResult } from "@/api/types";
+import type { RetrievalTestResult, RetrievalTraceEvent } from "@/api/types";
 
-const mockRetrieval = { test: vi.fn() };
+const mockRetrieval = { testStream: vi.fn() };
 const mockGroups = { list: vi.fn() };
 
 vi.mock("@/api/admin", () => ({ retrieval: mockRetrieval, groups: mockGroups }));
@@ -49,6 +49,47 @@ function result(overrides: Partial<RetrievalTestResult> = {}): RetrievalTestResu
   };
 }
 
+async function* streamOf(...events: RetrievalTraceEvent[]): AsyncGenerator<RetrievalTraceEvent> {
+  for (const event of events) yield event;
+}
+
+/** Stream chỉ có event kết quả cuối, như backend chạy xong ngay. */
+function respondWith(value: RetrievalTestResult) {
+  mockRetrieval.testStream.mockImplementation(() => streamOf({ type: "result", ...value }));
+}
+
+/** Stream do test đẩy từng event để kiểm tra giao diện hiện dần. */
+function controlledStream() {
+  const queue: RetrievalTraceEvent[] = [];
+  let wake: (() => void) | null = null;
+  let closed = false;
+  async function* events(): AsyncGenerator<RetrievalTraceEvent> {
+    while (true) {
+      if (queue.length) {
+        yield queue.shift()!;
+        continue;
+      }
+      if (closed) return;
+      await new Promise<void>((resolve) => (wake = resolve));
+    }
+  }
+  const push = async (...items: RetrievalTraceEvent[]) => {
+    await act(async () => {
+      queue.push(...items);
+      wake?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  const close = async () => {
+    await act(async () => {
+      closed = true;
+      wake?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  return { events, push, close };
+}
+
 function setValue(el: HTMLTextAreaElement, value: string) {
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
@@ -90,12 +131,12 @@ describe("RetrievalTestTab", () => {
   });
 
   it("chạy thành công hiện Sẽ trả lời, bảng tín hiệu có ngưỡng, câu viết lại và đoạn được chọn", async () => {
-    mockRetrieval.test.mockResolvedValue(result());
+    respondWith(result());
 
     await run();
 
     await vi.waitFor(() => expect(container.querySelector('[data-verdict="answer"]')?.textContent).toBe("Sẽ trả lời"));
-    expect(mockRetrieval.test).toHaveBeenCalledWith(
+    expect(mockRetrieval.testStream).toHaveBeenCalledWith(
       "học phí",
       { datasetIds: undefined, pipeline: "improved", generateAnswer: false },
       expect.any(AbortSignal)
@@ -116,7 +157,7 @@ describe("RetrievalTestTab", () => {
   });
 
   it("strong_context=false kèm below_vector hiện Sẽ từ chối và câu lý do", async () => {
-    mockRetrieval.test.mockResolvedValue(
+    respondWith(
       result({
         strong_context: false,
         retrieval_debug: {
@@ -138,7 +179,7 @@ describe("RetrievalTestTab", () => {
   });
 
   it("guardrail chặn hiện bước bị chặn và lý do, không có bảng tín hiệu", async () => {
-    mockRetrieval.test.mockResolvedValue({
+    respondWith({
       query: "thời tiết hôm nay",
       strong_context: false,
       retrieval_debug: { guardrail: { allowed: false, reason: "out_of_scope" }, selected_chunks: [] },
@@ -151,9 +192,10 @@ describe("RetrievalTestTab", () => {
   });
 
   it("lỗi 503 hiện nguyên văn thông điệp của backend", async () => {
-    mockRetrieval.test.mockRejectedValue(
-      new ApiError({ status: 503, detail: "Mô hình nhúng chưa sẵn sàng: thiếu khóa API." })
-    );
+    mockRetrieval.testStream.mockImplementation(async function* () {
+      yield* [];
+      throw new ApiError({ status: 503, detail: "Mô hình nhúng chưa sẵn sàng: thiếu khóa API." });
+    });
 
     await run();
 
@@ -186,7 +228,7 @@ describe("RetrievalTestTab", () => {
 
   it("hiện danh sách trước/sau xếp hạng lại kèm hạng cũ và bảng thời gian từng bước", async () => {
     const base = result();
-    mockRetrieval.test.mockResolvedValue(
+    respondWith(
       result({
         pipeline: "improved",
         retrieval_debug: {
@@ -236,8 +278,10 @@ describe("RetrievalTestTab", () => {
   });
 
   it("so sánh chạy RAG cơ bản rồi RAG cải tiến, có câu trả lời và nguồn trích dẫn", async () => {
-    mockRetrieval.test.mockImplementation(async (_query: string, options: { pipeline: string }) =>
-      options.pipeline === "basic"
+    mockRetrieval.testStream.mockImplementation((_query: string, options: { pipeline: string }) =>
+      streamOf({
+        type: "result",
+        ...(options.pipeline === "basic"
         ? result({
             pipeline: "basic",
             retrieval_debug: { selected_chunks: [{ rank: 1, chunk_id: "x", source_name: "Sổ tay BHYT" }] },
@@ -256,7 +300,8 @@ describe("RetrievalTestTab", () => {
             answer_status: "answered",
             llm_called: true,
             sources: [{ citation_id: 1, document_id: "d1", source_name: "Quy định học phí", locator: "Điều 3" }],
-          })
+          })),
+      })
     );
     await choose("Cách chạy", "So sánh cơ bản và cải tiến");
     act(() => {
@@ -266,7 +311,7 @@ describe("RetrievalTestTab", () => {
     await run();
 
     await vi.waitFor(() => expect(container.querySelector('[data-pipeline="improved"] [data-answer]')).not.toBeNull());
-    expect(mockRetrieval.test.mock.calls.map((call) => call[1])).toEqual([
+    expect(mockRetrieval.testStream.mock.calls.map((call) => call[1])).toEqual([
       { datasetIds: undefined, pipeline: "basic", generateAnswer: true },
       { datasetIds: undefined, pipeline: "improved", generateAnswer: true },
     ]);
@@ -295,7 +340,7 @@ describe("RetrievalTestTab", () => {
   it("bước truy xuất hiện 5 ứng viên đầu, bấm mới hiện đủ", async () => {
     const base = result();
     const retrieved = Array.from({ length: 7 }, (_, index) => ({ rank: index + 1, chunk_id: `c${index}`, source_name: `Văn bản ${index}` }));
-    mockRetrieval.test.mockResolvedValue(result({ retrieval_debug: { ...base.retrieval_debug, retrieved_chunks: retrieved } }));
+    respondWith(result({ retrieval_debug: { ...base.retrieval_debug, retrieved_chunks: retrieved } }));
 
     await run();
 
@@ -310,8 +355,88 @@ describe("RetrievalTestTab", () => {
     expect(before.querySelectorAll("[data-chunk]")).toHaveLength(7);
   });
 
+  it("hiện dần từng bước theo event của stream, bước kế tiếp đang chạy, bước sau đang chờ", async () => {
+    const stream = controlledStream();
+    mockRetrieval.testStream.mockImplementation(() => stream.events());
+    const phase = (step: string) => container.querySelector(`[data-pipeline="improved"] [data-step="${step}"]`)!.getAttribute("data-phase");
+
+    await run();
+    await vi.waitFor(() => expect(phase("guardrail")).toBe("running"));
+    expect(phase("retrieve")).toBe("waiting");
+    expect(container.querySelector('[data-verdict="running"]')).not.toBeNull();
+
+    await stream.push(
+      { type: "step", step: "guardrail", elapsed_ms: 0, detail: { allowed: true, reason: "passed" } },
+      { type: "step", step: "query_rewrite", elapsed_ms: 4400, detail: { rewritten_query: "học phí một tín chỉ" } }
+    );
+    expect(phase("guardrail")).toBe("done");
+    expect(phase("query_rewrite")).toBe("done");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toContain("học phí một tín chỉ");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toMatch(/4[.,]400 ms/);
+    expect(phase("multi_query")).toBe("running");
+    expect(phase("rerank")).toBe("waiting");
+
+    await stream.push(
+      { type: "step", step: "multi_query", elapsed_ms: 0, detail: { queries: ["học phí một tín chỉ"] } },
+      {
+        type: "step",
+        step: "retrieve",
+        elapsed_ms: 320,
+        detail: { retrieved_chunks: [{ rank: 1, chunk_id: "x", source_name: "Sổ tay" }, { rank: 2, chunk_id: "a", source_name: "Quy chế" }] },
+      }
+    );
+    expect(container.querySelector('[data-step="retrieve"] [data-list="before"]')!.querySelectorAll("[data-chunk]")).toHaveLength(2);
+    expect(phase("rerank")).toBe("running");
+
+    await stream.push({
+      type: "step",
+      step: "rerank",
+      elapsed_ms: 900,
+      detail: { selected_chunks: [{ rank: 1, chunk_id: "a", source_name: "Quy chế", rerank_score: 0.97 }] },
+    });
+    expect(container.querySelector('[data-step="rerank"] [data-chunk="a"] [data-move="up"]')!.textContent).toContain("từ #2");
+    expect(phase("gate")).toBe("running");
+    expect(container.querySelector('[data-verdict="running"]')).not.toBeNull();
+
+    await stream.push({ type: "step", step: "gate", detail: { strong_context: true, confidence: result().retrieval_debug.confidence } });
+    expect(container.querySelector('[data-verdict="answer"]')).not.toBeNull();
+    expect(container.querySelector('[data-step="gate"] [data-signal="bm25_norm"]')).not.toBeNull();
+
+    await stream.push({ type: "result", ...result({ total_ms: 1500, retrieval_ms: 1500 }) });
+    await stream.close();
+    expect(container.querySelector('[data-step="total"]')).not.toBeNull();
+    expect(container.querySelector('[data-phase="running"], [data-phase="waiting"]')).toBeNull();
+  });
+
+  it("event error dừng lượt, hiện lỗi và đánh dấu các bước chưa chạy", async () => {
+    mockRetrieval.testStream.mockImplementation(() =>
+      streamOf(
+        { type: "step", step: "guardrail", elapsed_ms: 0, detail: { allowed: true } },
+        { type: "error", detail: "Chạy thử bị lỗi (RuntimeError). Xem log máy chủ để biết chi tiết." }
+      )
+    );
+
+    await run();
+
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("Chạy thử bị lỗi (RuntimeError)"));
+    expect(container.querySelector('[data-step="guardrail"]')!.getAttribute("data-phase")).toBe("done");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.getAttribute("data-phase")).toBe("failed");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toContain("Không chạy do lỗi.");
+    expect(container.querySelector('[data-verdict="running"]')).toBeNull();
+  });
+
+  it("stream đứt trước event result thì báo kết nối bị ngắt", async () => {
+    mockRetrieval.testStream.mockImplementation(() =>
+      streamOf({ type: "step", step: "guardrail", elapsed_ms: 0, detail: { allowed: true } })
+    );
+
+    await run();
+
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("Kết nối bị ngắt trước khi chạy xong."));
+  });
+
   it("LLM lỗi vẫn giữ vết truy xuất và hiện thông điệp lỗi", async () => {
-    mockRetrieval.test.mockResolvedValue(result({ answer: null, answer_error: "RuntimeError: upstream down" }));
+    respondWith(result({ answer: null, answer_error: "RuntimeError: upstream down" }));
 
     await run();
 
@@ -320,7 +445,7 @@ describe("RetrievalTestTab", () => {
   });
 
   it("chọn một nhóm thì gửi dataset_ids của nhóm đó", async () => {
-    mockRetrieval.test.mockResolvedValue(result());
+    respondWith(result());
     const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Nhóm tri thức"]')!;
     await act(async () => {
       trigger.focus();
@@ -339,8 +464,8 @@ describe("RetrievalTestTab", () => {
 
     await run();
 
-    await vi.waitFor(() => expect(mockRetrieval.test).toHaveBeenCalled());
-    expect(mockRetrieval.test).toHaveBeenCalledWith(
+    await vi.waitFor(() => expect(mockRetrieval.testStream).toHaveBeenCalled());
+    expect(mockRetrieval.testStream).toHaveBeenCalledWith(
       "học phí",
       expect.objectContaining({ datasetIds: ["g1"] }),
       expect.any(AbortSignal)

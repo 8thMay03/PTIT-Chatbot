@@ -17,6 +17,7 @@ import type {
   RetrievalTestChunk,
   RetrievalTestResult,
   RetrievalTestSource,
+  RetrievalTraceEvent,
 } from "@/api/types";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import { navigate, paths } from "@/apps/admin/lib/nav";
@@ -235,6 +236,88 @@ function CandidateList({ chunks }: { chunks: RetrievalTestChunk[] }) {
 
 const muted = (text: string) => <p className="text-sm text-muted-foreground">{text}</p>;
 
+/**
+ * Tiến độ khi đang nhận stream: thứ tự bước sẽ chạy và các bước đã xong. Kết quả cuối tới thì bỏ
+ * tiến độ; `failed` khi stream báo lỗi hoặc đứt giữa chừng.
+ */
+interface Progress {
+  order: string[];
+  done: ReadonlySet<string>;
+  failed: boolean;
+}
+
+interface Run {
+  result: RetrievalTestResult;
+  progress?: Progress;
+}
+
+type StepPhase = "running" | "waiting" | "failed";
+
+const IMPROVED_ORDER = ["guardrail", "query_rewrite", "multi_query", "retrieve", "rerank", "gate"];
+const BASIC_ORDER = ["retrieve"];
+
+function startRun(query: string, pipeline: RetrievalPipeline, generate: boolean): Run {
+  const order = [...(pipeline === "basic" ? BASIC_ORDER : IMPROVED_ORDER), ...(generate ? ["generate"] : [])];
+  return {
+    result: { query, pipeline, strong_context: false, retrieval_debug: {}, timings: [] },
+    progress: { order, done: new Set(), failed: false },
+  };
+}
+
+/** Gộp một event của `/retrieval/test/stream` vào kết quả đang dựng dần. */
+function applyTraceEvent(run: Run, event: RetrievalTraceEvent): Run {
+  if (event.type === "result") {
+    const { type: _type, ...result } = event;
+    return { result: { ...result, pipeline: result.pipeline ?? run.result.pipeline } };
+  }
+  if (event.type !== "step" || !run.progress) return run;
+  const detail = event.detail ?? {};
+  const debug = { ...run.result.retrieval_debug };
+  let result: RetrievalTestResult = { ...run.result, retrieval_debug: debug };
+  if (event.elapsed_ms !== undefined && event.step !== "generate" && event.step !== "gate") {
+    result.timings = [...(result.timings ?? []), { step: event.step, elapsed_ms: event.elapsed_ms }];
+  }
+  switch (event.step) {
+    case "guardrail":
+      debug.guardrail = { allowed: detail.allowed !== false, reason: detail.reason as string | undefined };
+      break;
+    case "query_rewrite":
+      debug.rewritten_query = detail.rewritten_query as string | undefined;
+      debug.corrected_query = detail.corrected_query as string | undefined;
+      debug.query_corrected = detail.query_corrected === true;
+      break;
+    case "query_decomposition":
+      debug.query_decomposed = detail.decomposed === true;
+      debug.sub_queries = detail.sub_queries as string[] | undefined;
+      break;
+    case "multi_query":
+      debug.retrieval_queries = detail.queries as string[] | undefined;
+      break;
+    case "retrieve":
+      debug.retrieved_chunks = detail.retrieved_chunks as RetrievalTestChunk[] | undefined;
+      if (detail.selected_chunks) debug.selected_chunks = detail.selected_chunks as RetrievalTestChunk[];
+      break;
+    case "rerank":
+      debug.selected_chunks = detail.selected_chunks as RetrievalTestChunk[] | undefined;
+      break;
+    case "gate":
+      result.strong_context = detail.strong_context === true;
+      debug.confidence = detail.confidence as RetrievalTestResult["retrieval_debug"]["confidence"];
+      break;
+    case "generate":
+      result = { ...result, ...(detail as Partial<RetrievalTestResult>), generate_ms: event.elapsed_ms };
+      break;
+  }
+  return { result, progress: { ...run.progress, done: new Set([...run.progress.done, event.step]) } };
+}
+
+/** Pha hiển thị của một bước khi đang stream; `undefined` = đã có dữ liệu, hiện bình thường. */
+function stepPhase(progress: Progress | undefined, key: string): StepPhase | undefined {
+  if (!progress || !progress.order.includes(key) || progress.done.has(key)) return undefined;
+  if (progress.failed) return "failed";
+  return progress.order.find((item) => !progress.done.has(item)) === key ? "running" : "waiting";
+}
+
 /** Một bước của pipeline: số thứ tự, tên, thời gian của chính bước đó và nội dung vết. */
 function Step({
   index,
@@ -242,6 +325,7 @@ function Step({
   title,
   elapsed,
   skipped = false,
+  phase,
   children,
 }: {
   index: number;
@@ -249,49 +333,66 @@ function Step({
   title: string;
   elapsed?: number;
   skipped?: boolean;
+  phase?: StepPhase;
   children?: ReactNode;
 }) {
+  const dim = skipped || phase !== undefined;
+  let body: ReactNode = children;
+  if (phase === "running") {
+    body = (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        Đang chạy…
+      </p>
+    );
+  } else if (phase === "waiting") {
+    body = null;
+  } else if (phase === "failed") {
+    body = muted("Không chạy do lỗi.");
+  }
   return (
-    <li className="group/step relative pb-5 pl-9 last:pb-0" data-step={stepKey}>
+    <li className="group/step relative pb-5 pl-9 last:pb-0" data-step={stepKey} data-phase={phase ?? "done"}>
       <span
         aria-hidden="true"
         className="absolute top-6 bottom-0 left-[11px] w-px bg-border group-last/step:hidden"
       />
       <span
         className={`absolute top-0 left-0 flex size-6 items-center justify-center rounded-full border text-xs tabular-nums ${
-          skipped ? "text-muted-foreground" : "border-primary bg-primary text-primary-foreground"
-        }`}
+          dim ? "text-muted-foreground" : "border-primary bg-primary text-primary-foreground"
+        } ${phase === "running" ? "border-primary" : ""}`}
       >
         {index}
       </span>
       <div className="flex min-h-6 flex-wrap items-baseline gap-x-2">
-        <h3 className={`text-sm font-medium ${skipped ? "text-muted-foreground" : ""}`}>{title}</h3>
-        {elapsed !== undefined ? (
+        <h3 className={`text-sm font-medium ${dim && phase !== "running" ? "text-muted-foreground" : ""}`}>{title}</h3>
+        {elapsed !== undefined && phase === undefined ? (
           <span className="ml-auto text-xs tabular-nums text-muted-foreground">{ms(elapsed)}</span>
         ) : null}
       </div>
-      {children ? <div className="mt-2 space-y-3">{children}</div> : null}
+      {body ? <div className="mt-2 space-y-3">{body}</div> : null}
     </li>
   );
 }
 
-function AnswerStep({ index, result, generated }: { index: number; result: RetrievalTestResult; generated: boolean }) {
-  const title = !generated || result.llm_called ? "Sinh câu trả lời (LLM)" : "Sinh câu trả lời (không gọi LLM)";
+function AnswerStep({ index, result, progress }: { index: number; result: RetrievalTestResult; progress?: Progress }) {
+  const generated = result.answer !== undefined || result.answer_error !== undefined;
+  const phase = stepPhase(progress, "generate");
+  const title = phase || !generated || result.llm_called ? "Sinh câu trả lời (LLM)" : "Sinh câu trả lời (không gọi LLM)";
   return (
-    <Step index={index} stepKey="generate" title={title} elapsed={result.generate_ms} skipped={!generated}>
+    <Step index={index} stepKey="generate" title={title} elapsed={result.generate_ms} skipped={!generated} phase={phase}>
       {generated ? <AnswerBlock result={result} /> : muted("Chưa bật Sinh câu trả lời.")}
     </Step>
   );
 }
 
 /** Vết của RAG cải tiến, đúng thứ tự pipeline trong ``RagChain.iter_retrieve_context`` rồi sinh câu trả lời. */
-function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
+function ImprovedSteps({ result, progress }: { result: RetrievalTestResult; progress?: Progress }) {
   const debug = result.retrieval_debug;
   const timing = (...steps: string[]) => {
     const found = (result.timings ?? []).filter((item) => steps.includes(item.step));
     return found.length ? found.reduce((sum, item) => sum + item.elapsed_ms, 0) : undefined;
   };
-  const generated = result.answer !== undefined || result.answer_error !== undefined;
+  const phase = (key: string) => stepPhase(progress, key);
   const blocked = debug.guardrail?.allowed === false;
   const selected = debug.selected_chunks ?? [];
   const retrieved = debug.retrieved_chunks ?? [];
@@ -302,7 +403,7 @@ function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
 
   return (
     <ol className="list-none">
-      <Step index={1} stepKey="guardrail" title="Kiểm tra phạm vi" elapsed={timing("guardrail")}>
+      <Step index={1} stepKey="guardrail" title="Kiểm tra phạm vi" elapsed={timing("guardrail")} phase={phase("guardrail")}>
         {blocked ? (
           <p className="text-sm text-destructive">
             Bị chặn ở bước kiểm tra phạm vi/chèn lệnh{debug.guardrail?.reason ? `: ${debug.guardrail.reason}` : ""}.
@@ -311,7 +412,14 @@ function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
           muted(debug.guardrail?.reason === "disabled" ? "Đang tắt kiểm tra phạm vi." : "Trong phạm vi, cho đi tiếp.")
         )}
       </Step>
-      <Step index={2} stepKey="query_rewrite" title="Sửa và viết lại câu" elapsed={timing("query_rewrite")} skipped={blocked}>
+      <Step
+        index={2}
+        stepKey="query_rewrite"
+        title="Sửa và viết lại câu"
+        elapsed={timing("query_rewrite")}
+        skipped={blocked}
+        phase={phase("query_rewrite")}
+      >
         {blocked ? (
           notRun
         ) : (
@@ -335,6 +443,7 @@ function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
         title={debug.query_decomposed ? "Tách ý" : "Tạo truy vấn"}
         elapsed={timing("query_decomposition", "multi_query")}
         skipped={blocked}
+        phase={phase("multi_query")}
       >
         {blocked ? (
           notRun
@@ -348,7 +457,14 @@ function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
           muted("Một truy vấn: câu đã viết lại.")
         )}
       </Step>
-      <Step index={4} stepKey="retrieve" title="Truy xuất (BM25 + vector)" elapsed={timing("retrieve")} skipped={blocked}>
+      <Step
+        index={4}
+        stepKey="retrieve"
+        title="Truy xuất (BM25 + vector)"
+        elapsed={timing("retrieve")}
+        skipped={blocked}
+        phase={phase("retrieve")}
+      >
         {blocked ? (
           notRun
         ) : retrieved.length ? (
@@ -362,7 +478,14 @@ function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
           muted("Không tìm thấy đoạn nào.")
         )}
       </Step>
-      <Step index={5} stepKey="rerank" title="Xếp hạng lại" elapsed={timing("rerank")} skipped={blocked || !reranked}>
+      <Step
+        index={5}
+        stepKey="rerank"
+        title="Xếp hạng lại"
+        elapsed={timing("rerank")}
+        skipped={blocked || !reranked}
+        phase={phase("rerank")}
+      >
         {blocked ? (
           notRun
         ) : selected.length ? (
@@ -378,7 +501,7 @@ function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
           muted("Không có đoạn nào để xếp hạng.")
         )}
       </Step>
-      <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped={blocked}>
+      <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped={blocked} phase={phase("gate")}>
         {blocked ? (
           notRun
         ) : confidence ? (
@@ -388,16 +511,15 @@ function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
           </>
         ) : null}
       </Step>
-      <AnswerStep index={7} result={result} generated={generated} />
+      <AnswerStep index={7} result={result} progress={progress} />
     </ol>
   );
 }
 
 /** RAG cơ bản theo cùng khung 7 bước để đặt cạnh RAG cải tiến; bước nó không có hiện mờ. */
-function BasicSteps({ result }: { result: RetrievalTestResult }) {
+function BasicSteps({ result, progress }: { result: RetrievalTestResult; progress?: Progress }) {
   const selected = result.retrieval_debug.selected_chunks ?? [];
   const retrieve = (result.timings ?? []).find((item) => item.step === "retrieve");
-  const generated = result.answer !== undefined || result.answer_error !== undefined;
   const absent = muted("Không có ở RAG cơ bản.");
   return (
     <ol className="list-none">
@@ -410,7 +532,13 @@ function BasicSteps({ result }: { result: RetrievalTestResult }) {
       <Step index={3} stepKey="multi_query" title="Tạo truy vấn" skipped>
         {absent}
       </Step>
-      <Step index={4} stepKey="retrieve" title="Truy xuất (vector)" elapsed={retrieve?.elapsed_ms}>
+      <Step
+        index={4}
+        stepKey="retrieve"
+        title="Truy xuất (vector)"
+        elapsed={retrieve?.elapsed_ms}
+        phase={stepPhase(progress, "retrieve")}
+      >
         {selected.length ? (
           <div className="space-y-2" data-list="basic">
             {muted(`Nhúng câu gốc, lấy ${selected.length} đoạn gần nhất theo cosine và đưa thẳng cho LLM.`)}
@@ -426,50 +554,66 @@ function BasicSteps({ result }: { result: RetrievalTestResult }) {
       <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped>
         {muted("Không có ở RAG cơ bản: luôn gọi LLM.")}
       </Step>
-      <AnswerStep index={7} result={result} generated={generated} />
+      <AnswerStep index={7} result={result} progress={progress} />
     </ol>
   );
 }
 
-function ResultCard({ pipeline, result, pending }: { pipeline: RetrievalPipeline; result?: RetrievalTestResult; pending: boolean }) {
+function VerdictBadge({ pipeline, run }: { pipeline: RetrievalPipeline; run: Run }) {
+  if (pipeline === "basic") {
+    return (
+      <Badge variant="outline" data-verdict="always">
+        Không có cổng, luôn gọi LLM
+      </Badge>
+    );
+  }
+  const { result, progress } = run;
+  // Chưa qua cổng thì chưa biết sẽ trả lời hay từ chối.
+  if (progress && !progress.done.has("gate")) {
+    return progress.failed ? null : (
+      <Badge variant="outline" data-verdict="running">
+        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+        Đang chạy
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant={result.strong_context ? "default" : "destructive"} data-verdict={result.strong_context ? "answer" : "refuse"}>
+      {result.strong_context ? "Sẽ trả lời" : "Sẽ từ chối"}
+    </Badge>
+  );
+}
+
+function ResultCard({ pipeline, run }: { pipeline: RetrievalPipeline; run?: Run }) {
   const title = PIPELINE_TITLE[pipeline];
-  if (!result) {
+  if (!run) {
     return (
       <Card className="py-4" data-pipeline={pipeline}>
         <CardHeader className="pb-1">
           <CardTitle className="text-sm font-medium">{title}</CardTitle>
         </CardHeader>
-        <CardContent>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-            {pending ? "Đang chạy…" : "Chờ lượt trước chạy xong."}
-          </p>
-        </CardContent>
+        <CardContent>{muted("Chờ lượt trước chạy xong.")}</CardContent>
       </Card>
     );
   }
-  const basic = pipeline === "basic";
+  const { result, progress } = run;
   return (
-    <Card className="min-w-0 py-4" data-pipeline={pipeline}>
+    <Card className="min-w-0 py-4" data-pipeline={pipeline} aria-busy={progress && !progress.failed ? true : undefined}>
       <CardHeader className="pb-1">
         <div className="flex flex-wrap items-center gap-3">
           <CardTitle className="text-sm font-medium">{title}</CardTitle>
-          {basic ? (
-            <Badge variant="outline" data-verdict="always">
-              Không có cổng, luôn gọi LLM
-            </Badge>
-          ) : (
-            <Badge variant={result.strong_context ? "default" : "destructive"} data-verdict={result.strong_context ? "answer" : "refuse"}>
-              {result.strong_context ? "Sẽ trả lời" : "Sẽ từ chối"}
-            </Badge>
-          )}
+          <VerdictBadge pipeline={pipeline} run={run} />
           {result.total_ms !== undefined ? (
             <span className="ml-auto text-sm tabular-nums text-muted-foreground">{seconds(result.total_ms)}</span>
           ) : null}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {basic ? <BasicSteps result={result} /> : <ImprovedSteps result={result} />}
+        {pipeline === "basic" ? (
+          <BasicSteps result={result} progress={progress} />
+        ) : (
+          <ImprovedSteps result={result} progress={progress} />
+        )}
         {result.total_ms !== undefined ? (
           <Table>
             <TableBody>
@@ -494,7 +638,7 @@ function ResultCard({ pipeline, result, pending }: { pipeline: RetrievalPipeline
 /**
  * Tab "Thử câu hỏi": chạy truy xuất với cấu hình đã lưu và cho biết chatbot sẽ trả lời hay từ chối.
  * Có thể chạy RAG cơ bản trên cùng chỉ mục để so sánh, và sinh câu trả lời để xem nguồn trích dẫn
- * cùng thời gian phản hồi trọn lượt.
+ * cùng thời gian phản hồi trọn lượt. Kết quả hiện dần theo từng bước nhận được qua stream.
  */
 export function RetrievalTestTab() {
   const { groups } = useGroups();
@@ -509,8 +653,7 @@ export function RetrievalTestTab() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [pipelines, setPipelines] = useState<RetrievalPipeline[]>([]);
-  const [pending, setPending] = useState<RetrievalPipeline | null>(null);
-  const [results, setResults] = useState<Partial<Record<RetrievalPipeline, RetrievalTestResult>>>({});
+  const [runs, setRuns] = useState<Partial<Record<RetrievalPipeline, Run>>>({});
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
@@ -525,12 +668,24 @@ export function RetrievalTestTab() {
     const order: RetrievalPipeline[] = mode === "compare" ? ["basic", "improved"] : [mode];
     setRunning(true);
     setError("");
-    setResults({});
+    setRuns({});
     setPipelines(order);
+    // Lượt đang chạy: closure của publish/fail đọc giá trị mới nhất, không qua state của React.
+    const live: { pipeline: RetrievalPipeline; run: Run | null } = { pipeline: order[0], run: null };
+    const publish = (next: Run) => {
+      const { pipeline } = live;
+      live.run = next;
+      setRuns((runsNow) => ({ ...runsNow, [pipeline]: next }));
+    };
+    const fail = (message: string) => {
+      if (live.run?.progress) publish({ ...live.run, progress: { ...live.run.progress, failed: true } });
+      setError(message);
+    };
     try {
       for (const pipeline of order) {
-        setPending(pipeline);
-        const data = await retrievalApi.test(
+        live.pipeline = pipeline;
+        publish(startRun(text, pipeline, generate));
+        const events = retrievalApi.testStream(
           text,
           {
             datasetIds: group && group !== ALL_GROUPS ? [group] : undefined,
@@ -539,17 +694,27 @@ export function RetrievalTestTab() {
           },
           controller.signal
         );
+        for await (const event of events) {
+          if (controller.signal.aborted) return;
+          if (event.type === "error") {
+            fail(event.detail);
+            return;
+          }
+          if (live.run) publish(applyTraceEvent(live.run, event));
+        }
         if (controller.signal.aborted) return;
-        setResults((current) => ({ ...current, [pipeline]: { ...data, pipeline: data.pipeline ?? pipeline } }));
+        if (live.run?.progress) {
+          fail("Kết nối bị ngắt trước khi chạy xong.");
+          return;
+        }
       }
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) return;
-      setError(errorMessage(err));
+      fail(errorMessage(err));
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null;
         setRunning(false);
-        setPending(null);
       }
     }
   };
@@ -561,7 +726,7 @@ export function RetrievalTestTab() {
     }
   };
 
-  const shown = pipelines.filter((pipeline) => results[pipeline] || running);
+  const shown = pipelines.filter((pipeline) => runs[pipeline] || running);
 
   return (
     <div className="space-y-5">
@@ -634,7 +799,7 @@ export function RetrievalTestTab() {
       {shown.length ? (
         <div className={shown.length > 1 ? "grid items-start gap-5 xl:grid-cols-2" : undefined}>
           {shown.map((pipeline) => (
-            <ResultCard key={pipeline} pipeline={pipeline} result={results[pipeline]} pending={pending === pipeline} />
+            <ResultCard key={pipeline} pipeline={pipeline} run={runs[pipeline]} />
           ))}
         </div>
       ) : null}

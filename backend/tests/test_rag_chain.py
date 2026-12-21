@@ -248,6 +248,27 @@ def test_iter_retrieve_context_yields_steps_then_result(monkeypatch) -> None:
     assert result_event["result"] == chain.retrieve_context("Học phí PTIT?")
 
 
+def test_iter_retrieve_context_trace_adds_chunk_lists_only_when_asked(monkeypatch) -> None:
+    """Màn Thử câu hỏi cần đoạn trước/sau xếp hạng lại ngay ở từng bước; chat thì không."""
+    monkeypatch.setattr("app.generation.rag_chain.settings.guardrail_scope_enabled", False)
+    monkeypatch.setattr("app.generation.rag_chain.settings.query_correction_enabled", False)
+
+    chain = RagChain(
+        retriever_=CapturingRetriever(),
+        query_rewriter=FixedRewriter(),
+        multi_query_generator=SingleQueryGenerator(),
+    )
+    plain = {event["step"]: event["detail"] for event in chain.iter_retrieve_context("Học phí PTIT?") if "step" in event}
+    traced = list(chain.iter_retrieve_context("Học phí PTIT?", trace=True))
+    steps = {event["step"]: event["detail"] for event in traced if "step" in event}
+    debug = traced[-1]["result"]["retrieval_debug"]
+
+    assert "retrieved_chunks" not in plain["retrieve"]
+    assert "selected_chunks" not in plain["rerank"]
+    assert steps["retrieve"]["retrieved_chunks"] == debug["retrieved_chunks"]
+    assert steps["rerank"]["selected_chunks"] == debug["selected_chunks"]
+
+
 def test_iter_retrieve_context_out_of_scope_stops_after_guardrail_step() -> None:
     chain = RagChain(retriever_=CapturingRetriever())
 

@@ -1,20 +1,20 @@
-"""Màn Thử câu hỏi: chạy một câu qua RAG cải tiến hoặc RAG cơ bản và trả vết từng bước.
+"""Màn Thử câu hỏi: chạy một câu qua RAG cải tiến hoặc RAG cơ bản và phát vết từng bước.
 
 - **Cải tiến** (``improved``): đúng pipeline của chat với cấu hình đã lưu — kiểm tra phạm vi, sửa
   và viết lại câu, truy xuất lai BM25 + vector, xếp hạng lại, cổng đủ căn cứ, kiểm trích dẫn.
 - **Cơ bản** (``basic``): câu giữ nguyên → nhúng → top-k cosine → LLM. Không viết lại, không BM25,
   không xếp hạng lại, không cổng, không kiểm trích dẫn; dùng để so sánh trên cùng chỉ mục.
 
-Vết gồm các đoạn trước/sau xếp hạng lại (``retrieval_debug``), thời gian từng bước, và nếu bật
-sinh câu trả lời thì câu trả lời, trạng thái, nguồn trích dẫn và thời gian của LLM. Không ghi
-hội thoại, không đọc/ghi bộ nhớ đệm.
+:func:`iter_retrieval_test` phát mỗi bước ngay khi xong (``{"type": "step", ...}``) theo đúng thứ
+tự pipeline, rồi ``{"type": "result", ...}`` mang toàn bộ vết; :func:`run_retrieval_test` chỉ
+lấy kết quả cuối. Không ghi hội thoại, không đọc/ghi bộ nhớ đệm.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, Literal
 
 from app.generation.answer_control import classify_answer
@@ -43,12 +43,59 @@ def run_retrieval_test(
     generate: bool = False,
     no_context_for: Callable[[dict], str],
 ) -> dict[str, Any]:
-    """``no_context_for(retrieval_debug)`` dựng câu không đủ căn cứ như chat (kèm phòng ban)."""
+    """Chạy hết các bước và trả kết quả cuối (không stream)."""
+    for event in iter_retrieval_test(
+        question,
+        chain=chain,
+        pipeline=pipeline,
+        top_k=top_k,
+        dataset_ids=dataset_ids,
+        generate=generate,
+        no_context_for=no_context_for,
+    ):
+        if event["type"] == "result":
+            return {key: value for key, value in event.items() if key != "type"}
+    # iter_retrieval_test luôn kết thúc bằng event result nên không tới đây.
+    raise RuntimeError("iter_retrieval_test ended without a result event.")
+
+
+def iter_retrieval_test(
+    question: str,
+    *,
+    chain: RagChain,
+    pipeline: Pipeline = IMPROVED,
+    top_k: int,
+    dataset_ids: list[str] | None = None,
+    generate: bool = False,
+    no_context_for: Callable[[dict], str],
+) -> Iterator[dict[str, Any]]:
+    """Phát ``step`` theo thứ tự pipeline rồi ``result``.
+
+    Bước cải tiến: ``guardrail``, ``query_rewrite``, (``query_decomposition``), ``multi_query``,
+    ``retrieve`` (kèm ``retrieved_chunks``), ``rerank`` (kèm ``selected_chunks``), ``gate``, rồi
+    ``generate`` nếu bật. Câu bị chặn ở guardrail đi thẳng tới ``generate``/``result``. Bước cơ
+    bản: ``retrieve`` rồi ``generate``. ``no_context_for(retrieval_debug)`` dựng câu không đủ căn
+    cứ như chat (kèm phòng ban).
+    """
     started = time.perf_counter()
-    if pipeline == BASIC:
-        result, timings = _basic_retrieve(chain, question, top_k, dataset_ids)
-    else:
-        result, timings = _improved_retrieve(chain, question, top_k, dataset_ids)
+    timings: list[dict] = []
+    result: dict = {}
+    steps = _basic_steps(chain, question, top_k, dataset_ids) if pipeline == BASIC else _improved_steps(
+        chain, question, top_k, dataset_ids
+    )
+    for event in steps:
+        if "result" in event:
+            result = event["result"]
+            continue
+        timings.append({"step": event["step"], "elapsed_ms": event["elapsed_ms"]})
+        yield {"type": "step", "step": event["step"], "elapsed_ms": event["elapsed_ms"], "detail": event["detail"]}
+    if pipeline == IMPROVED and result.get("guardrail_allowed", True):
+        debug = result.get("retrieval_debug") or {}
+        yield {
+            "type": "step",
+            "step": "gate",
+            "detail": {"strong_context": result.get("strong_context", False), "confidence": debug.get("confidence")},
+        }
     retrieval_ms = _elapsed_ms(started)
     response: dict[str, Any] = {
         "query": question,
@@ -62,34 +109,35 @@ def run_retrieval_test(
     generate_ms = 0
     if generate:
         generate_started = time.perf_counter()
-        response.update(_generate(question, pipeline, result, no_context_for))
+        outcome = _generate(question, pipeline, result, no_context_for)
         generate_ms = _elapsed_ms(generate_started)
+        response.update(outcome)
         response["generate_ms"] = generate_ms
+        yield {"type": "step", "step": "generate", "elapsed_ms": generate_ms, "detail": outcome}
     response["total_ms"] = retrieval_ms + generate_ms
-    return response
+    yield {"type": "result", **response}
 
 
-def _improved_retrieve(
+def _improved_steps(
     chain: RagChain, question: str, top_k: int, dataset_ids: list[str] | None
-) -> tuple[dict, list[dict]]:
-    timings: list[dict] = []
-    result: dict = {}
-    for event in chain.iter_retrieve_context(question, top_k=top_k, dataset_ids=dataset_ids):
-        if "result" in event:
-            result = event["result"]
-        else:
-            timings.append({"step": event["step"], "elapsed_ms": event["elapsed_ms"]})
-    return result, timings
+) -> Iterator[dict]:
+    yield from chain.iter_retrieve_context(question, top_k=top_k, dataset_ids=dataset_ids, trace=True)
 
 
-def _basic_retrieve(
+def _basic_steps(
     chain: RagChain, question: str, top_k: int, dataset_ids: list[str] | None
-) -> tuple[dict, list[dict]]:
+) -> Iterator[dict]:
     started = time.perf_counter()
     # Không có đích đối tượng → retriever chỉ cắt top-k theo cosine (ưu tiên văn bản chính thức,
     # nếu bật, chỉ đổi thứ tự trong top-k). Chế độ vector ghi đè cho riêng lượt này.
     contexts = chain.retriever.retrieve(question, top_k=top_k, dataset_ids=dataset_ids, mode="vector")
     chunks = [_debug_chunk(context, rank) for rank, context in enumerate(contexts, start=1)]
+    # Không xếp hạng lại: danh sách truy xuất cũng là danh sách đưa cho LLM.
+    yield {
+        "step": "retrieve",
+        "elapsed_ms": _elapsed_ms(started),
+        "detail": {"candidate_count": len(contexts), "retrieved_chunks": chunks, "selected_chunks": chunks},
+    }
     retrieval_debug = {
         "original_query": question,
         "rewritten_query": question,
@@ -97,20 +145,20 @@ def _basic_retrieve(
         "requested_top_k": top_k,
         "candidate_count": len(contexts),
         "dataset_ids": dataset_ids,
-        # Không xếp hạng lại: danh sách truy xuất cũng là danh sách đưa cho LLM.
         "retrieved_chunks": chunks,
         "selected_chunks": chunks,
         "strong_context": True,
     }
-    result = {
-        "contexts": contexts,
-        "retrieval_debug": retrieval_debug,
-        # Không có cổng: RAG cơ bản luôn gọi LLM.
-        "strong_context": True,
-        "guardrail_allowed": True,
-        "answer_status": None,
+    yield {
+        "result": {
+            "contexts": contexts,
+            "retrieval_debug": retrieval_debug,
+            # Không có cổng: RAG cơ bản luôn gọi LLM.
+            "strong_context": True,
+            "guardrail_allowed": True,
+            "answer_status": None,
+        }
     }
-    return result, [{"step": "retrieve", "elapsed_ms": _elapsed_ms(started)}]
 
 
 def _generate(

@@ -265,6 +265,7 @@ class RagChain:
         dataset_ids: list[str] | None = None,
         budget: LLMBudget | None = None,
         user_context: UserContext | None = None,
+        trace: bool = False,
     ) -> Iterator[dict]:
         """Yield progress events for each retrieval stage, then the result.
 
@@ -281,7 +282,7 @@ class RagChain:
             else:
                 yield event
         assert prepared is not None  # iter_prepare_query luôn kết thúc bằng event prepared
-        yield from self.iter_answer_context(prepared, top_k=top_k, dataset_ids=dataset_ids, budget=budget)
+        yield from self.iter_answer_context(prepared, top_k=top_k, dataset_ids=dataset_ids, budget=budget, trace=trace)
 
     def prepare_query(
         self,
@@ -388,8 +389,13 @@ class RagChain:
         top_k: int = 4,
         dataset_ids: list[str] | None = None,
         budget: LLMBudget | None = None,
+        trace: bool = False,
     ) -> Iterator[dict]:
-        """Truy xuất → xếp hạng lại → kiểm tra căn cứ cho câu đã chuẩn bị; kết thúc bằng ``{"result": ...}``."""
+        """Truy xuất → xếp hạng lại → kiểm tra căn cứ cho câu đã chuẩn bị; kết thúc bằng ``{"result": ...}``.
+
+        ``trace``: event ``retrieve``/``rerank`` mang thêm danh sách đoạn trước/sau xếp hạng lại để
+        màn Thử câu hỏi hiện dần từng bước; chat không bật nên event gửi cho sinh viên vẫn gọn.
+        """
         question = prepared.question
         if not prepared.allowed:
             retrieval_debug = {
@@ -456,15 +462,15 @@ class RagChain:
             _debug_chunk(context, rank)
             for rank, context in enumerate(contexts, start=1)
         ]
-        yield timer.event(
-            "retrieve",
-            {
-                "candidate_count": len(contexts),
-                "queries": queries,
-                "sources": _hit_sources(contexts)[:3],
-                "unsafe_contexts_removed": candidates.unsafe_context_count,
-            },
-        )
+        retrieve_detail = {
+            "candidate_count": len(contexts),
+            "queries": queries,
+            "sources": _hit_sources(contexts)[:3],
+            "unsafe_contexts_removed": candidates.unsafe_context_count,
+        }
+        if trace:
+            retrieve_detail["retrieved_chunks"] = retrieved_chunks
+        yield timer.event("retrieve", retrieve_detail)
         if not settings.reranker_enabled:
             # D-06.4: chỉ đối tượng áp dụng được kéo đoạn ngoài top_k vào; văn bản chính thức chỉ
             # đổi thứ tự trong top_k đã chọn. Tắt reranker thì tập để bốc = contexts (chỉ có top_k).
@@ -482,7 +488,10 @@ class RagChain:
             _debug_chunk(context, rank)
             for rank, context in enumerate(contexts, start=1)
         ]
-        yield timer.event("rerank", {"selected_count": len(contexts), "enabled": settings.reranker_enabled})
+        rerank_detail: dict = {"selected_count": len(contexts), "enabled": settings.reranker_enabled}
+        if trace:
+            rerank_detail["selected_chunks"] = selected_chunks
+        yield timer.event("rerank", rerank_detail)
         # QT4: gắn tên văn bản, ngày ban hành và dòng đối tượng áp dụng có hiệu lực lên từng đoạn
         # đem đi sinh câu trả lời (một truy vấn cho cả lượt, không phụ thuộc đích so khớp). Tập để
         # bốc câu hỏi liên quan cũng được gắn thông tin; đoạn đã có trong contexts chỉ nạp một lần.

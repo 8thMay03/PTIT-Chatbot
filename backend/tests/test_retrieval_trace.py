@@ -31,8 +31,9 @@ class _Chain:
         self.allowed = allowed
         self.iter_calls = 0
 
-    def iter_retrieve_context(self, question, top_k=4, dataset_ids=None):
+    def iter_retrieve_context(self, question, top_k=4, dataset_ids=None, trace=False):
         self.iter_calls += 1
+        self.trace = trace
         yield {"step": "query_rewrite", "detail": {}, "elapsed_ms": 12}
         yield {"step": "rerank", "detail": {}, "elapsed_ms": 30}
         debug = {
@@ -164,3 +165,50 @@ def test_llm_error_keeps_trace_and_reports_error(monkeypatch) -> None:
     assert body["answer"] is None
     assert "RuntimeError" in body["answer_error"]
     assert body["retrieval_debug"]["selected_chunks"]
+
+
+def _events(**options) -> list[dict]:
+    from app.generation.retrieval_trace import iter_retrieval_test
+
+    return list(iter_retrieval_test("cảnh báo học tập", top_k=5, no_context_for=_no_context, **options))
+
+
+def test_stream_improved_emits_steps_in_pipeline_order_then_result(monkeypatch) -> None:
+    _llm(monkeypatch, "Khi điểm trung bình học kỳ dưới 1,0 [1].")
+    chain = _Chain()
+
+    events = _events(chain=chain, generate=True)
+
+    assert chain.trace is True
+    assert [event.get("step", event["type"]) for event in events] == [
+        "query_rewrite",
+        "rerank",
+        "gate",
+        "generate",
+        "result",
+    ]
+    assert events[1]["elapsed_ms"] == 30
+    assert events[2]["detail"]["strong_context"] is True
+    assert events[3]["detail"]["answer_status"] == "answered"
+    assert events[3]["elapsed_ms"] == events[-1]["generate_ms"]
+    # Kết quả cuối giống hệt bản không stream.
+    final = {key: value for key, value in events[-1].items() if key != "type"}
+    assert final["answer"] == "Khi điểm trung bình học kỳ dưới 1,0 [1]."
+    assert final["timings"] == [{"step": "query_rewrite", "elapsed_ms": 12}, {"step": "rerank", "elapsed_ms": 30}]
+
+
+def test_stream_basic_emits_retrieve_with_chunks_then_generate(monkeypatch) -> None:
+    _llm(monkeypatch, "Không rõ.")
+
+    events = _events(chain=_Chain(), pipeline="basic", generate=True)
+
+    assert [event.get("step", event["type"]) for event in events] == ["retrieve", "generate", "result"]
+    detail = events[0]["detail"]
+    assert [chunk["chunk_id"] for chunk in detail["retrieved_chunks"]] == ["c1"]
+    assert detail["selected_chunks"] == detail["retrieved_chunks"]
+
+
+def test_stream_guardrail_block_has_no_gate_step() -> None:
+    events = _events(chain=_Chain(allowed=False))
+
+    assert [event.get("step", event["type"]) for event in events] == ["query_rewrite", "rerank", "result"]

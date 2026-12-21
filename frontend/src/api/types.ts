@@ -289,6 +289,12 @@ export interface RetrievalTestResult {
   sources?: RetrievalTestSource[];
 }
 
+/** Một dòng NDJSON của `POST /retrieval/test/stream`: từng bước theo thứ tự pipeline, rồi kết quả hoặc lỗi. */
+export type RetrievalTraceEvent =
+  | { type: "step"; step: string; elapsed_ms?: number; detail?: Record<string, unknown> }
+  | ({ type: "result" } & RetrievalTestResult)
+  | { type: "error"; detail: string };
+
 /** Tài liệu bị bỏ qua trong một thao tác hàng loạt, kèm lý do hiển thị cho admin. */
 export interface SkippedDocument {
   id: string;

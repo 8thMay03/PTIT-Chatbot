@@ -167,7 +167,7 @@ from app.generation.llm import (
 )
 from app.generation.rag_chain import ANSWERED, ERROR, NO_CONTEXT, OUT_OF_SCOPE, UserContext, rag_chain
 from app.generation.refusal import is_refusal
-from app.generation.retrieval_trace import run_retrieval_test
+from app.generation.retrieval_trace import iter_retrieval_test, run_retrieval_test
 from app.guardrails import filter_safe_history, refusal_answer
 from app.ingestion import ingestion_pipeline
 from app.suggestions.answering import answer_once, no_context_answer_for, sources_with_document_info
@@ -826,6 +826,56 @@ def test_retrieval(
         )
     except EmbeddingUnavailableError as exc:
         raise _embedding_unavailable(exc) from exc
+
+
+RETRIEVAL_TEST_STREAM_ERROR_DETAIL = "Chạy thử bị lỗi ({error}). Xem log máy chủ để biết chi tiết."
+
+
+@router.post("/retrieval/test/stream", dependencies=[Depends(require_admin)])
+def test_retrieval_stream(
+    request: RetrievalTestRequest,
+    session_factory: Callable[[], Session] = Depends(get_session_factory),
+) -> StreamingResponse:
+    """Như ``/retrieval/test`` nhưng phát NDJSON từng bước ngay khi xong để màn Thử câu hỏi hiện dần.
+
+    Event: ``step`` (``step``, ``elapsed_ms``, ``detail``) theo thứ tự pipeline, kết thúc bằng
+    ``result`` (cùng dữ liệu với ``/retrieval/test``) hoặc ``error`` (``detail``).
+    """
+    if not request.query.strip():
+        raise HTTPException(status_code=400, detail="Query must not be empty.")
+    # Lỗi mô hình nhúng báo bằng mã 503 trước khi stream, như route không stream.
+    try:
+        embedding_runtime.get()
+    except EmbeddingUnavailableError as exc:
+        raise _embedding_unavailable(exc) from exc
+    events = iter_retrieval_test(
+        request.query,
+        chain=rag_chain,
+        pipeline=request.pipeline,
+        top_k=request.top_k or settings.retrieval_default_top_k,
+        dataset_ids=request.dataset_ids,
+        generate=request.generate_answer,
+        no_context_for=lambda retrieval_debug: _no_context_answer_for(session_factory, retrieval_debug),
+    )
+
+    async def event_stream() -> AsyncIterator[str]:
+        try:
+            while True:
+                event = await anyio.to_thread.run_sync(next, events, None)
+                if event is None:
+                    break
+                yield _ndjson(event)
+        except EmbeddingUnavailableError as exc:
+            yield _ndjson({"type": "error", "detail": _embedding_unavailable(exc).detail})
+        except Exception as exc:
+            logger.error("retrieval test stream failed", exc_info=exc)
+            yield _ndjson({"type": "error", "detail": RETRIEVAL_TEST_STREAM_ERROR_DETAIL.format(error=type(exc).__name__)})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="application/x-ndjson",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+    )
 
 
 @router.post("/ingest", response_model=IngestResponse, dependencies=[Depends(require_admin)])
