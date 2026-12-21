@@ -260,10 +260,13 @@ export interface RetrievalTestResult {
   pipeline?: RetrievalPipeline;
   strong_context: boolean;
   retrieval_debug: {
+    original_query?: string;
     rewritten_query?: string;
     corrected_query?: string;
     query_corrected?: boolean;
     retrieval_queries?: string[];
+    query_decomposed?: boolean;
+    sub_queries?: string[];
     retrieved_chunks?: RetrievalTestChunk[];
     selected_chunks?: RetrievalTestChunk[];
     confidence?: {

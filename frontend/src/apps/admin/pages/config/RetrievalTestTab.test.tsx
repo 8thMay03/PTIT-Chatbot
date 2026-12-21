@@ -218,10 +218,18 @@ describe("RetrievalTestTab", () => {
       expect(el).not.toBeNull();
       return el!;
     });
-    expect(after.textContent).toContain("Sau xếp hạng lại, đưa cho LLM (2)");
+    expect(after.textContent).toContain("giữ 2 đoạn đưa cho LLM");
     expect(after.querySelector('[data-chunk="a"] [data-move="up"]')!.textContent).toContain("từ #3");
     expect(after.querySelector('[data-chunk="x"] [data-move="down"]')!.textContent).toContain("từ #1");
-    expect(container.querySelector('[data-list="before"]')!.textContent).toContain("Trước xếp hạng lại: 3 ứng viên");
+    expect(container.querySelector('[data-step="retrieve"]')!.textContent).toContain("3 ứng viên");
+    expect(container.querySelector('[data-step="retrieve"] [data-list="before"]')!.querySelectorAll("[data-chunk]")).toHaveLength(3);
+    // Thẻ kết quả đi đúng thứ tự pipeline, mỗi bước mang thời gian của chính nó.
+    const steps = [...container.querySelectorAll('[data-pipeline="improved"] [data-step]')].map((el) => el.getAttribute("data-step"));
+    expect(steps).toEqual(["guardrail", "query_rewrite", "multi_query", "retrieve", "rerank", "gate", "generate", "total"]);
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toMatch(/4[.,]400 ms/);
+    expect(container.querySelector('[data-step="rerank"] [data-list="after"]')).not.toBeNull();
+    expect(container.querySelector('[data-step="gate"] [data-signal="rerank"]')).not.toBeNull();
+    expect(container.querySelector('[data-step="generate"]')!.textContent).toContain("Chưa bật Sinh câu trả lời.");
     expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toContain("Sửa và viết lại câu");
     expect(container.querySelector('[data-step="retrieve"]')!.textContent).toContain("Truy xuất (BM25 + vector)");
     expect(container.querySelector('[data-step="total"]')!.textContent).toMatch(/5[.,]620 ms/);
@@ -264,13 +272,42 @@ describe("RetrievalTestTab", () => {
     ]);
     const basic = container.querySelector('[data-pipeline="basic"]')!;
     expect(basic.querySelector('[data-verdict="always"]')).not.toBeNull();
-    expect(basic.textContent).toContain("Đoạn truy xuất bằng cosine, đưa thẳng cho LLM (1)");
+    expect(basic.querySelector('[data-step="retrieve"]')!.textContent).toContain("lấy 1 đoạn gần nhất theo cosine");
+    expect([...basic.querySelectorAll("[data-step]")].map((el) => el.getAttribute("data-step"))).toEqual([
+      "guardrail",
+      "query_rewrite",
+      "multi_query",
+      "retrieve",
+      "rerank",
+      "gate",
+      "generate",
+      "total",
+    ]);
+    expect(basic.querySelector('[data-step="rerank"]')!.textContent).toContain("Không có ở RAG cơ bản.");
     expect(basic.querySelector('[data-answer-status="unchecked"]')!.textContent).toBe("Trả lời, không kiểm trích dẫn");
     expect(basic.querySelector('[data-step="retrieve"]')!.textContent).toContain("Truy xuất (vector)");
     expect(basic.querySelector('[data-step="generate"]')!.textContent).toContain("Sinh câu trả lời (LLM)");
     const improved = container.querySelector('[data-pipeline="improved"]')!;
     expect(improved.querySelector("[data-answer]")!.textContent).toContain("Học phí là 650.000 đồng [1].");
     expect(improved.querySelector("[data-answer]")!.textContent).toContain("Điều 3");
+  });
+
+  it("bước truy xuất hiện 5 ứng viên đầu, bấm mới hiện đủ", async () => {
+    const base = result();
+    const retrieved = Array.from({ length: 7 }, (_, index) => ({ rank: index + 1, chunk_id: `c${index}`, source_name: `Văn bản ${index}` }));
+    mockRetrieval.test.mockResolvedValue(result({ retrieval_debug: { ...base.retrieval_debug, retrieved_chunks: retrieved } }));
+
+    await run();
+
+    const before = await vi.waitFor(() => {
+      const el = container.querySelector('[data-list="before"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(before.querySelectorAll("[data-chunk]")).toHaveLength(5);
+    const more = [...before.querySelectorAll("button")].find((b) => b.textContent === "Hiện đủ 7 ứng viên")!;
+    act(() => more.click());
+    expect(before.querySelectorAll("[data-chunk]")).toHaveLength(7);
   });
 
   it("LLM lỗi vẫn giữ vết truy xuất và hiện thông điệp lỗi", async () => {

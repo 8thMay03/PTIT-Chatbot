@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Loader2, Play } from "lucide-react";
 import { ErrorAlert } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
@@ -53,15 +53,6 @@ const SIGNALS: Array<{ key: string; label: string; threshold: keyof RetrievalGat
   { key: "rerank", label: "Điểm xếp hạng lại", threshold: "min_rerank_score" },
 ];
 
-const STEP_LABELS: Record<string, string> = {
-  guardrail: "Kiểm tra phạm vi",
-  query_rewrite: "Sửa và viết lại câu",
-  query_decomposition: "Tách ý",
-  multi_query: "Tạo truy vấn",
-  retrieve: "Truy xuất",
-  rerank: "Xếp hạng lại",
-};
-
 const ANSWER_STATUS: Record<string, { label: string; tone: "default" | "destructive" | "outline" }> = {
   answered: { label: "Đã trả lời, trích dẫn hợp lệ", tone: "default" },
   no_context: { label: "Từ chối: thiếu căn cứ", tone: "destructive" },
@@ -110,47 +101,6 @@ function SignalTable({ signals, thresholds }: { signals: Record<string, number |
   );
 }
 
-function TimingTable({ result }: { result: RetrievalTestResult }) {
-  const timings = result.timings ?? [];
-  const retrieveLabel = result.pipeline === "basic" ? "Truy xuất (vector)" : "Truy xuất (BM25 + vector)";
-  return (
-    <Table data-timings="">
-      <TableHeader>
-        <TableRow>
-          <TableHead>Bước</TableHead>
-          <TableHead className="text-right">Thời gian</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {timings.map((item, index) => (
-          <TableRow key={`${item.step}-${index}`} data-step={item.step}>
-            <TableCell>{item.step === "retrieve" ? retrieveLabel : (STEP_LABELS[item.step] ?? item.step)}</TableCell>
-            <TableCell className="text-right tabular-nums">{ms(item.elapsed_ms)}</TableCell>
-          </TableRow>
-        ))}
-        {result.retrieval_ms !== undefined ? (
-          <TableRow>
-            <TableCell className="text-muted-foreground">Tổng truy xuất</TableCell>
-            <TableCell className="text-right tabular-nums text-muted-foreground">{ms(result.retrieval_ms)}</TableCell>
-          </TableRow>
-        ) : null}
-        {result.generate_ms !== undefined ? (
-          <TableRow data-step="generate">
-            <TableCell>{result.llm_called ? "Sinh câu trả lời (LLM)" : "Sinh câu trả lời (không gọi LLM)"}</TableCell>
-            <TableCell className="text-right tabular-nums">{ms(result.generate_ms)}</TableCell>
-          </TableRow>
-        ) : null}
-        {result.total_ms !== undefined ? (
-          <TableRow data-step="total">
-            <TableCell className="font-medium">Tổng thời gian phản hồi</TableCell>
-            <TableCell className="text-right font-medium tabular-nums">{ms(result.total_ms)}</TableCell>
-          </TableRow>
-        ) : null}
-      </TableBody>
-    </Table>
-  );
-}
-
 function MoveBadge({ before, after }: { before: number | undefined; after: number }) {
   if (before === undefined) return <Badge variant="outline">mới</Badge>;
   if (before === after) return <Badge variant="outline">giữ hạng</Badge>;
@@ -182,7 +132,7 @@ function DocumentLink({ documentId, name }: { documentId?: string | null; name: 
 function ChunkRow({ chunk, before }: { chunk: RetrievalTestChunk; before?: { rank: number | undefined } }) {
   const excerpt = (chunk.evidence_text ?? chunk.text ?? "").replace(/\s+/g, " ").trim();
   return (
-    <li className="space-y-1 rounded-lg border p-3 text-sm" data-chunk={chunkKey(chunk)}>
+    <li className="space-y-1 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]" data-chunk={chunkKey(chunk)}>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <Badge variant="outline">#{chunk.rank}</Badge>
         {before ? <MoveBadge before={before.rank} after={chunk.rank} /> : null}
@@ -207,7 +157,7 @@ function ChunkRow({ chunk, before }: { chunk: RetrievalTestChunk; before?: { ran
 
 function SourceList({ sources }: { sources: RetrievalTestSource[] }) {
   return (
-    <ol className="space-y-1 text-sm">
+    <ol className="space-y-1 text-sm [overflow-wrap:anywhere]">
       {sources.map((source) => (
         <li key={source.citation_id} className="flex flex-wrap gap-x-2">
           <span className="tabular-nums text-muted-foreground">[{source.citation_id}]</span>
@@ -251,58 +201,233 @@ function AnswerBlock({ result }: { result: RetrievalTestResult }) {
   );
 }
 
-function ChunkSection({ result }: { result: RetrievalTestResult }) {
+/** Số ứng viên trước xếp hạng lại hiện sẵn; phần còn lại mở bằng nút. */
+const CANDIDATE_PREVIEW = 5;
+
+function ChunkList({ chunks, beforeRank }: { chunks: RetrievalTestChunk[]; beforeRank?: Map<string, number> }) {
+  return (
+    <ul className="space-y-2">
+      {chunks.map((chunk) => (
+        <ChunkRow
+          key={chunkKey(chunk)}
+          chunk={chunk}
+          before={beforeRank ? { rank: beforeRank.get(chunkKey(chunk)) } : undefined}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function CandidateList({ chunks }: { chunks: RetrievalTestChunk[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? chunks : chunks.slice(0, CANDIDATE_PREVIEW);
+  return (
+    <div className="space-y-2">
+      <ChunkList chunks={shown} />
+      {chunks.length > CANDIDATE_PREVIEW ? (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? `Thu gọn về ${CANDIDATE_PREVIEW} ứng viên đầu` : `Hiện đủ ${chunks.length} ứng viên`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+const muted = (text: string) => <p className="text-sm text-muted-foreground">{text}</p>;
+
+/** Một bước của pipeline: số thứ tự, tên, thời gian của chính bước đó và nội dung vết. */
+function Step({
+  index,
+  stepKey,
+  title,
+  elapsed,
+  skipped = false,
+  children,
+}: {
+  index: number;
+  stepKey: string;
+  title: string;
+  elapsed?: number;
+  skipped?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <li className="group/step relative pb-5 pl-9 last:pb-0" data-step={stepKey}>
+      <span
+        aria-hidden="true"
+        className="absolute top-6 bottom-0 left-[11px] w-px bg-border group-last/step:hidden"
+      />
+      <span
+        className={`absolute top-0 left-0 flex size-6 items-center justify-center rounded-full border text-xs tabular-nums ${
+          skipped ? "text-muted-foreground" : "border-primary bg-primary text-primary-foreground"
+        }`}
+      >
+        {index}
+      </span>
+      <div className="flex min-h-6 flex-wrap items-baseline gap-x-2">
+        <h3 className={`text-sm font-medium ${skipped ? "text-muted-foreground" : ""}`}>{title}</h3>
+        {elapsed !== undefined ? (
+          <span className="ml-auto text-xs tabular-nums text-muted-foreground">{ms(elapsed)}</span>
+        ) : null}
+      </div>
+      {children ? <div className="mt-2 space-y-3">{children}</div> : null}
+    </li>
+  );
+}
+
+function AnswerStep({ index, result, generated }: { index: number; result: RetrievalTestResult; generated: boolean }) {
+  const title = !generated || result.llm_called ? "Sinh câu trả lời (LLM)" : "Sinh câu trả lời (không gọi LLM)";
+  return (
+    <Step index={index} stepKey="generate" title={title} elapsed={result.generate_ms} skipped={!generated}>
+      {generated ? <AnswerBlock result={result} /> : muted("Chưa bật Sinh câu trả lời.")}
+    </Step>
+  );
+}
+
+/** Vết của RAG cải tiến, đúng thứ tự pipeline trong ``RagChain.iter_retrieve_context`` rồi sinh câu trả lời. */
+function ImprovedSteps({ result }: { result: RetrievalTestResult }) {
   const debug = result.retrieval_debug;
+  const timing = (...steps: string[]) => {
+    const found = (result.timings ?? []).filter((item) => steps.includes(item.step));
+    return found.length ? found.reduce((sum, item) => sum + item.elapsed_ms, 0) : undefined;
+  };
+  const generated = result.answer !== undefined || result.answer_error !== undefined;
+  const blocked = debug.guardrail?.allowed === false;
   const selected = debug.selected_chunks ?? [];
   const retrieved = debug.retrieved_chunks ?? [];
-  if (result.pipeline === "basic") {
-    if (!selected.length) return null;
-    return (
-      <div className="space-y-2">
-        <div className="text-xs font-medium text-muted-foreground">
-          Đoạn truy xuất bằng cosine, đưa thẳng cho LLM ({selected.length})
-        </div>
-        <ul className="space-y-2">
-          {selected.map((chunk) => (
-            <ChunkRow key={chunkKey(chunk)} chunk={chunk} />
-          ))}
-        </ul>
-      </div>
-    );
-  }
   const reranked = selected.some((chunk) => chunk.rerank_score !== undefined && chunk.rerank_score !== null);
-  const beforeRank = new Map(retrieved.map((chunk) => [chunkKey(chunk), chunk.rank]));
+  const queries = debug.sub_queries?.length ? debug.sub_queries : (debug.retrieval_queries ?? []);
+  const confidence = debug.confidence;
+  const notRun = muted("Không chạy vì câu hỏi bị chặn ở bước 1.");
+
   return (
-    <>
-      {selected.length ? (
-        <div className="space-y-2" data-list="after">
-          <div className="text-xs font-medium text-muted-foreground">
-            {reranked ? "Sau xếp hạng lại, đưa cho LLM" : "Đoạn được chọn"} ({selected.length})
+    <ol className="list-none">
+      <Step index={1} stepKey="guardrail" title="Kiểm tra phạm vi" elapsed={timing("guardrail")}>
+        {blocked ? (
+          <p className="text-sm text-destructive">
+            Bị chặn ở bước kiểm tra phạm vi/chèn lệnh{debug.guardrail?.reason ? `: ${debug.guardrail.reason}` : ""}.
+          </p>
+        ) : (
+          muted(debug.guardrail?.reason === "disabled" ? "Đang tắt kiểm tra phạm vi." : "Trong phạm vi, cho đi tiếp.")
+        )}
+      </Step>
+      <Step index={2} stepKey="query_rewrite" title="Sửa và viết lại câu" elapsed={timing("query_rewrite")} skipped={blocked}>
+        {blocked ? (
+          notRun
+        ) : (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+            <dt className="text-muted-foreground">Câu gốc</dt>
+            <dd>{debug.original_query ?? result.query}</dd>
+            {debug.query_corrected && debug.corrected_query ? (
+              <>
+                <dt className="text-muted-foreground">Sau khi sửa</dt>
+                <dd>{debug.corrected_query}</dd>
+              </>
+            ) : null}
+            <dt className="text-muted-foreground">Đã viết lại</dt>
+            <dd>{debug.rewritten_query || "—"}</dd>
+          </dl>
+        )}
+      </Step>
+      <Step
+        index={3}
+        stepKey="multi_query"
+        title={debug.query_decomposed ? "Tách ý" : "Tạo truy vấn"}
+        elapsed={timing("query_decomposition", "multi_query")}
+        skipped={blocked}
+      >
+        {blocked ? (
+          notRun
+        ) : queries.length > 1 ? (
+          <ul className="list-disc pl-5 text-sm">
+            {queries.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        ) : (
+          muted("Một truy vấn: câu đã viết lại.")
+        )}
+      </Step>
+      <Step index={4} stepKey="retrieve" title="Truy xuất (BM25 + vector)" elapsed={timing("retrieve")} skipped={blocked}>
+        {blocked ? (
+          notRun
+        ) : retrieved.length ? (
+          <>
+            {muted(`${retrieved.length} ứng viên, trộn thứ hạng BM25 và vector bằng RRF. Đây là danh sách trước xếp hạng lại.`)}
+            <div data-list="before">
+              <CandidateList chunks={retrieved} />
+            </div>
+          </>
+        ) : (
+          muted("Không tìm thấy đoạn nào.")
+        )}
+      </Step>
+      <Step index={5} stepKey="rerank" title="Xếp hạng lại" elapsed={timing("rerank")} skipped={blocked || !reranked}>
+        {blocked ? (
+          notRun
+        ) : selected.length ? (
+          <div className="space-y-2" data-list="after">
+            {muted(
+              reranked
+                ? `Chấm lại từng cặp câu hỏi và đoạn, giữ ${selected.length} đoạn đưa cho LLM. Nhãn cho biết hạng ở bước 4.`
+                : `Đang tắt xếp hạng lại; giữ ${selected.length} đoạn đầu đưa cho LLM.`
+            )}
+            <ChunkList chunks={selected} beforeRank={new Map(retrieved.map((chunk) => [chunkKey(chunk), chunk.rank]))} />
           </div>
-          <ul className="space-y-2">
-            {selected.map((chunk) => (
-              <ChunkRow
-                key={chunkKey(chunk)}
-                chunk={chunk}
-                before={retrieved.length ? { rank: beforeRank.get(chunkKey(chunk)) } : undefined}
-              />
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {retrieved.length ? (
-        <details className="group space-y-2" data-list="before">
-          <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
-            Trước xếp hạng lại: {retrieved.length} ứng viên (trộn BM25 + vector bằng RRF)
-          </summary>
-          <ul className="mt-2 space-y-2">
-            {retrieved.map((chunk) => (
-              <ChunkRow key={chunkKey(chunk)} chunk={chunk} />
-            ))}
-          </ul>
-        </details>
-      ) : null}
-    </>
+        ) : (
+          muted("Không có đoạn nào để xếp hạng.")
+        )}
+      </Step>
+      <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped={blocked}>
+        {blocked ? (
+          notRun
+        ) : confidence ? (
+          <>
+            <p className="text-sm">{REASON_COPY[confidence.reason] ?? `Lý do: ${confidence.reason}`}</p>
+            <SignalTable signals={confidence.signals} thresholds={confidence.thresholds} />
+          </>
+        ) : null}
+      </Step>
+      <AnswerStep index={7} result={result} generated={generated} />
+    </ol>
+  );
+}
+
+/** RAG cơ bản theo cùng khung 7 bước để đặt cạnh RAG cải tiến; bước nó không có hiện mờ. */
+function BasicSteps({ result }: { result: RetrievalTestResult }) {
+  const selected = result.retrieval_debug.selected_chunks ?? [];
+  const retrieve = (result.timings ?? []).find((item) => item.step === "retrieve");
+  const generated = result.answer !== undefined || result.answer_error !== undefined;
+  const absent = muted("Không có ở RAG cơ bản.");
+  return (
+    <ol className="list-none">
+      <Step index={1} stepKey="guardrail" title="Kiểm tra phạm vi" skipped>
+        {absent}
+      </Step>
+      <Step index={2} stepKey="query_rewrite" title="Sửa và viết lại câu" skipped>
+        {muted(`Giữ nguyên câu gốc: ${result.query}`)}
+      </Step>
+      <Step index={3} stepKey="multi_query" title="Tạo truy vấn" skipped>
+        {absent}
+      </Step>
+      <Step index={4} stepKey="retrieve" title="Truy xuất (vector)" elapsed={retrieve?.elapsed_ms}>
+        {selected.length ? (
+          <div className="space-y-2" data-list="basic">
+            {muted(`Nhúng câu gốc, lấy ${selected.length} đoạn gần nhất theo cosine và đưa thẳng cho LLM.`)}
+            <ChunkList chunks={selected} />
+          </div>
+        ) : (
+          muted("Không tìm thấy đoạn nào.")
+        )}
+      </Step>
+      <Step index={5} stepKey="rerank" title="Xếp hạng lại" skipped>
+        {absent}
+      </Step>
+      <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped>
+        {muted("Không có ở RAG cơ bản: luôn gọi LLM.")}
+      </Step>
+      <AnswerStep index={7} result={result} generated={generated} />
+    </ol>
   );
 }
 
@@ -324,9 +449,6 @@ function ResultCard({ pipeline, result, pending }: { pipeline: RetrievalPipeline
     );
   }
   const basic = pipeline === "basic";
-  const debug = result.retrieval_debug;
-  const blocked = debug.guardrail && debug.guardrail.allowed === false;
-  const confidence = debug.confidence;
   return (
     <Card className="min-w-0 py-4" data-pipeline={pipeline}>
       <CardHeader className="pb-1">
@@ -345,49 +467,25 @@ function ResultCard({ pipeline, result, pending }: { pipeline: RetrievalPipeline
             <span className="ml-auto text-sm tabular-nums text-muted-foreground">{seconds(result.total_ms)}</span>
           ) : null}
         </div>
-        {basic ? (
-          <p className="text-xs text-muted-foreground">
-            Câu giữ nguyên, nhúng rồi lấy top-k theo cosine. Không sửa câu, không BM25, không xếp hạng lại, không kiểm căn cứ.
-          </p>
-        ) : null}
       </CardHeader>
       <CardContent className="space-y-4">
-        {blocked ? (
-          <p className="text-sm">
-            Bị chặn ở bước kiểm tra phạm vi/chèn lệnh{debug.guardrail?.reason ? `: ${debug.guardrail.reason}` : ""}.
-          </p>
-        ) : confidence ? (
-          <>
-            <p className="text-sm">{REASON_COPY[confidence.reason] ?? `Lý do: ${confidence.reason}`}</p>
-            <SignalTable signals={confidence.signals} thresholds={confidence.thresholds} />
-          </>
+        {basic ? <BasicSteps result={result} /> : <ImprovedSteps result={result} />}
+        {result.total_ms !== undefined ? (
+          <Table>
+            <TableBody>
+              {result.retrieval_ms !== undefined ? (
+                <TableRow>
+                  <TableCell className="text-muted-foreground">Tổng truy xuất (bước 1–6)</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{ms(result.retrieval_ms)}</TableCell>
+                </TableRow>
+              ) : null}
+              <TableRow data-step="total">
+                <TableCell className="font-medium">Tổng thời gian phản hồi</TableCell>
+                <TableCell className="text-right font-medium tabular-nums">{ms(result.total_ms)}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
         ) : null}
-
-        {!basic && debug.rewritten_query ? (
-          <div className="space-y-1 text-sm">
-            {debug.query_corrected && debug.corrected_query ? (
-              <>
-                <div className="text-xs font-medium text-muted-foreground">Câu sau khi sửa</div>
-                <div>{debug.corrected_query}</div>
-              </>
-            ) : null}
-            <div className="text-xs font-medium text-muted-foreground">Câu đã viết lại</div>
-            <div>{debug.rewritten_query}</div>
-            {debug.retrieval_queries && debug.retrieval_queries.length > 1 ? (
-              <ul className="list-disc pl-5 text-muted-foreground">
-                {debug.retrieval_queries.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ) : null}
-
-        <AnswerBlock result={result} />
-
-        {result.timings?.length ? <TimingTable result={result} /> : null}
-
-        <ChunkSection result={result} />
       </CardContent>
     </Card>
   );
