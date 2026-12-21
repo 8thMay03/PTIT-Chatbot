@@ -167,6 +167,7 @@ from app.generation.llm import (
 )
 from app.generation.rag_chain import ANSWERED, ERROR, NO_CONTEXT, OUT_OF_SCOPE, UserContext, rag_chain
 from app.generation.refusal import is_refusal
+from app.generation.retrieval_trace import run_retrieval_test
 from app.guardrails import filter_safe_history, refusal_answer
 from app.ingestion import ingestion_pipeline
 from app.suggestions.answering import answer_once, no_context_answer_for, sources_with_document_info
@@ -807,23 +808,24 @@ def delete_model_profile(
 
 
 @router.post("/retrieval/test", dependencies=[Depends(require_admin)])
-def test_retrieval(request: RetrievalTestRequest) -> dict:
+def test_retrieval(
+    request: RetrievalTestRequest,
+    session_factory: Callable[[], Session] = Depends(get_session_factory),
+) -> dict:
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query must not be empty.")
     try:
-        result = rag_chain.retrieve_context(
+        return run_retrieval_test(
             request.query,
+            chain=rag_chain,
+            pipeline=request.pipeline,
             top_k=request.top_k or settings.retrieval_default_top_k,
             dataset_ids=request.dataset_ids,
+            generate=request.generate_answer,
+            no_context_for=lambda retrieval_debug: _no_context_answer_for(session_factory, retrieval_debug),
         )
     except EmbeddingUnavailableError as exc:
         raise _embedding_unavailable(exc) from exc
-    return {
-        "query": request.query,
-        "contexts": result.get("contexts", []),
-        "retrieval_debug": result.get("retrieval_debug", {}),
-        "strong_context": result.get("strong_context", False),
-    }
 
 
 @router.post("/ingest", response_model=IngestResponse, dependencies=[Depends(require_admin)])

@@ -221,9 +221,11 @@ export interface ParseJob {
   progress_message: string | null;
 }
 
-/** Đoạn được chọn của `POST /retrieval/test` (chỉ các trường màn Thử câu hỏi dùng). */
+/** Đoạn truy xuất của `POST /retrieval/test` (chỉ các trường màn Thử câu hỏi dùng). */
 export interface RetrievalTestChunk {
   rank: number;
+  chunk_id?: string;
+  parent_id?: string;
   document_id?: string;
   source_name?: string;
   section_path?: string;
@@ -231,6 +233,7 @@ export interface RetrievalTestChunk {
   text?: string;
   vector_score?: number;
   bm25_norm_score?: number;
+  bm25_folded_norm_score?: number;
   rerank_score?: number;
 }
 
@@ -241,12 +244,27 @@ export interface RetrievalGateThresholds {
   min_rerank_score: number | null;
 }
 
+/** `improved`: pipeline của chat với cấu hình đã lưu; `basic`: câu nguyên văn → top-k cosine → LLM. */
+export type RetrievalPipeline = "improved" | "basic";
+
+export interface RetrievalTestSource {
+  citation_id: number;
+  document_id?: string | null;
+  source_name: string;
+  section_path?: string | null;
+  locator?: string | null;
+}
+
 export interface RetrievalTestResult {
   query: string;
+  pipeline?: RetrievalPipeline;
   strong_context: boolean;
   retrieval_debug: {
     rewritten_query?: string;
+    corrected_query?: string;
+    query_corrected?: boolean;
     retrieval_queries?: string[];
+    retrieved_chunks?: RetrievalTestChunk[];
     selected_chunks?: RetrievalTestChunk[];
     confidence?: {
       reason: string;
@@ -255,6 +273,17 @@ export interface RetrievalTestResult {
     };
     guardrail?: { allowed: boolean; reason?: string };
   };
+  /** Thời gian từng bước truy xuất (ms), theo thứ tự chạy. */
+  timings?: Array<{ step: string; elapsed_ms: number }>;
+  retrieval_ms?: number;
+  /** Chỉ có khi gửi `generate_answer`. */
+  generate_ms?: number;
+  total_ms?: number;
+  answer?: string | null;
+  answer_status?: string | null;
+  answer_error?: string;
+  llm_called?: boolean;
+  sources?: RetrievalTestSource[];
 }
 
 /** Tài liệu bị bỏ qua trong một thao tác hàng loạt, kèm lý do hiển thị cho admin. */

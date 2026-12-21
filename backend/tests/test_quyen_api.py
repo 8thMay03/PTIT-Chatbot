@@ -1152,11 +1152,11 @@ def test_admin_feedback_date_filter_uses_vn_timezone(api_db, admin_client) -> No
 def test_retrieval_test_uses_default_top_k(api_db, admin_client, monkeypatch) -> None:
     seen: list[int] = []
 
-    def fake_retrieve(query, top_k, dataset_ids=None):
+    def fake_iter_retrieve(query, top_k, dataset_ids=None):
         seen.append(top_k)
-        return {"contexts": [], "retrieval_debug": {}, "strong_context": False}
+        yield {"result": {"contexts": [], "retrieval_debug": {}, "strong_context": False}}
 
-    monkeypatch.setattr(routes.rag_chain, "retrieve_context", fake_retrieve)
+    monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", fake_iter_retrieve)
     monkeypatch.setattr(settings, "retrieval_default_top_k", 6)
 
     assert admin_client.post("/api/retrieval/test", json={"query": "học phí"}).status_code == 200

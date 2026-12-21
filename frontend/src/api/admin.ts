@@ -28,6 +28,7 @@ import type {
   ProviderModelList,
   QueryReasoningEffort,
   Rating,
+  RetrievalPipeline,
   RetrievalTestResult,
   SkippedDocument,
   TuningConfig,
@@ -153,13 +154,25 @@ export const groups = {
 };
 
 export const retrieval = {
-  /** Chạy truy xuất với cấu hình đã lưu; `datasetIds` trống = mọi nhóm đang bật. */
-  test: (query: string, datasetIds?: string[], signal?: AbortSignal) =>
+  /**
+   * Chạy truy xuất (RAG cải tiến với cấu hình đã lưu, hoặc RAG cơ bản để so sánh); `datasetIds`
+   * trống = mọi nhóm đang bật; `generateAnswer` gọi thêm LLM để có câu trả lời và nguồn trích dẫn.
+   */
+  test: (
+    query: string,
+    options: { datasetIds?: string[]; pipeline?: RetrievalPipeline; generateAnswer?: boolean } = {},
+    signal?: AbortSignal
+  ) =>
     api<RetrievalTestResult>("retrieval/test", {
       method: "POST",
-      body: { query, ...(datasetIds?.length ? { dataset_ids: datasetIds } : {}) },
+      body: {
+        query,
+        ...(options.datasetIds?.length ? { dataset_ids: options.datasetIds } : {}),
+        ...(options.pipeline && options.pipeline !== "improved" ? { pipeline: options.pipeline } : {}),
+        ...(options.generateAnswer ? { generate_answer: true } : {}),
+      },
       signal,
-      timeout: 120_000,
+      timeout: 180_000,
     }),
 };
 
