@@ -33,6 +33,7 @@ ADMIN_ROUTE_TABLE = [
     ("POST", "/api/config/reset", {}),
     ("POST", "/api/config/test-llm", {"json": {"provider": "openai", "api_key": "sk-test"}}),
     ("POST", "/api/retrieval/test", {"json": {"query": "học phí"}}),
+    ("POST", "/api/retrieval/test/stream", {"json": {"query": "học phí"}}),
     ("POST", "/api/ingest", {}),
     ("POST", "/api/ingest/chunk", {}),
     ("GET", "/api/documents", {}),
@@ -130,8 +131,10 @@ def admin_route_mocks(monkeypatch):
     monkeypatch.setattr(routes, "list_documents", lambda session, dataset_id=None: [])
     monkeypatch.setattr(
         routes.rag_chain,
-        "retrieve_context",
-        lambda query, top_k=10, dataset_ids=None: {"contexts": [], "retrieval_debug": {}, "strong_context": False},
+        "iter_retrieve_context",
+        lambda query, top_k=10, dataset_ids=None, **_: iter(
+            [{"result": {"contexts": [], "retrieval_debug": {}, "strong_context": False}}]
+        ),
     )
     monkeypatch.setattr(
         routes.parse_jobs,

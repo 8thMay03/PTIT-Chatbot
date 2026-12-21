@@ -1,5 +1,6 @@
 """API GĐ3c theo Chương 2: CN01 mã SV + ứng dụng vỏ, CN03, CN04, CN06, CN07/CN08, CN09, CN13."""
 
+import json
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -1149,14 +1150,49 @@ def test_admin_feedback_date_filter_uses_vn_timezone(api_db, admin_client) -> No
     assert "Asia/Ho_Chi_Minh" in compiled and "timezone" in compiled
 
 
+def test_retrieval_test_stream_emits_ndjson_steps_then_result(api_db, admin_client, monkeypatch) -> None:
+    def fake_iter_retrieve(query, top_k, dataset_ids=None, **_):
+        yield {"step": "query_rewrite", "detail": {"rewritten_query": "học phí"}, "elapsed_ms": 5}
+        yield {"result": {"contexts": [], "retrieval_debug": {"confidence": {"reason": "no_context"}}, "strong_context": False}}
+
+    monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", fake_iter_retrieve)
+    monkeypatch.setattr(routes.embedding_runtime, "get", lambda: None)
+
+    response = admin_client.post("/api/retrieval/test/stream", json={"query": "học phí"})
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("application/x-ndjson")
+    events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert [event.get("step", event["type"]) for event in events] == ["query_rewrite", "gate", "result"]
+    assert events[0]["elapsed_ms"] == 5
+    assert events[-1]["strong_context"] is False
+    assert admin_client.post("/api/retrieval/test/stream", json={"query": "  "}).status_code == 400
+
+
+def test_retrieval_test_stream_reports_failure_as_error_event(api_db, admin_client, monkeypatch) -> None:
+    def broken_iter_retrieve(query, top_k, dataset_ids=None, **_):
+        yield {"step": "guardrail", "detail": {"allowed": True}, "elapsed_ms": 0}
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", broken_iter_retrieve)
+    monkeypatch.setattr(routes.embedding_runtime, "get", lambda: None)
+
+    response = admin_client.post("/api/retrieval/test/stream", json={"query": "học phí"})
+
+    events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert [event["type"] for event in events] == ["step", "error"]
+    assert "RuntimeError" in events[-1]["detail"]
+    assert "db down" not in events[-1]["detail"]
+
+
 def test_retrieval_test_uses_default_top_k(api_db, admin_client, monkeypatch) -> None:
     seen: list[int] = []
 
-    def fake_retrieve(query, top_k, dataset_ids=None):
+    def fake_iter_retrieve(query, top_k, dataset_ids=None, **_):
         seen.append(top_k)
-        return {"contexts": [], "retrieval_debug": {}, "strong_context": False}
+        yield {"result": {"contexts": [], "retrieval_debug": {}, "strong_context": False}}
 
-    monkeypatch.setattr(routes.rag_chain, "retrieve_context", fake_retrieve)
+    monkeypatch.setattr(routes.rag_chain, "iter_retrieve_context", fake_iter_retrieve)
     monkeypatch.setattr(settings, "retrieval_default_top_k", 6)
 
     assert admin_client.post("/api/retrieval/test", json={"query": "học phí"}).status_code == 200

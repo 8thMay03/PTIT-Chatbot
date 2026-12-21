@@ -1,5 +1,6 @@
 // API của trang quản trị: CN01 (admin), CN07 tài liệu, CN08 phiên bản, CN09 phản hồi, cấu hình mục 2.7.1.
-import { api } from "@/api/http";
+import { api, apiStream } from "@/api/http";
+import { parseNdjson } from "@/api/ndjson";
 import type {
   AdminSession,
   BulkDeleteResult,
@@ -28,7 +29,8 @@ import type {
   ProviderModelList,
   QueryReasoningEffort,
   Rating,
-  RetrievalTestResult,
+  RetrievalPipeline,
+  RetrievalTraceEvent,
   SkippedDocument,
   TuningConfig,
   TuningPayload,
@@ -153,14 +155,30 @@ export const groups = {
 };
 
 export const retrieval = {
-  /** Chạy truy xuất với cấu hình đã lưu; `datasetIds` trống = mọi nhóm đang bật. */
-  test: (query: string, datasetIds?: string[], signal?: AbortSignal) =>
-    api<RetrievalTestResult>("retrieval/test", {
+  /**
+   * Chạy thử một câu (RAG cải tiến với cấu hình đã lưu, hoặc RAG cơ bản để so sánh) và nhận từng
+   * bước ngay khi xong; `datasetIds` trống = mọi nhóm đang bật; `generateAnswer` gọi thêm LLM để có
+   * câu trả lời và nguồn trích dẫn.
+   */
+  testStream: async function* (
+    query: string,
+    options: { datasetIds?: string[]; pipeline?: RetrievalPipeline; generateAnswer?: boolean } = {},
+    signal?: AbortSignal
+  ): AsyncGenerator<RetrievalTraceEvent> {
+    const response = await apiStream("retrieval/test/stream", {
       method: "POST",
-      body: { query, ...(datasetIds?.length ? { dataset_ids: datasetIds } : {}) },
+      body: {
+        query,
+        ...(options.datasetIds?.length ? { dataset_ids: options.datasetIds } : {}),
+        ...(options.pipeline && options.pipeline !== "improved" ? { pipeline: options.pipeline } : {}),
+        ...(options.generateAnswer ? { generate_answer: true } : {}),
+      },
       signal,
-      timeout: 120_000,
-    }),
+      timeout: 0,
+    });
+    if (!response.body) throw new Error("Trình duyệt không hỗ trợ hiển thị dần.");
+    yield* parseNdjson<RetrievalTraceEvent>(response.body);
+  },
 };
 
 /** Bảo trì toàn kho: chia lại đoạn (đồng bộ, lâu) và nhúng lại vector (job nền). */

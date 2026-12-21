@@ -92,6 +92,10 @@ class RetrievalTestRequest(BaseModel):
     cross_language_search: str | None = None
     meta_data: str | None = None
     dataset_ids: list[str] | None = None
+    # Màn Thử câu hỏi: chạy RAG cải tiến (cấu hình đã lưu) hoặc RAG cơ bản (chỉ vector) để so sánh.
+    pipeline: Literal["improved", "basic"] = "improved"
+    # Gọi LLM sinh câu trả lời để xem nguồn trích dẫn và thời gian phản hồi trọn lượt.
+    generate_answer: bool = False
 
 
 class IngestResponse(BaseModel):

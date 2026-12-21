@@ -2,9 +2,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/errors";
-import type { RetrievalTestResult } from "@/api/types";
+import type { RetrievalTestResult, RetrievalTraceEvent } from "@/api/types";
 
-const mockRetrieval = { test: vi.fn() };
+const mockRetrieval = { testStream: vi.fn() };
 const mockGroups = { list: vi.fn() };
 
 vi.mock("@/api/admin", () => ({ retrieval: mockRetrieval, groups: mockGroups }));
@@ -49,6 +49,47 @@ function result(overrides: Partial<RetrievalTestResult> = {}): RetrievalTestResu
   };
 }
 
+async function* streamOf(...events: RetrievalTraceEvent[]): AsyncGenerator<RetrievalTraceEvent> {
+  for (const event of events) yield event;
+}
+
+/** Stream chỉ có event kết quả cuối, như backend chạy xong ngay. */
+function respondWith(value: RetrievalTestResult) {
+  mockRetrieval.testStream.mockImplementation(() => streamOf({ type: "result", ...value }));
+}
+
+/** Stream do test đẩy từng event để kiểm tra giao diện hiện dần. */
+function controlledStream() {
+  const queue: RetrievalTraceEvent[] = [];
+  let wake: (() => void) | null = null;
+  let closed = false;
+  async function* events(): AsyncGenerator<RetrievalTraceEvent> {
+    while (true) {
+      if (queue.length) {
+        yield queue.shift()!;
+        continue;
+      }
+      if (closed) return;
+      await new Promise<void>((resolve) => (wake = resolve));
+    }
+  }
+  const push = async (...items: RetrievalTraceEvent[]) => {
+    await act(async () => {
+      queue.push(...items);
+      wake?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  const close = async () => {
+    await act(async () => {
+      closed = true;
+      wake?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  return { events, push, close };
+}
+
 function setValue(el: HTMLTextAreaElement, value: string) {
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
@@ -90,12 +131,16 @@ describe("RetrievalTestTab", () => {
   });
 
   it("chạy thành công hiện Sẽ trả lời, bảng tín hiệu có ngưỡng, câu viết lại và đoạn được chọn", async () => {
-    mockRetrieval.test.mockResolvedValue(result());
+    respondWith(result());
 
     await run();
 
     await vi.waitFor(() => expect(container.querySelector('[data-verdict="answer"]')?.textContent).toBe("Sẽ trả lời"));
-    expect(mockRetrieval.test).toHaveBeenCalledWith("học phí", undefined, expect.any(AbortSignal));
+    expect(mockRetrieval.testStream).toHaveBeenCalledWith(
+      "học phí",
+      { datasetIds: undefined, pipeline: "improved", generateAnswer: false },
+      expect.any(AbortSignal)
+    );
     expect(container.textContent).toContain("Mọi tín hiệu đang dùng đều đạt ngưỡng");
     const bm25Row = container.querySelector('[data-signal="bm25_norm"]')!;
     expect(bm25Row.textContent).toContain("0.80");
@@ -106,13 +151,77 @@ describe("RetrievalTestTab", () => {
     expect(container.textContent).toContain("Quy định học phí");
     expect(container.textContent).toContain("Học phí một tín chỉ là 650.000 đồng.");
 
-    const link = container.querySelector<HTMLAnchorElement>('a[href="/admin/documents/d1"]')!;
-    act(() => link.click());
+  });
+
+  it("bấm thẻ đoạn mở khung chi tiết có toàn văn, điểm số, vị trí và nút mở tài liệu", async () => {
+    const base = result();
+    respondWith(
+      result({
+        retrieval_debug: {
+          ...base.retrieval_debug,
+          retrieved_chunks: [
+            { rank: 1, chunk_id: "c9", source_name: "Sổ tay" },
+            { rank: 2, chunk_id: "c1", parent_id: "p1", source_name: "Quy định học phí" },
+          ],
+          selected_chunks: [
+            {
+              rank: 1,
+              chunk_id: "c1",
+              parent_id: "p1",
+              document_id: "d1",
+              source_name: "Quy định học phí",
+              section_path: "Chương II > Điều 3",
+              chunk_index: 12,
+              evidence_text: "Học phí một tín chỉ là 650.000 đồng.",
+              text: "Điều 3. Mức học phí\n1. Học phí một tín chỉ là 650.000 đồng.\n2. Học phí học lại tính như học lần đầu.",
+              score: 0.97,
+              rrf_score: 0.016,
+              vector_score: 0.61,
+              bm25_score: 12.5,
+              bm25_norm_score: 0.8,
+              bm25_index: "folded",
+              rerank_score: 0.97,
+              is_official: true,
+            },
+          ],
+        },
+      })
+    );
+
+    await run();
+
+    const card = await vi.waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-list="after"] [data-chunk="p1"] button');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    await act(async () => {
+      card.click();
+    });
+
+    const sheet = await vi.waitFor(() => {
+      const el = document.body.querySelector('[data-chunk-detail="p1"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(sheet.textContent).toContain("RAG cải tiến · bước 5, sau xếp hạng lại");
+    expect(sheet.querySelector("[data-move='up']")!.textContent).toContain("từ #2");
+    expect(sheet.textContent).toContain("Văn bản chính thức");
+    expect(sheet.querySelector("[data-chunk-evidence]")!.textContent).toBe("Học phí một tín chỉ là 650.000 đồng.");
+    expect(sheet.querySelector("[data-chunk-text]")!.textContent).toContain("2. Học phí học lại tính như học lần đầu.");
+    expect(sheet.textContent).toContain("Chương II > Điều 3");
+    expect(sheet.textContent).toContain("12.500");
+    expect(sheet.textContent).toContain("bỏ dấu");
+
+    const open = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "Mở tài liệu")!;
+    await act(async () => {
+      open.click();
+    });
     expect(window.location.pathname).toBe("/admin/documents/d1");
   });
 
   it("strong_context=false kèm below_vector hiện Sẽ từ chối và câu lý do", async () => {
-    mockRetrieval.test.mockResolvedValue(
+    respondWith(
       result({
         strong_context: false,
         retrieval_debug: {
@@ -134,7 +243,7 @@ describe("RetrievalTestTab", () => {
   });
 
   it("guardrail chặn hiện bước bị chặn và lý do, không có bảng tín hiệu", async () => {
-    mockRetrieval.test.mockResolvedValue({
+    respondWith({
       query: "thời tiết hôm nay",
       strong_context: false,
       retrieval_debug: { guardrail: { allowed: false, reason: "out_of_scope" }, selected_chunks: [] },
@@ -143,13 +252,14 @@ describe("RetrievalTestTab", () => {
     await run();
 
     await vi.waitFor(() => expect(container.textContent).toContain("Bị chặn ở bước kiểm tra phạm vi/chèn lệnh: out_of_scope"));
-    expect(container.querySelector("table")).toBeNull();
+    expect(container.querySelector("[data-signal]")).toBeNull();
   });
 
   it("lỗi 503 hiện nguyên văn thông điệp của backend", async () => {
-    mockRetrieval.test.mockRejectedValue(
-      new ApiError({ status: 503, detail: "Mô hình nhúng chưa sẵn sàng: thiếu khóa API." })
-    );
+    mockRetrieval.testStream.mockImplementation(async function* () {
+      yield* [];
+      throw new ApiError({ status: 503, detail: "Mô hình nhúng chưa sẵn sàng: thiếu khóa API." });
+    });
 
     await run();
 
@@ -162,8 +272,244 @@ describe("RetrievalTestTab", () => {
     expect(alert.textContent).not.toContain("quá tải");
   });
 
+  const choose = async (label: string, optionText: string) => {
+    const trigger = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    const option = await vi.waitFor(() => {
+      const found = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (el) => el.textContent?.trim() === optionText
+      );
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await act(async () => {
+      option.click();
+    });
+  };
+
+  it("hiện danh sách trước/sau xếp hạng lại kèm hạng cũ và bảng thời gian từng bước", async () => {
+    const base = result();
+    respondWith(
+      result({
+        pipeline: "improved",
+        retrieval_debug: {
+          ...base.retrieval_debug,
+          retrieved_chunks: [
+            { rank: 1, chunk_id: "x", source_name: "Sổ tay BHYT", evidence_text: "Bảo hiểm y tế" },
+            { rank: 2, chunk_id: "y", source_name: "Lịch học", evidence_text: "Thời khóa biểu" },
+            { rank: 3, chunk_id: "a", source_name: "Quy chế", evidence_text: "Điều 36" },
+          ],
+          selected_chunks: [
+            { rank: 1, chunk_id: "a", source_name: "Quy chế", evidence_text: "Điều 36", rerank_score: 0.97 },
+            { rank: 2, chunk_id: "x", source_name: "Sổ tay BHYT", evidence_text: "Bảo hiểm y tế", rerank_score: 0.1 },
+          ],
+        },
+        timings: [
+          { step: "query_rewrite", elapsed_ms: 4400 },
+          { step: "retrieve", elapsed_ms: 320 },
+          { step: "rerank", elapsed_ms: 900 },
+        ],
+        retrieval_ms: 5620,
+        total_ms: 5620,
+      })
+    );
+
+    await run();
+
+    const after = await vi.waitFor(() => {
+      const el = container.querySelector('[data-list="after"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(after.textContent).toContain("giữ 2 đoạn đưa cho LLM");
+    expect(after.querySelector('[data-chunk="a"] [data-move="up"]')!.textContent).toContain("từ #3");
+    expect(after.querySelector('[data-chunk="x"] [data-move="down"]')!.textContent).toContain("từ #1");
+    expect(container.querySelector('[data-step="retrieve"]')!.textContent).toContain("3 ứng viên");
+    expect(container.querySelector('[data-step="retrieve"] [data-list="before"]')!.querySelectorAll("[data-chunk]")).toHaveLength(3);
+    // Thẻ kết quả đi đúng thứ tự pipeline, mỗi bước mang thời gian của chính nó.
+    const steps = [...container.querySelectorAll('[data-pipeline="improved"] [data-step]')].map((el) => el.getAttribute("data-step"));
+    expect(steps).toEqual(["guardrail", "query_rewrite", "multi_query", "retrieve", "rerank", "gate", "generate", "total"]);
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toMatch(/4[.,]400 ms/);
+    expect(container.querySelector('[data-step="rerank"] [data-list="after"]')).not.toBeNull();
+    expect(container.querySelector('[data-step="gate"] [data-signal="rerank"]')).not.toBeNull();
+    expect(container.querySelector('[data-step="generate"]')!.textContent).toContain("Chưa bật Sinh câu trả lời.");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toContain("Sửa và viết lại câu");
+    expect(container.querySelector('[data-step="retrieve"]')!.textContent).toContain("Truy xuất (BM25 + vector)");
+    expect(container.querySelector('[data-step="total"]')!.textContent).toMatch(/5[.,]620 ms/);
+  });
+
+  it("so sánh chạy RAG cơ bản rồi RAG cải tiến, có câu trả lời và nguồn trích dẫn", async () => {
+    mockRetrieval.testStream.mockImplementation((_query: string, options: { pipeline: string }) =>
+      streamOf({
+        type: "result",
+        ...(options.pipeline === "basic"
+        ? result({
+            pipeline: "basic",
+            retrieval_debug: { selected_chunks: [{ rank: 1, chunk_id: "x", source_name: "Sổ tay BHYT" }] },
+            timings: [{ step: "retrieve", elapsed_ms: 300 }],
+            retrieval_ms: 300,
+            generate_ms: 1000,
+            total_ms: 1300,
+            llm_called: true,
+            answer: "Chưa tìm thấy thông tin.",
+            answer_status: "unchecked",
+            sources: [{ citation_id: 1, source_name: "Sổ tay BHYT" }],
+          })
+        : result({
+            pipeline: "improved",
+            answer: "Học phí là 650.000 đồng [1].",
+            answer_status: "answered",
+            llm_called: true,
+            sources: [{ citation_id: 1, document_id: "d1", source_name: "Quy định học phí", locator: "Điều 3" }],
+          })),
+      })
+    );
+    await choose("Cách chạy", "So sánh cơ bản và cải tiến");
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[role="switch"]')!.click();
+    });
+
+    await run();
+
+    await vi.waitFor(() => expect(container.querySelector('[data-pipeline="improved"] [data-answer]')).not.toBeNull());
+    expect(mockRetrieval.testStream.mock.calls.map((call) => call[1])).toEqual([
+      { datasetIds: undefined, pipeline: "basic", generateAnswer: true },
+      { datasetIds: undefined, pipeline: "improved", generateAnswer: true },
+    ]);
+    const basic = container.querySelector('[data-pipeline="basic"]')!;
+    expect(basic.querySelector('[data-verdict="always"]')).not.toBeNull();
+    expect(basic.querySelector('[data-step="retrieve"]')!.textContent).toContain("lấy 1 đoạn gần nhất theo cosine");
+    expect([...basic.querySelectorAll("[data-step]")].map((el) => el.getAttribute("data-step"))).toEqual([
+      "guardrail",
+      "query_rewrite",
+      "multi_query",
+      "retrieve",
+      "rerank",
+      "gate",
+      "generate",
+      "total",
+    ]);
+    expect(basic.querySelector('[data-step="rerank"]')!.textContent).toContain("Không có ở RAG cơ bản.");
+    expect(basic.querySelector('[data-answer-status="unchecked"]')!.textContent).toBe("Trả lời, không kiểm trích dẫn");
+    expect(basic.querySelector('[data-step="retrieve"]')!.textContent).toContain("Truy xuất (vector)");
+    expect(basic.querySelector('[data-step="generate"]')!.textContent).toContain("Sinh câu trả lời (LLM)");
+    const improved = container.querySelector('[data-pipeline="improved"]')!;
+    expect(improved.querySelector("[data-answer]")!.textContent).toContain("Học phí là 650.000 đồng [1].");
+    expect(improved.querySelector("[data-answer]")!.textContent).toContain("Điều 3");
+  });
+
+  it("bước truy xuất hiện 5 ứng viên đầu, bấm mới hiện đủ", async () => {
+    const base = result();
+    const retrieved = Array.from({ length: 7 }, (_, index) => ({ rank: index + 1, chunk_id: `c${index}`, source_name: `Văn bản ${index}` }));
+    respondWith(result({ retrieval_debug: { ...base.retrieval_debug, retrieved_chunks: retrieved } }));
+
+    await run();
+
+    const before = await vi.waitFor(() => {
+      const el = container.querySelector('[data-list="before"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(before.querySelectorAll("[data-chunk]")).toHaveLength(5);
+    const more = [...before.querySelectorAll("button")].find((b) => b.textContent === "Hiện đủ 7 ứng viên")!;
+    act(() => more.click());
+    expect(before.querySelectorAll("[data-chunk]")).toHaveLength(7);
+  });
+
+  it("hiện dần từng bước theo event của stream, bước kế tiếp đang chạy, bước sau đang chờ", async () => {
+    const stream = controlledStream();
+    mockRetrieval.testStream.mockImplementation(() => stream.events());
+    const phase = (step: string) => container.querySelector(`[data-pipeline="improved"] [data-step="${step}"]`)!.getAttribute("data-phase");
+
+    await run();
+    await vi.waitFor(() => expect(phase("guardrail")).toBe("running"));
+    expect(phase("retrieve")).toBe("waiting");
+    expect(container.querySelector('[data-verdict="running"]')).not.toBeNull();
+
+    await stream.push(
+      { type: "step", step: "guardrail", elapsed_ms: 0, detail: { allowed: true, reason: "passed" } },
+      { type: "step", step: "query_rewrite", elapsed_ms: 4400, detail: { rewritten_query: "học phí một tín chỉ" } }
+    );
+    expect(phase("guardrail")).toBe("done");
+    expect(phase("query_rewrite")).toBe("done");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toContain("học phí một tín chỉ");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toMatch(/4[.,]400 ms/);
+    expect(phase("multi_query")).toBe("running");
+    expect(phase("rerank")).toBe("waiting");
+
+    await stream.push(
+      { type: "step", step: "multi_query", elapsed_ms: 0, detail: { queries: ["học phí một tín chỉ"] } },
+      {
+        type: "step",
+        step: "retrieve",
+        elapsed_ms: 320,
+        detail: { retrieved_chunks: [{ rank: 1, chunk_id: "x", source_name: "Sổ tay" }, { rank: 2, chunk_id: "a", source_name: "Quy chế" }] },
+      }
+    );
+    expect(container.querySelector('[data-step="retrieve"] [data-list="before"]')!.querySelectorAll("[data-chunk]")).toHaveLength(2);
+    expect(phase("rerank")).toBe("running");
+
+    await stream.push({
+      type: "step",
+      step: "rerank",
+      elapsed_ms: 900,
+      detail: { selected_chunks: [{ rank: 1, chunk_id: "a", source_name: "Quy chế", rerank_score: 0.97 }] },
+    });
+    expect(container.querySelector('[data-step="rerank"] [data-chunk="a"] [data-move="up"]')!.textContent).toContain("từ #2");
+    expect(phase("gate")).toBe("running");
+    expect(container.querySelector('[data-verdict="running"]')).not.toBeNull();
+
+    await stream.push({ type: "step", step: "gate", detail: { strong_context: true, confidence: result().retrieval_debug.confidence } });
+    expect(container.querySelector('[data-verdict="answer"]')).not.toBeNull();
+    expect(container.querySelector('[data-step="gate"] [data-signal="bm25_norm"]')).not.toBeNull();
+
+    await stream.push({ type: "result", ...result({ total_ms: 1500, retrieval_ms: 1500 }) });
+    await stream.close();
+    expect(container.querySelector('[data-step="total"]')).not.toBeNull();
+    expect(container.querySelector('[data-phase="running"], [data-phase="waiting"]')).toBeNull();
+  });
+
+  it("event error dừng lượt, hiện lỗi và đánh dấu các bước chưa chạy", async () => {
+    mockRetrieval.testStream.mockImplementation(() =>
+      streamOf(
+        { type: "step", step: "guardrail", elapsed_ms: 0, detail: { allowed: true } },
+        { type: "error", detail: "Chạy thử bị lỗi (RuntimeError). Xem log máy chủ để biết chi tiết." }
+      )
+    );
+
+    await run();
+
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("Chạy thử bị lỗi (RuntimeError)"));
+    expect(container.querySelector('[data-step="guardrail"]')!.getAttribute("data-phase")).toBe("done");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.getAttribute("data-phase")).toBe("failed");
+    expect(container.querySelector('[data-step="query_rewrite"]')!.textContent).toContain("Không chạy do lỗi.");
+    expect(container.querySelector('[data-verdict="running"]')).toBeNull();
+  });
+
+  it("stream đứt trước event result thì báo kết nối bị ngắt", async () => {
+    mockRetrieval.testStream.mockImplementation(() =>
+      streamOf({ type: "step", step: "guardrail", elapsed_ms: 0, detail: { allowed: true } })
+    );
+
+    await run();
+
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("Kết nối bị ngắt trước khi chạy xong."));
+  });
+
+  it("LLM lỗi vẫn giữ vết truy xuất và hiện thông điệp lỗi", async () => {
+    respondWith(result({ answer: null, answer_error: "RuntimeError: upstream down" }));
+
+    await run();
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Mô hình ngôn ngữ lỗi khi sinh câu trả lời"));
+    expect(container.textContent).toContain("Quy định học phí");
+  });
+
   it("chọn một nhóm thì gửi dataset_ids của nhóm đó", async () => {
-    mockRetrieval.test.mockResolvedValue(result());
+    respondWith(result());
     const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Nhóm tri thức"]')!;
     await act(async () => {
       trigger.focus();
@@ -182,7 +528,11 @@ describe("RetrievalTestTab", () => {
 
     await run();
 
-    await vi.waitFor(() => expect(mockRetrieval.test).toHaveBeenCalled());
-    expect(mockRetrieval.test).toHaveBeenCalledWith("học phí", ["g1"], expect.any(AbortSignal));
+    await vi.waitFor(() => expect(mockRetrieval.testStream).toHaveBeenCalled());
+    expect(mockRetrieval.testStream).toHaveBeenCalledWith(
+      "học phí",
+      expect.objectContaining({ datasetIds: ["g1"] }),
+      expect.any(AbortSignal)
+    );
   });
 });

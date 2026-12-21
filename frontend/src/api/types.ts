@@ -221,17 +221,35 @@ export interface ParseJob {
   progress_message: string | null;
 }
 
-/** Đoạn được chọn của `POST /retrieval/test` (chỉ các trường màn Thử câu hỏi dùng). */
+/** Đoạn trong vết của `POST /retrieval/test` (chỉ các trường màn Thử câu hỏi dùng). */
 export interface RetrievalTestChunk {
   rank: number;
+  chunk_id?: string;
+  parent_id?: string;
   document_id?: string;
   source_name?: string;
+  heading?: string;
   section_path?: string;
+  chunk_index?: number;
+  parent_index?: number;
+  child_index?: number;
+  matched_child_count?: number;
+  /** Đoạn con khớp câu hỏi; `text` là đoạn cha (hoặc chính đoạn) đưa cho LLM. */
   evidence_text?: string;
   text?: string;
+  /** Điểm xếp thứ hạng của danh sách chứa đoạn: RRF trước xếp hạng lại, điểm reranker sau đó. */
+  score?: number;
+  rrf_score?: number;
   vector_score?: number;
+  bm25_score?: number;
   bm25_norm_score?: number;
+  bm25_folded_norm_score?: number;
+  /** Chỉ mục BM25 quyết định thứ hạng: `accented` hoặc `folded`. */
+  bm25_index?: string;
   rerank_score?: number;
+  query_hits?: number;
+  audience_match?: string;
+  is_official?: boolean;
 }
 
 export interface RetrievalGateThresholds {
@@ -241,12 +259,30 @@ export interface RetrievalGateThresholds {
   min_rerank_score: number | null;
 }
 
+/** `improved`: pipeline của chat với cấu hình đã lưu; `basic`: câu nguyên văn → top-k cosine → LLM. */
+export type RetrievalPipeline = "improved" | "basic";
+
+export interface RetrievalTestSource {
+  citation_id: number;
+  document_id?: string | null;
+  source_name: string;
+  section_path?: string | null;
+  locator?: string | null;
+}
+
 export interface RetrievalTestResult {
   query: string;
+  pipeline?: RetrievalPipeline;
   strong_context: boolean;
   retrieval_debug: {
+    original_query?: string;
     rewritten_query?: string;
+    corrected_query?: string;
+    query_corrected?: boolean;
     retrieval_queries?: string[];
+    query_decomposed?: boolean;
+    sub_queries?: string[];
+    retrieved_chunks?: RetrievalTestChunk[];
     selected_chunks?: RetrievalTestChunk[];
     confidence?: {
       reason: string;
@@ -255,7 +291,24 @@ export interface RetrievalTestResult {
     };
     guardrail?: { allowed: boolean; reason?: string };
   };
+  /** Thời gian từng bước truy xuất (ms), theo thứ tự chạy. */
+  timings?: Array<{ step: string; elapsed_ms: number }>;
+  retrieval_ms?: number;
+  /** Chỉ có khi gửi `generate_answer`. */
+  generate_ms?: number;
+  total_ms?: number;
+  answer?: string | null;
+  answer_status?: string | null;
+  answer_error?: string;
+  llm_called?: boolean;
+  sources?: RetrievalTestSource[];
 }
+
+/** Một dòng NDJSON của `POST /retrieval/test/stream`: từng bước theo thứ tự pipeline, rồi kết quả hoặc lỗi. */
+export type RetrievalTraceEvent =
+  | { type: "step"; step: string; elapsed_ms?: number; detail?: Record<string, unknown> }
+  | ({ type: "result" } & RetrievalTestResult)
+  | { type: "error"; detail: string };
 
 /** Tài liệu bị bỏ qua trong một thao tác hàng loạt, kèm lý do hiển thị cho admin. */
 export interface SkippedDocument {

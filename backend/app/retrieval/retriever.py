@@ -50,10 +50,12 @@ class Retriever:
         top_k: int = 4,
         dataset_ids: list[str] | None = None,
         audience: AudienceTarget | None = None,
+        mode: str | None = None,
     ) -> list[dict]:
         candidate_count = max(top_k, top_k * settings.hybrid_candidate_multiplier)
-        # RETRIEVAL_MODE (Bảng 2.25): vector | bm25 | hybrid; nhánh bị tắt trả rỗng.
-        mode = settings.retrieval_mode
+        # RETRIEVAL_MODE (Bảng 2.25): vector | bm25 | hybrid; nhánh bị tắt trả rỗng. ``mode`` ghi
+        # đè cho riêng lượt này (RAG cơ bản ở màn Thử câu hỏi), không đổi cấu hình dùng chung.
+        mode = mode or settings.retrieval_mode
         vector_results: list[dict] = []
         keyword_results: list[dict] = []
         if mode != "bm25":

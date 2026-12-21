@@ -10,9 +10,9 @@ import {
 } from "@/apps/chat/lib/smoothText";
 
 const START_MIN_CHARS = 12;
-const START_WAIT_MS = 150;
+const START_WAIT_MS = 100;
 const MIN_STEP_CHARS = 5;
-const MAX_STEP_WAIT_MS = 105;
+const MAX_STEP_WAIT_MS = 70;
 
 function commonPrefixLength(a: string, b: string): number {
   const limit = Math.min(a.length, b.length);

@@ -1,20 +1,42 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Loader2, Play } from "lucide-react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, Loader2, Play } from "lucide-react";
 import { ErrorAlert } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { retrieval as retrievalApi } from "@/api/admin";
 import { errorMessage, isAbortError } from "@/api/errors";
-import type { RetrievalGateThresholds, RetrievalTestChunk, RetrievalTestResult } from "@/api/types";
+import type {
+  RetrievalGateThresholds,
+  RetrievalPipeline,
+  RetrievalTestChunk,
+  RetrievalTestResult,
+  RetrievalTestSource,
+  RetrievalTraceEvent,
+} from "@/api/types";
 import { useGroups } from "@/apps/admin/hooks/useGroups";
 import { navigate, paths } from "@/apps/admin/lib/nav";
 
 const ALL_GROUPS = "__all__";
+
+type RunMode = RetrievalPipeline | "compare";
+
+const RUN_MODES: Array<{ value: RunMode; label: string }> = [
+  { value: "improved", label: "RAG cải tiến (cấu hình đã lưu)" },
+  { value: "basic", label: "RAG cơ bản (chỉ vector)" },
+  { value: "compare", label: "So sánh cơ bản và cải tiến" },
+];
+
+const PIPELINE_TITLE: Record<RetrievalPipeline, string> = {
+  improved: "RAG cải tiến",
+  basic: "RAG cơ bản",
+};
 
 const REASON_COPY: Record<string, string> = {
   passed: "Mọi tín hiệu đang dùng đều đạt ngưỡng nên chatbot sẽ gọi mô hình trả lời.",
@@ -33,7 +55,18 @@ const SIGNALS: Array<{ key: string; label: string; threshold: keyof RetrievalGat
   { key: "rerank", label: "Điểm xếp hạng lại", threshold: "min_rerank_score" },
 ];
 
-const score = (value: number | null | undefined) => (value === null || value === undefined ? "—" : value.toFixed(2));
+const ANSWER_STATUS: Record<string, { label: string; tone: "default" | "destructive" | "outline" }> = {
+  answered: { label: "Đã trả lời, trích dẫn hợp lệ", tone: "default" },
+  no_context: { label: "Từ chối: thiếu căn cứ", tone: "destructive" },
+  out_of_scope: { label: "Chặn: ngoài phạm vi", tone: "destructive" },
+  injection: { label: "Chặn: chèn lệnh", tone: "destructive" },
+  unchecked: { label: "Trả lời, không kiểm trích dẫn", tone: "outline" },
+};
+
+const score = (value: number | null | undefined) => (value === null || value === undefined ? "—" : value.toFixed(3));
+const ms = (value: number) => `${value.toLocaleString("vi-VN")} ms`;
+const seconds = (value: number) => `${(value / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} s`;
+const chunkKey = (chunk: RetrievalTestChunk) => chunk.parent_id ?? chunk.chunk_id ?? `rank-${chunk.rank}`;
 
 function SignalTable({ signals, thresholds }: { signals: Record<string, number | null>; thresholds: RetrievalGateThresholds }) {
   return (
@@ -70,54 +103,716 @@ function SignalTable({ signals, thresholds }: { signals: Record<string, number |
   );
 }
 
-function ChunkRow({ chunk }: { chunk: RetrievalTestChunk }) {
-  const excerpt = (chunk.evidence_text ?? chunk.text ?? "").replace(/\s+/g, " ").trim();
-  const name = chunk.source_name || "Văn bản";
+function MoveBadge({ before, after }: { before: number | undefined; after: number }) {
+  if (before === undefined) return <Badge variant="outline">mới</Badge>;
+  if (before === after) return <Badge variant="outline">giữ hạng</Badge>;
+  const up = before > after;
   return (
-    <li className="space-y-1 rounded-lg border p-3 text-sm">
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <Badge variant="outline">#{chunk.rank}</Badge>
-        {chunk.document_id ? (
-          <a
-            href={paths.document(chunk.document_id)}
-            className="font-medium text-primary hover:underline"
-            onClick={(event) => {
-              event.preventDefault();
-              navigate(paths.document(chunk.document_id!));
-            }}
-          >
-            {name}
-          </a>
-        ) : (
-          <span className="font-medium">{name}</span>
-        )}
-        {chunk.section_path ? <span className="text-muted-foreground">{chunk.section_path}</span> : null}
-      </div>
-      <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums">
-        <span>Từ khóa {score(chunk.bm25_norm_score)}</span>
-        <span>Ngữ nghĩa {score(chunk.vector_score)}</span>
-        <span>Xếp hạng lại {score(chunk.rerank_score)}</span>
-      </div>
-      {excerpt ? (
-        <p className="text-[13px] leading-relaxed text-foreground/80">
-          {excerpt.slice(0, 240)}
-          {excerpt.length > 240 ? "…" : ""}
-        </p>
-      ) : null}
+    <Badge variant={up ? "default" : "outline"} data-move={up ? "up" : "down"}>
+      {up ? <ArrowUp className="size-3" aria-hidden="true" /> : <ArrowDown className="size-3" aria-hidden="true" />}
+      từ #{before}
+    </Badge>
+  );
+}
+
+function DocumentLink({ documentId, name }: { documentId?: string | null; name: string }) {
+  if (!documentId) return <span className="font-medium">{name}</span>;
+  return (
+    <a
+      href={paths.document(documentId)}
+      className="font-medium text-primary hover:underline"
+      onClick={(event) => {
+        event.preventDefault();
+        navigate(paths.document(documentId));
+      }}
+    >
+      {name}
+    </a>
+  );
+}
+
+/** Đoạn được bấm để xem chi tiết, kèm danh sách nó nằm trong và hạng ở bước truy xuất (nếu có). */
+interface ChunkDetail {
+  chunk: RetrievalTestChunk;
+  stage: string;
+  before?: { rank: number | undefined };
+}
+
+const ChunkDetailContext = createContext<((detail: ChunkDetail) => void) | null>(null);
+
+function ChunkRow({ chunk, stage, before }: { chunk: RetrievalTestChunk; stage: string; before?: { rank: number | undefined } }) {
+  const openDetail = useContext(ChunkDetailContext);
+  const excerpt = (chunk.evidence_text ?? chunk.text ?? "").replace(/\s+/g, " ").trim();
+  return (
+    <li data-chunk={chunkKey(chunk)}>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => openDetail?.({ chunk, stage, before })}
+        className="block w-full space-y-1 rounded-lg border p-3 text-left text-sm transition-colors [overflow-wrap:anywhere] hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <Badge variant="outline">#{chunk.rank}</Badge>
+          {before ? <MoveBadge before={before.rank} after={chunk.rank} /> : null}
+          <span className="font-medium text-primary">{chunk.source_name || "Văn bản"}</span>
+          {chunk.section_path ? <span className="text-muted-foreground">{chunk.section_path}</span> : null}
+        </span>
+        <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums">
+          <span>Từ khóa {score(chunk.bm25_norm_score)}</span>
+          <span>Không dấu {score(chunk.bm25_folded_norm_score)}</span>
+          <span>Ngữ nghĩa {score(chunk.vector_score)}</span>
+          <span>Xếp hạng lại {score(chunk.rerank_score)}</span>
+        </span>
+        {excerpt ? (
+          <span className="block text-[13px] leading-relaxed text-foreground/80">
+            {excerpt.slice(0, 240)}
+            {excerpt.length > 240 ? "…" : ""}
+          </span>
+        ) : null}
+      </button>
     </li>
   );
 }
 
-/** Tab "Thử câu hỏi": chạy truy xuất với cấu hình đã lưu và cho biết chatbot sẽ trả lời hay từ chối. */
+const BM25_INDEX_LABEL: Record<string, string> = { accented: "có dấu", folded: "bỏ dấu" };
+const AUDIENCE_LABEL: Record<string, string> = {
+  match: "Đúng đối tượng",
+  general: "Áp dụng chung",
+  mismatch: "Khác đối tượng",
+};
+
+function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** Khung bên phải: toàn văn, vị trí và mọi điểm số của một đoạn trong vết. */
+function ChunkDetailSheet({ detail, onClose }: { detail: ChunkDetail | null; onClose: () => void }) {
+  const chunk = detail?.chunk;
+  const text = chunk?.text?.trim() ?? "";
+  const evidence = chunk?.evidence_text?.trim() ?? "";
+  const hasEvidence = evidence !== "" && evidence !== text;
+  const position: Array<[string, ReactNode]> = chunk
+    ? [
+        ["Mục", chunk.section_path],
+        ["Tiêu đề", chunk.heading],
+        ["Thứ tự đoạn", chunk.chunk_index],
+        ["Đoạn cha", chunk.parent_index],
+        ["Đoạn con", chunk.child_index],
+        ["Số đoạn con khớp", chunk.matched_child_count],
+        ["Mã đoạn", chunk.chunk_id],
+        ["Mã đoạn cha", chunk.parent_id],
+      ]
+    : [];
+  const scores: Array<[string, ReactNode]> = chunk
+    ? [
+        ["Điểm xếp thứ hạng ở danh sách này", score(chunk.score)],
+        ["Điểm RRF (trộn BM25 + vector)", score(chunk.rrf_score)],
+        ["Ngữ nghĩa (cosine)", score(chunk.vector_score)],
+        ["BM25 thô", score(chunk.bm25_score)],
+        ["Từ khóa (BM25 chuẩn hóa)", score(chunk.bm25_norm_score)],
+        ["Từ khóa không dấu", score(chunk.bm25_folded_norm_score)],
+        ["Chỉ mục BM25 quyết định", chunk.bm25_index ? (BM25_INDEX_LABEL[chunk.bm25_index] ?? chunk.bm25_index) : "—"],
+        ["Xếp hạng lại", score(chunk.rerank_score)],
+        ["Số truy vấn tìm thấy đoạn", chunk.query_hits ?? "—"],
+      ]
+    : [];
+  return (
+    <Sheet open={detail !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-xl" data-chunk-detail={chunk ? chunkKey(chunk) : undefined}>
+        {chunk && detail ? (
+          <>
+            <SheetHeader>
+              <SheetTitle className="pr-6 [overflow-wrap:anywhere]">{chunk.source_name || "Văn bản"}</SheetTitle>
+              <SheetDescription>{detail.stage}</SheetDescription>
+            </SheetHeader>
+            <div className="space-y-5 px-4 pb-6 text-sm [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">Hạng #{chunk.rank}</Badge>
+                {detail.before ? <MoveBadge before={detail.before.rank} after={chunk.rank} /> : null}
+                {chunk.is_official ? <Badge variant="secondary">Văn bản chính thức</Badge> : null}
+                {chunk.audience_match ? (
+                  <Badge variant="secondary">{AUDIENCE_LABEL[chunk.audience_match] ?? chunk.audience_match}</Badge>
+                ) : null}
+                {chunk.document_id ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="ml-auto"
+                    onClick={() => {
+                      onClose();
+                      navigate(paths.document(chunk.document_id!));
+                    }}
+                  >
+                    Mở tài liệu
+                  </Button>
+                ) : null}
+              </div>
+
+              <DetailSection title="Điểm số">
+                <Table>
+                  <TableBody>
+                    {scores.map(([label, value]) => (
+                      <TableRow key={label}>
+                        <TableCell className="whitespace-normal">{label}</TableCell>
+                        <TableCell className="text-right tabular-nums">{value}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </DetailSection>
+
+              <DetailSection title="Vị trí trong tài liệu">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                  {position
+                    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+                    .map(([label, value]) => (
+                      <div key={label} className="contents">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="tabular-nums">{value}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </DetailSection>
+
+              {hasEvidence ? (
+                <DetailSection title="Đoạn con khớp với câu hỏi">
+                  <p className="whitespace-pre-wrap rounded-lg border bg-muted/30 p-3 leading-relaxed" data-chunk-evidence="">
+                    {evidence}
+                  </p>
+                </DetailSection>
+              ) : null}
+
+              <DetailSection title={hasEvidence ? "Toàn văn đoạn cha đưa cho LLM" : "Toàn văn đoạn đưa cho LLM"}>
+                <p className="whitespace-pre-wrap rounded-lg border p-3 leading-relaxed" data-chunk-text="">
+                  {text || evidence || "—"}
+                </p>
+              </DetailSection>
+            </div>
+          </>
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function SourceList({ sources }: { sources: RetrievalTestSource[] }) {
+  return (
+    <ol className="space-y-1 text-sm [overflow-wrap:anywhere]">
+      {sources.map((source) => (
+        <li key={source.citation_id} className="flex flex-wrap gap-x-2">
+          <span className="tabular-nums text-muted-foreground">[{source.citation_id}]</span>
+          <DocumentLink documentId={source.document_id} name={source.source_name} />
+          {source.locator || source.section_path ? (
+            <span className="text-muted-foreground">{source.locator || source.section_path}</span>
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function AnswerBlock({ result }: { result: RetrievalTestResult }) {
+  if (result.answer_error) {
+    return <ErrorAlert message={`Mô hình ngôn ngữ lỗi khi sinh câu trả lời: ${result.answer_error}`} />;
+  }
+  if (result.answer === undefined || result.answer === null) return null;
+  const status = result.answer_status ? ANSWER_STATUS[result.answer_status] : undefined;
+  const sources = result.sources ?? [];
+  return (
+    <div className="space-y-2 rounded-lg border bg-muted/30 p-3" data-answer="">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Câu trả lời</span>
+        {status ? (
+          <Badge variant={status.tone} data-answer-status={result.answer_status}>
+            {status.label}
+          </Badge>
+        ) : null}
+      </div>
+      <p className="whitespace-pre-wrap text-sm leading-relaxed">{result.answer}</p>
+      <div className="space-y-1">
+        <div className="text-xs font-medium text-muted-foreground">Nguồn trích dẫn ({sources.length})</div>
+        {sources.length ? (
+          <SourceList sources={sources} />
+        ) : (
+          <p className="text-sm text-muted-foreground">Không kèm nguồn.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Số ứng viên trước xếp hạng lại hiện sẵn; phần còn lại mở bằng nút. */
+const CANDIDATE_PREVIEW = 5;
+
+function ChunkList({
+  chunks,
+  stage,
+  beforeRank,
+}: {
+  chunks: RetrievalTestChunk[];
+  stage: string;
+  beforeRank?: Map<string, number>;
+}) {
+  return (
+    <ul className="space-y-2">
+      {chunks.map((chunk) => (
+        <ChunkRow
+          key={chunkKey(chunk)}
+          chunk={chunk}
+          stage={stage}
+          before={beforeRank ? { rank: beforeRank.get(chunkKey(chunk)) } : undefined}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function CandidateList({ chunks }: { chunks: RetrievalTestChunk[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? chunks : chunks.slice(0, CANDIDATE_PREVIEW);
+  return (
+    <div className="space-y-2">
+      <ChunkList chunks={shown} stage="RAG cải tiến · bước 4, trước xếp hạng lại" />
+      {chunks.length > CANDIDATE_PREVIEW ? (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? `Thu gọn về ${CANDIDATE_PREVIEW} ứng viên đầu` : `Hiện đủ ${chunks.length} ứng viên`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+const muted = (text: string) => <p className="text-sm text-muted-foreground">{text}</p>;
+
+/**
+ * Tiến độ khi đang nhận stream: thứ tự bước sẽ chạy và các bước đã xong. Kết quả cuối tới thì bỏ
+ * tiến độ; `failed` khi stream báo lỗi hoặc đứt giữa chừng.
+ */
+interface Progress {
+  order: string[];
+  done: ReadonlySet<string>;
+  failed: boolean;
+}
+
+interface Run {
+  result: RetrievalTestResult;
+  progress?: Progress;
+}
+
+type StepPhase = "running" | "waiting" | "failed";
+
+const IMPROVED_ORDER = ["guardrail", "query_rewrite", "multi_query", "retrieve", "rerank", "gate"];
+const BASIC_ORDER = ["retrieve"];
+
+function startRun(query: string, pipeline: RetrievalPipeline, generate: boolean): Run {
+  const order = [...(pipeline === "basic" ? BASIC_ORDER : IMPROVED_ORDER), ...(generate ? ["generate"] : [])];
+  return {
+    result: { query, pipeline, strong_context: false, retrieval_debug: {}, timings: [] },
+    progress: { order, done: new Set(), failed: false },
+  };
+}
+
+/** Gộp một event của `/retrieval/test/stream` vào kết quả đang dựng dần. */
+function applyTraceEvent(run: Run, event: RetrievalTraceEvent): Run {
+  if (event.type === "result") {
+    const { type: _type, ...result } = event;
+    return { result: { ...result, pipeline: result.pipeline ?? run.result.pipeline } };
+  }
+  if (event.type !== "step" || !run.progress) return run;
+  const detail = event.detail ?? {};
+  const debug = { ...run.result.retrieval_debug };
+  let result: RetrievalTestResult = { ...run.result, retrieval_debug: debug };
+  if (event.elapsed_ms !== undefined && event.step !== "generate" && event.step !== "gate") {
+    result.timings = [...(result.timings ?? []), { step: event.step, elapsed_ms: event.elapsed_ms }];
+  }
+  switch (event.step) {
+    case "guardrail":
+      debug.guardrail = { allowed: detail.allowed !== false, reason: detail.reason as string | undefined };
+      break;
+    case "query_rewrite":
+      debug.rewritten_query = detail.rewritten_query as string | undefined;
+      debug.corrected_query = detail.corrected_query as string | undefined;
+      debug.query_corrected = detail.query_corrected === true;
+      break;
+    case "query_decomposition":
+      debug.query_decomposed = detail.decomposed === true;
+      debug.sub_queries = detail.sub_queries as string[] | undefined;
+      break;
+    case "multi_query":
+      debug.retrieval_queries = detail.queries as string[] | undefined;
+      break;
+    case "retrieve":
+      debug.retrieved_chunks = detail.retrieved_chunks as RetrievalTestChunk[] | undefined;
+      if (detail.selected_chunks) debug.selected_chunks = detail.selected_chunks as RetrievalTestChunk[];
+      break;
+    case "rerank":
+      debug.selected_chunks = detail.selected_chunks as RetrievalTestChunk[] | undefined;
+      break;
+    case "gate":
+      result.strong_context = detail.strong_context === true;
+      debug.confidence = detail.confidence as RetrievalTestResult["retrieval_debug"]["confidence"];
+      break;
+    case "generate":
+      result = { ...result, ...(detail as Partial<RetrievalTestResult>), generate_ms: event.elapsed_ms };
+      break;
+  }
+  return { result, progress: { ...run.progress, done: new Set([...run.progress.done, event.step]) } };
+}
+
+/** Pha hiển thị của một bước khi đang stream; `undefined` = đã có dữ liệu, hiện bình thường. */
+function stepPhase(progress: Progress | undefined, key: string): StepPhase | undefined {
+  if (!progress || !progress.order.includes(key) || progress.done.has(key)) return undefined;
+  if (progress.failed) return "failed";
+  return progress.order.find((item) => !progress.done.has(item)) === key ? "running" : "waiting";
+}
+
+/** Một bước của pipeline: số thứ tự, tên, thời gian của chính bước đó và nội dung vết. */
+function Step({
+  index,
+  stepKey,
+  title,
+  elapsed,
+  skipped = false,
+  phase,
+  children,
+}: {
+  index: number;
+  stepKey: string;
+  title: string;
+  elapsed?: number;
+  skipped?: boolean;
+  phase?: StepPhase;
+  children?: ReactNode;
+}) {
+  const dim = skipped || phase !== undefined;
+  let body: ReactNode = children;
+  if (phase === "running") {
+    body = (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        Đang chạy…
+      </p>
+    );
+  } else if (phase === "waiting") {
+    body = null;
+  } else if (phase === "failed") {
+    body = muted("Không chạy do lỗi.");
+  }
+  return (
+    <li className="group/step relative pb-5 pl-9 last:pb-0" data-step={stepKey} data-phase={phase ?? "done"}>
+      <span
+        aria-hidden="true"
+        className="absolute top-6 bottom-0 left-[11px] w-px bg-border group-last/step:hidden"
+      />
+      <span
+        className={`absolute top-0 left-0 flex size-6 items-center justify-center rounded-full border text-xs tabular-nums ${
+          dim ? "text-muted-foreground" : "border-primary bg-primary text-primary-foreground"
+        } ${phase === "running" ? "border-primary" : ""}`}
+      >
+        {index}
+      </span>
+      <div className="flex min-h-6 flex-wrap items-baseline gap-x-2">
+        <h3 className={`text-sm font-medium ${dim && phase !== "running" ? "text-muted-foreground" : ""}`}>{title}</h3>
+        {elapsed !== undefined && phase === undefined ? (
+          <span className="ml-auto text-xs tabular-nums text-muted-foreground">{ms(elapsed)}</span>
+        ) : null}
+      </div>
+      {body ? <div className="mt-2 space-y-3">{body}</div> : null}
+    </li>
+  );
+}
+
+function AnswerStep({ index, result, progress }: { index: number; result: RetrievalTestResult; progress?: Progress }) {
+  const generated = result.answer !== undefined || result.answer_error !== undefined;
+  const phase = stepPhase(progress, "generate");
+  const title = phase || !generated || result.llm_called ? "Sinh câu trả lời (LLM)" : "Sinh câu trả lời (không gọi LLM)";
+  return (
+    <Step index={index} stepKey="generate" title={title} elapsed={result.generate_ms} skipped={!generated} phase={phase}>
+      {generated ? <AnswerBlock result={result} /> : muted("Chưa bật Sinh câu trả lời.")}
+    </Step>
+  );
+}
+
+/** Vết của RAG cải tiến, đúng thứ tự pipeline trong ``RagChain.iter_retrieve_context`` rồi sinh câu trả lời. */
+function ImprovedSteps({ result, progress }: { result: RetrievalTestResult; progress?: Progress }) {
+  const debug = result.retrieval_debug;
+  const timing = (...steps: string[]) => {
+    const found = (result.timings ?? []).filter((item) => steps.includes(item.step));
+    return found.length ? found.reduce((sum, item) => sum + item.elapsed_ms, 0) : undefined;
+  };
+  const phase = (key: string) => stepPhase(progress, key);
+  const blocked = debug.guardrail?.allowed === false;
+  const selected = debug.selected_chunks ?? [];
+  const retrieved = debug.retrieved_chunks ?? [];
+  const reranked = selected.some((chunk) => chunk.rerank_score !== undefined && chunk.rerank_score !== null);
+  const queries = debug.sub_queries?.length ? debug.sub_queries : (debug.retrieval_queries ?? []);
+  const confidence = debug.confidence;
+  const notRun = muted("Không chạy vì câu hỏi bị chặn ở bước 1.");
+
+  return (
+    <ol className="list-none">
+      <Step index={1} stepKey="guardrail" title="Kiểm tra phạm vi" elapsed={timing("guardrail")} phase={phase("guardrail")}>
+        {blocked ? (
+          <p className="text-sm text-destructive">
+            Bị chặn ở bước kiểm tra phạm vi/chèn lệnh{debug.guardrail?.reason ? `: ${debug.guardrail.reason}` : ""}.
+          </p>
+        ) : (
+          muted(debug.guardrail?.reason === "disabled" ? "Đang tắt kiểm tra phạm vi." : "Trong phạm vi, cho đi tiếp.")
+        )}
+      </Step>
+      <Step
+        index={2}
+        stepKey="query_rewrite"
+        title="Sửa và viết lại câu"
+        elapsed={timing("query_rewrite")}
+        skipped={blocked}
+        phase={phase("query_rewrite")}
+      >
+        {blocked ? (
+          notRun
+        ) : (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+            <dt className="text-muted-foreground">Câu gốc</dt>
+            <dd>{debug.original_query ?? result.query}</dd>
+            {debug.query_corrected && debug.corrected_query ? (
+              <>
+                <dt className="text-muted-foreground">Sau khi sửa</dt>
+                <dd>{debug.corrected_query}</dd>
+              </>
+            ) : null}
+            <dt className="text-muted-foreground">Đã viết lại</dt>
+            <dd>{debug.rewritten_query || "—"}</dd>
+          </dl>
+        )}
+      </Step>
+      <Step
+        index={3}
+        stepKey="multi_query"
+        title={debug.query_decomposed ? "Tách ý" : "Tạo truy vấn"}
+        elapsed={timing("query_decomposition", "multi_query")}
+        skipped={blocked}
+        phase={phase("multi_query")}
+      >
+        {blocked ? (
+          notRun
+        ) : queries.length > 1 ? (
+          <ul className="list-disc pl-5 text-sm">
+            {queries.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        ) : (
+          muted("Một truy vấn: câu đã viết lại.")
+        )}
+      </Step>
+      <Step
+        index={4}
+        stepKey="retrieve"
+        title="Truy xuất (BM25 + vector)"
+        elapsed={timing("retrieve")}
+        skipped={blocked}
+        phase={phase("retrieve")}
+      >
+        {blocked ? (
+          notRun
+        ) : retrieved.length ? (
+          <>
+            {muted(`${retrieved.length} ứng viên, trộn thứ hạng BM25 và vector bằng RRF. Đây là danh sách trước xếp hạng lại.`)}
+            <div data-list="before">
+              <CandidateList chunks={retrieved} />
+            </div>
+          </>
+        ) : (
+          muted("Không tìm thấy đoạn nào.")
+        )}
+      </Step>
+      <Step
+        index={5}
+        stepKey="rerank"
+        title="Xếp hạng lại"
+        elapsed={timing("rerank")}
+        skipped={blocked || !reranked}
+        phase={phase("rerank")}
+      >
+        {blocked ? (
+          notRun
+        ) : selected.length ? (
+          <div className="space-y-2" data-list="after">
+            {muted(
+              reranked
+                ? `Chấm lại từng cặp câu hỏi và đoạn, giữ ${selected.length} đoạn đưa cho LLM. Nhãn cho biết hạng ở bước 4.`
+                : `Đang tắt xếp hạng lại; giữ ${selected.length} đoạn đầu đưa cho LLM.`
+            )}
+            <ChunkList
+              chunks={selected}
+              stage="RAG cải tiến · bước 5, sau xếp hạng lại"
+              beforeRank={new Map(retrieved.map((chunk) => [chunkKey(chunk), chunk.rank]))}
+            />
+          </div>
+        ) : (
+          muted("Không có đoạn nào để xếp hạng.")
+        )}
+      </Step>
+      <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped={blocked} phase={phase("gate")}>
+        {blocked ? (
+          notRun
+        ) : confidence ? (
+          <>
+            <p className="text-sm">{REASON_COPY[confidence.reason] ?? `Lý do: ${confidence.reason}`}</p>
+            <SignalTable signals={confidence.signals} thresholds={confidence.thresholds} />
+          </>
+        ) : null}
+      </Step>
+      <AnswerStep index={7} result={result} progress={progress} />
+    </ol>
+  );
+}
+
+/** RAG cơ bản theo cùng khung 7 bước để đặt cạnh RAG cải tiến; bước nó không có hiện mờ. */
+function BasicSteps({ result, progress }: { result: RetrievalTestResult; progress?: Progress }) {
+  const selected = result.retrieval_debug.selected_chunks ?? [];
+  const retrieve = (result.timings ?? []).find((item) => item.step === "retrieve");
+  const absent = muted("Không có ở RAG cơ bản.");
+  return (
+    <ol className="list-none">
+      <Step index={1} stepKey="guardrail" title="Kiểm tra phạm vi" skipped>
+        {absent}
+      </Step>
+      <Step index={2} stepKey="query_rewrite" title="Sửa và viết lại câu" skipped>
+        {muted(`Giữ nguyên câu gốc: ${result.query}`)}
+      </Step>
+      <Step index={3} stepKey="multi_query" title="Tạo truy vấn" skipped>
+        {absent}
+      </Step>
+      <Step
+        index={4}
+        stepKey="retrieve"
+        title="Truy xuất (vector)"
+        elapsed={retrieve?.elapsed_ms}
+        phase={stepPhase(progress, "retrieve")}
+      >
+        {selected.length ? (
+          <div className="space-y-2" data-list="basic">
+            {muted(`Nhúng câu gốc, lấy ${selected.length} đoạn gần nhất theo cosine và đưa thẳng cho LLM.`)}
+            <ChunkList chunks={selected} stage="RAG cơ bản · bước 4, truy xuất vector" />
+          </div>
+        ) : (
+          muted("Không tìm thấy đoạn nào.")
+        )}
+      </Step>
+      <Step index={5} stepKey="rerank" title="Xếp hạng lại" skipped>
+        {absent}
+      </Step>
+      <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped>
+        {muted("Không có ở RAG cơ bản: luôn gọi LLM.")}
+      </Step>
+      <AnswerStep index={7} result={result} progress={progress} />
+    </ol>
+  );
+}
+
+function VerdictBadge({ pipeline, run }: { pipeline: RetrievalPipeline; run: Run }) {
+  if (pipeline === "basic") {
+    return (
+      <Badge variant="outline" data-verdict="always">
+        Không có cổng, luôn gọi LLM
+      </Badge>
+    );
+  }
+  const { result, progress } = run;
+  // Chưa qua cổng thì chưa biết sẽ trả lời hay từ chối.
+  if (progress && !progress.done.has("gate")) {
+    return progress.failed ? null : (
+      <Badge variant="outline" data-verdict="running">
+        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+        Đang chạy
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant={result.strong_context ? "default" : "destructive"} data-verdict={result.strong_context ? "answer" : "refuse"}>
+      {result.strong_context ? "Sẽ trả lời" : "Sẽ từ chối"}
+    </Badge>
+  );
+}
+
+function ResultCard({ pipeline, run }: { pipeline: RetrievalPipeline; run?: Run }) {
+  const title = PIPELINE_TITLE[pipeline];
+  if (!run) {
+    return (
+      <Card className="py-4" data-pipeline={pipeline}>
+        <CardHeader className="pb-1">
+          <CardTitle className="text-sm font-medium">{title}</CardTitle>
+        </CardHeader>
+        <CardContent>{muted("Chờ lượt trước chạy xong.")}</CardContent>
+      </Card>
+    );
+  }
+  const { result, progress } = run;
+  return (
+    <Card className="min-w-0 py-4" data-pipeline={pipeline} aria-busy={progress && !progress.failed ? true : undefined}>
+      <CardHeader className="pb-1">
+        <div className="flex flex-wrap items-center gap-3">
+          <CardTitle className="text-sm font-medium">{title}</CardTitle>
+          <VerdictBadge pipeline={pipeline} run={run} />
+          {result.total_ms !== undefined ? (
+            <span className="ml-auto text-sm tabular-nums text-muted-foreground">{seconds(result.total_ms)}</span>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {pipeline === "basic" ? (
+          <BasicSteps result={result} progress={progress} />
+        ) : (
+          <ImprovedSteps result={result} progress={progress} />
+        )}
+        {result.total_ms !== undefined ? (
+          <Table>
+            <TableBody>
+              {result.retrieval_ms !== undefined ? (
+                <TableRow>
+                  <TableCell className="text-muted-foreground">Tổng truy xuất (bước 1–6)</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{ms(result.retrieval_ms)}</TableCell>
+                </TableRow>
+              ) : null}
+              <TableRow data-step="total">
+                <TableCell className="font-medium">Tổng thời gian phản hồi</TableCell>
+                <TableCell className="text-right font-medium tabular-nums">{ms(result.total_ms)}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Tab "Thử câu hỏi": chạy truy xuất với cấu hình đã lưu và cho biết chatbot sẽ trả lời hay từ chối.
+ * Có thể chạy RAG cơ bản trên cùng chỉ mục để so sánh, và sinh câu trả lời để xem nguồn trích dẫn
+ * cùng thời gian phản hồi trọn lượt. Kết quả hiện dần theo từng bước nhận được qua stream.
+ */
 export function RetrievalTestTab() {
   const { groups } = useGroups();
   const questionId = useId();
   const groupId = useId();
+  const modeId = useId();
+  const generateId = useId();
   const [question, setQuestion] = useState("");
   const [group, setGroup] = useState(ALL_GROUPS);
+  const [mode, setMode] = useState<RunMode>("improved");
+  const [generate, setGenerate] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<RetrievalTestResult | null>(null);
+  const [pipelines, setPipelines] = useState<RetrievalPipeline[]>([]);
+  const [runs, setRuns] = useState<Partial<Record<RetrievalPipeline, Run>>>({});
+  const [detail, setDetail] = useState<ChunkDetail | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
@@ -128,16 +823,53 @@ export function RetrievalTestTab() {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
+    // So sánh chạy lần lượt (cơ bản trước) để hai lượt không tranh tài nguyên và làm lệch thời gian đo.
+    const order: RetrievalPipeline[] = mode === "compare" ? ["basic", "improved"] : [mode];
     setRunning(true);
     setError("");
+    setRuns({});
+    setPipelines(order);
+    // Lượt đang chạy: closure của publish/fail đọc giá trị mới nhất, không qua state của React.
+    const live: { pipeline: RetrievalPipeline; run: Run | null } = { pipeline: order[0], run: null };
+    const publish = (next: Run) => {
+      const { pipeline } = live;
+      live.run = next;
+      setRuns((runsNow) => ({ ...runsNow, [pipeline]: next }));
+    };
+    const fail = (message: string) => {
+      if (live.run?.progress) publish({ ...live.run, progress: { ...live.run.progress, failed: true } });
+      setError(message);
+    };
     try {
-      const data = await retrievalApi.test(text, group && group !== ALL_GROUPS ? [group] : undefined, controller.signal);
-      if (controller.signal.aborted) return;
-      setResult(data);
+      for (const pipeline of order) {
+        live.pipeline = pipeline;
+        publish(startRun(text, pipeline, generate));
+        const events = retrievalApi.testStream(
+          text,
+          {
+            datasetIds: group && group !== ALL_GROUPS ? [group] : undefined,
+            pipeline,
+            generateAnswer: generate,
+          },
+          controller.signal
+        );
+        for await (const event of events) {
+          if (controller.signal.aborted) return;
+          if (event.type === "error") {
+            fail(event.detail);
+            return;
+          }
+          if (live.run) publish(applyTraceEvent(live.run, event));
+        }
+        if (controller.signal.aborted) return;
+        if (live.run?.progress) {
+          fail("Kết nối bị ngắt trước khi chạy xong.");
+          return;
+        }
+      }
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) return;
-      setResult(null);
-      setError(errorMessage(err));
+      fail(errorMessage(err));
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null;
@@ -153,10 +885,7 @@ export function RetrievalTestTab() {
     }
   };
 
-  const debug = result?.retrieval_debug;
-  const blocked = debug?.guardrail && debug.guardrail.allowed === false;
-  const confidence = debug?.confidence;
-  const chunks = debug?.selected_chunks ?? [];
+  const shown = pipelines.filter((pipeline) => runs[pipeline] || running);
 
   return (
     <div className="space-y-5">
@@ -164,7 +893,7 @@ export function RetrievalTestTab() {
         <CardHeader className="pb-1">
           <CardTitle className="text-sm font-medium">Thử với câu hỏi</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Chạy với cấu hình đã lưu. Đổi ngưỡng ở tab Tham số, lưu rồi chạy lại.
+            RAG cải tiến chạy với cấu hình đã lưu. Đổi ngưỡng ở tab Tham số, lưu rồi chạy lại. Không ghi hội thoại và không dùng bộ nhớ đệm.
           </p>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -180,7 +909,7 @@ export function RetrievalTestTab() {
             />
           </div>
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[220px] flex-1 space-y-1.5 sm:max-w-xs">
+            <div className="min-w-[200px] flex-1 space-y-1.5 sm:max-w-xs">
               <Label htmlFor={groupId}>Nhóm tri thức</Label>
               <Select value={group} onValueChange={setGroup}>
                 <SelectTrigger id={groupId} aria-label="Nhóm tri thức" className="w-full">
@@ -196,6 +925,27 @@ export function RetrievalTestTab() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="min-w-[200px] flex-1 space-y-1.5 sm:max-w-xs">
+              <Label htmlFor={modeId}>Cách chạy</Label>
+              <Select value={mode} onValueChange={(value) => setMode(value as RunMode)}>
+                <SelectTrigger id={modeId} aria-label="Cách chạy" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {RUN_MODES.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex h-9 items-center gap-2">
+              <Switch id={generateId} checked={generate} onCheckedChange={setGenerate} />
+              <Label htmlFor={generateId} className="font-normal">
+                Sinh câu trả lời
+              </Label>
+            </div>
             <Button type="button" onClick={() => void run()} disabled={running || !question.trim()}>
               {running ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
               Chạy thử
@@ -205,55 +955,16 @@ export function RetrievalTestTab() {
         </CardContent>
       </Card>
 
-      {result ? (
-        <Card className="py-4">
-          <CardHeader className="pb-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <CardTitle className="text-sm font-medium">Kết quả</CardTitle>
-              <Badge variant={result.strong_context ? "default" : "destructive"} data-verdict={result.strong_context ? "answer" : "refuse"}>
-                {result.strong_context ? "Sẽ trả lời" : "Sẽ từ chối"}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {blocked ? (
-              <p className="text-sm">
-                Bị chặn ở bước kiểm tra phạm vi/chèn lệnh{debug?.guardrail?.reason ? `: ${debug.guardrail.reason}` : ""}.
-              </p>
-            ) : confidence ? (
-              <>
-                <p className="text-sm">{REASON_COPY[confidence.reason] ?? `Lý do: ${confidence.reason}`}</p>
-                <SignalTable signals={confidence.signals} thresholds={confidence.thresholds} />
-              </>
-            ) : null}
-
-            {debug?.rewritten_query ? (
-              <div className="space-y-1 text-sm">
-                <div className="text-xs font-medium text-muted-foreground">Câu đã viết lại</div>
-                <div>{debug.rewritten_query}</div>
-                {debug.retrieval_queries && debug.retrieval_queries.length > 1 ? (
-                  <ul className="list-disc pl-5 text-muted-foreground">
-                    {debug.retrieval_queries.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-
-            {chunks.length ? (
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-muted-foreground">Đoạn được chọn ({chunks.length})</div>
-                <ul className="space-y-2">
-                  {chunks.map((chunk) => (
-                    <ChunkRow key={chunk.rank} chunk={chunk} />
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
+      {shown.length ? (
+        <ChunkDetailContext.Provider value={setDetail}>
+          <div className={shown.length > 1 ? "grid items-start gap-5 xl:grid-cols-2" : undefined}>
+            {shown.map((pipeline) => (
+              <ResultCard key={pipeline} pipeline={pipeline} run={runs[pipeline]} />
+            ))}
+          </div>
+        </ChunkDetailContext.Provider>
       ) : null}
+      <ChunkDetailSheet detail={detail} onClose={() => setDetail(null)} />
     </div>
   );
 }
