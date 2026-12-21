@@ -213,6 +213,9 @@ class Settings(BaseSettings):
     )
     hybrid_candidate_multiplier: int = Field(default=4, ge=1, alias="HYBRID_CANDIDATE_MULTIPLIER")
     hybrid_rrf_k: int = Field(default=60, ge=1, alias="HYBRID_RRF_K")
+    # Chạy song song nhánh vector (chờ embedding + Postgres) với BM25 (CPU), và các biến thể
+    # multi-query/ý phân rã với nhau. Tắt để đo lại độ trễ tuần tự; kết quả truy xuất như nhau.
+    retrieval_parallel_enabled: bool = Field(default=True, alias="RETRIEVAL_PARALLEL_ENABLED")
     # Confidence gate (RAG-18, app.generation.confidence). Ngưỡng vector/rerank để trống thì
     # dùng bảng hiệu chỉnh theo model; giá trị cũ 0.30 của vector được coi là chưa đặt.
     retrieval_min_vector_score: float | None = Field(default=None, alias="RETRIEVAL_MIN_VECTOR_SCORE")

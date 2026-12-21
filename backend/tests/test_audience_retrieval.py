@@ -605,7 +605,8 @@ def test_multi_query_many_variants_share_one_target_and_build_debug_from_rewritt
 
     expected = AudienceTarget(cohorts=frozenset({"D20"}), major="CN", cohort_source="query")
     # Biến thể thứ hai đã rơi "K20" nhưng vẫn dùng chung đích của lượt (câu đã viết lại).
-    assert [call["query"] for call in retriever.calls] == ["học phí K20", "học phí"]
+    # Các biến thể truy xuất song song nên thứ tự gọi không cố định.
+    assert sorted(call["query"] for call in retriever.calls) == ["học phí", "học phí K20"]
     assert [call["audience"] for call in retriever.calls] == [expected, expected]
     # AC-07: mục debug ghi câu đã viết lại (có khóa), không phải biến thể rỗng khóa.
     assert result["retrieval_debug"]["audience_targets"] == [
@@ -726,8 +727,17 @@ def test_decomposed_prioritizes_each_intent_before_round_robin(monkeypatch) -> N
 
     assert [context["chunk_id"] for context in result["contexts"]] == ["g1", "g2"]
     # Mỗi ý có đích riêng, dựng từ chính câu của ý đó.
-    assert [call["audience"].cohort_source for call in retriever.calls] == ["query", "profile"]
-    assert [call["audience"].cohorts for call in retriever.calls] == [frozenset({"D20"}), frozenset({"D21"})]
+    # Các ý truy xuất song song nên so theo câu của từng ý, không theo thứ tự gọi.
+    targets_by_query = {call["query"]: call["audience"] for call in retriever.calls}
+    assert len(retriever.calls) == 2
+    assert {query: target.cohort_source for query, target in targets_by_query.items()} == {
+        "học phí K20": "query",
+        "lịch thi": "profile",
+    }
+    assert {query: target.cohorts for query, target in targets_by_query.items()} == {
+        "học phí K20": frozenset({"D20"}),
+        "lịch thi": frozenset({"D21"}),
+    }
     assert [target["query"] for target in result["retrieval_debug"]["audience_targets"]] == ["học phí K20", "lịch thi"]
 
 

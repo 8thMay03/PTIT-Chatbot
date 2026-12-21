@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from app.core.config import settings
 from app.embeddings import EmbeddingModel, embed_signed, runtime_embedding_model
@@ -58,15 +59,21 @@ class Retriever:
         mode = mode or settings.retrieval_mode
         vector_results: list[dict] = []
         keyword_results: list[dict] = []
-        if mode != "bm25":
-            vectors, signature = embed_signed(self.embedding_model, [query], query=True)
-            # Chỉ so với vector của cùng mô hình (D-02): đoạn chưa nhúng lại sau khi đổi mô hình
-            # chỉ còn được tìm bằng BM25. Mô hình không có chữ ký (fake trong test) thì không lọc.
-            search_options = {"embedding_signature": signature} if signature is not None else {}
-            vector_results = self.vector_store.search(
-                vectors[0], top_k=candidate_count, dataset_ids=dataset_ids, **search_options
-            )
-        if mode != "vector":
+        if mode == "vector":
+            vector_results = self._vector_search(query, candidate_count, dataset_ids)
+        elif mode == "bm25":
+            keyword_results = self.keyword_search.search(query, top_k=candidate_count, dataset_ids=dataset_ids)
+        elif settings.retrieval_parallel_enabled:
+            # BM25 tính điểm trên CPU trong lúc nhánh vector chờ embedding và Postgres: thời gian
+            # nhánh ngắn hơn bị nhánh dài hơn che đi. Lỗi của nhánh nào vẫn ném ra ở đây như cũ.
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                keyword_future = executor.submit(
+                    self.keyword_search.search, query, top_k=candidate_count, dataset_ids=dataset_ids
+                )
+                vector_results = self._vector_search(query, candidate_count, dataset_ids)
+                keyword_results = keyword_future.result()
+        else:
+            vector_results = self._vector_search(query, candidate_count, dataset_ids)
             keyword_results = self.keyword_search.search(query, top_k=candidate_count, dataset_ids=dataset_ids)
         fused_children = reciprocal_rank_fusion(
             vector_results,
@@ -98,6 +105,13 @@ class Retriever:
             return prioritized_cut(collapsed, top_k)
         # Không có đoạn sai đối tượng: cắt top_k rồi ưu tiên, để tập đoạn không đổi.
         return prioritize(collapsed[:top_k])
+
+    def _vector_search(self, query: str, top_k: int, dataset_ids: list[str] | None) -> list[dict]:
+        vectors, signature = embed_signed(self.embedding_model, [query], query=True)
+        # Chỉ so với vector của cùng mô hình (D-02): đoạn chưa nhúng lại sau khi đổi mô hình
+        # chỉ còn được tìm bằng BM25. Mô hình không có chữ ký (fake trong test) thì không lọc.
+        search_options = {"embedding_signature": signature} if signature is not None else {}
+        return self.vector_store.search(vectors[0], top_k=top_k, dataset_ids=dataset_ids, **search_options)
 
 
 def _annotate_official(

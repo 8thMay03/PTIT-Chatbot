@@ -649,8 +649,9 @@ def test_full_mode_decomposition_matches_rag_chain(monkeypatch: pytest.MonkeyPat
     retrieval_fn = eval_retrieval.build_retrieval_fn("full", top_k=2, embedding_model=object(), trace=trace)
     contexts = retrieval_fn("câu ghép nhiều ý")
 
-    # Đã bỏ qua multi-query: mỗi truy vấn con được truy xuất đúng một lần.
-    assert seen == ["ý một", "ý hai"]
+    # Đã bỏ qua multi-query: mỗi truy vấn con được truy xuất đúng một lần (song song nên không
+    # xét thứ tự gọi).
+    assert sorted(seen) == ["ý hai", "ý một"]
     # Trộn round-robin giữ chunk của cả hai ý.
     assert [context["chunk_id"] for context in contexts] == ["a1", "b1"]
     assert trace["decomposition"]["decomposed"] is True
