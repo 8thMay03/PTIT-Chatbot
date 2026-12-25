@@ -170,7 +170,7 @@
     font-size: 20px; font-weight: 700; color: var(--ink); line-height: 1.35;
     margin-bottom: 18px;
   }
-  .why-grid { display: grid; grid-template-columns: 1.12fr 1fr 1fr; gap: 22px; flex: 1; align-items: stretch; }
+  .why-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; flex: 1; align-items: stretch; }
   .why-card {
     background: var(--surface); border: 1.5px solid var(--border); border-radius: 20px;
     padding: 26px 26px; display: flex; flex-direction: column; gap: 16px;
@@ -203,6 +203,13 @@
   .hero-dark .focus-idx { color: rgba(255, 255, 255, 0.16); }
   .focus-card h3 { font-size: 26px; font-weight: 800; color: var(--ink); padding-right: 54px; }
   .hero-crimson h3, .hero-dark h3 { color: #FFFFFF; }
+
+  .focus2-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; flex: 1; }
+  .focus-big { padding: 34px 36px; gap: 22px; justify-content: center; }
+  .focus-big h3 { font-size: 32px; line-height: 1.22; }
+  .focus-big ul.clean { gap: 16px; }
+  .focus-big ul.clean li { font-size: 23px; }
+  .focus-note { margin-top: 20px; font-size: 19px; font-weight: 600; color: #5E5852; text-align: center; }
 
   /* Slide 5: Tech stack with SVG logos */
   .tech-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 22px; flex: 1; }
@@ -409,7 +416,7 @@
       <div class="why-grid">
         <div class="why-card hero-crimson">
           <div class="why-head">Không có nguồn đối chiếu</div>
-          <div class="why-pill">0 / 48 câu trích dẫn văn bản</div>
+          <div class="why-pill">0 / 48 câu dẫn tới văn bản cụ thể</div>
           <ul class="clean" style="gap: 14px;">
             <li style="font-size: 21px;">Không dẫn tên văn bản hay<br />Điều, Khoản gốc</li>
             <li style="font-size: 21px;">Sinh viên không thể <span class="nw">kiểm chứng</span><br />thông tin</li>
@@ -417,18 +424,10 @@
         </div>
         <div class="why-card top-accent-red">
           <div class="why-head">Chưa hiểu câu hỏi <span class="nw">thực tế</span></div>
-          <div class="why-pill">Từ chối 100% câu không dấu</div>
+          <div class="why-pill">5 / 5 câu không dấu, viết tắt bị từ chối</div>
           <ul class="clean" style="gap: 14px;">
-            <li style="font-size: 21px;">Không hiểu câu không dấu,<br />viết tắt học vụ</li>
+            <li style="font-size: 21px;">Câu hỏi tín chỉ: có dấu được trả lời,<br />viết tắt không dấu bị từ chối</li>
             <li style="font-size: 21px;">Hỏi nối tiếp dễ mất <span class="nw">ngữ cảnh</span>,<br />lệch khóa, ngành</li>
-          </ul>
-        </div>
-        <div class="why-card top-accent-dark">
-          <div class="why-head">Phản hồi chậm &amp; <span class="nw">dễ sai sót</span></div>
-          <div class="why-pill">Chờ 4,14 s mới hiện chữ</div>
-          <ul class="clean" style="gap: 14px;">
-            <li style="font-size: 21px;">Thời gian chờ câu trả lời đầu<br />còn chậm</li>
-            <li style="font-size: 21px;">Nhiều câu trả lời <span class="nw">chung chung</span><br />hoặc lỗi hiển thị</li>
           </ul>
         </div>
       </div>
@@ -439,42 +438,27 @@
   <!-- SLIDE 4: ĐIỂM MỚI & TRỌNG TÂM -->
   <section class="slide">
     <svg class="deco-tr" viewBox="0 0 280 280" aria-hidden="true"><defs><radialGradient id="dTR4" cx="35%" cy="65%" r="92%" fx="35%" fy="65%"><stop offset="0%" stop-color="#F4E2D9"/><stop offset="68%" stop-color="#F7F2EF"/><stop offset="74%" stop-color="#FAF9F6"/></radialGradient></defs><circle cx="140" cy="140" r="140" fill="url(#dTR4)"/></svg>
-    <h2 class="s-title">ĐIỂM MỚI &amp; TRỌNG TÂM ĐỀ TÀI</h2>
+    <h2 class="s-title">TRỌNG TÂM ĐỀ TÀI</h2>
     <div class="s-body">
-      <div class="focus-grid">
-        <div class="focus-card top-accent-red">
+      <div class="focus2-grid">
+        <div class="focus-card focus-big hero-crimson">
           <div class="focus-idx">01</div>
-          <h3>Hiểu tiếng Việt tự nhiên</h3>
+          <h3>Câu trả lời kiểm chứng được</h3>
           <ul class="clean">
-            <li>Chuẩn hóa không dấu, mở rộng viết tắt học vụ</li>
-            <li>Viết lại câu nối tiếp thành câu độc lập</li>
+            <li>Dẫn tới Điều, Khoản, xem được đoạn gốc</li>
+            <li>Không đủ căn cứ thì từ chối</li>
           </ul>
         </div>
-        <div class="focus-card hero-crimson">
+        <div class="focus-card focus-big hero-dark">
           <div class="focus-idx">02</div>
-          <h3>Truy xuất lai &amp; Xếp hạng lại</h3>
+          <h3>Tìm đúng văn bản hơn RAG cơ bản</h3>
           <ul class="clean">
-            <li>Chia đoạn theo Điều, Khoản (Parent-Child)</li>
-            <li>Kết hợp BM25 + pgvector (RRF)<br />và <span class="nw">Cross-Encoder</span></li>
-          </ul>
-        </div>
-        <div class="focus-card top-accent-dark">
-          <div class="focus-idx">03</div>
-          <h3>Kiểm soát ảo giác &amp; Phiên bản</h3>
-          <ul class="clean">
-            <li>Ngưỡng căn cứ từ chối khi thiếu dữ liệu</li>
-            <li>Đổi phiên bản tự ngừng bản cũ &amp; hủy cache</li>
-          </ul>
-        </div>
-        <div class="focus-card hero-dark">
-          <div class="focus-idx">04</div>
-          <h3>Nhúng trực tiếp trên Mobile</h3>
-          <ul class="clean">
-            <li>Khung chat WebView nhúng<br />trong ứng dụng của trường</li>
-            <li>Truyền danh tính qua chữ ký<br /><span class="nw">HMAC-SHA256</span></li>
+            <li>Chia đoạn theo Điều, Khoản</li>
+            <li>Tìm theo từ khóa và theo nghĩa, rồi xếp hạng lại</li>
           </ul>
         </div>
       </div>
+      <div class="focus-note">Ngoài ra: hiểu câu không dấu, viết tắt, nối tiếp · quản lý phiên bản văn bản · nhúng trong ứng dụng di động</div>
     </div>
     <div class="pg-num">04</div>
   </section>
@@ -690,7 +674,7 @@
 
           <rect x="32" y="332" width="138" height="66" rx="10" fill="#FFFFFF" stroke="#1C1B1A" stroke-width="1.8"/>
           <text x="101" y="361" text-anchor="middle" font-family="Inter" font-size="16" font-weight="800" fill="#1C1B1A">BM25</text>
-          <text x="101" y="384" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="600" fill="#5E5852">Tách từ TV</text>
+          <text x="101" y="384" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="600" fill="#5E5852">Theo từ khóa</text>
 
           <rect x="188" y="332" width="138" height="66" rx="10" fill="#FFFFFF" stroke="#1C1B1A" stroke-width="1.8"/>
           <text x="257" y="361" text-anchor="middle" font-family="Inter" font-size="16" font-weight="800" fill="#1C1B1A">pgvector</text>
@@ -769,13 +753,14 @@
     <div class="s-body">
       <div class="eval1-layout">
         <div class="card" style="padding: 16px 20px; display: flex; flex-direction: column;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <span style="font-size:19px; font-weight:800;">Đánh giá trên 152 câu Sổ tay D26 (%)</span>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px; white-space:nowrap;">
+            <span style="font-size:19px; font-weight:800;">Sổ tay D26: 113 câu (truy xuất), 117 câu (Ragas)</span>
             <div style="display:flex; gap:18px; font-size:16.5px; font-weight:700;">
               <span style="display:flex; align-items:center; gap:7px;"><span style="width:15px;height:15px;border-radius:3px;background:#C5BEB7;display:inline-block;"></span>RAG cơ bản</span>
               <span style="display:flex; align-items:center; gap:7px;"><span style="width:15px;height:15px;border-radius:3px;background:#8F1D1A;display:inline-block;"></span>RAG cải tiến</span>
             </div>
           </div>
+          <div style="text-align:right; font-size:15px; font-weight:600; color:#6B655F;">Giá trị ×100, chênh lệch tính bằng điểm %</div>
           <svg viewBox="0 0 760 405" width="100%" style="flex:1;">
             <g stroke="#ECE8E4" stroke-width="1">
               <line x1="56" y1="344" x2="748" y2="344" stroke="#D5CFC9" stroke-width="2"/>
@@ -796,7 +781,7 @@
             <rect x="114" y="119" width="38" height="225" rx="6" fill="#8F1D1A"/>
             <text x="133" y="109" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">86,7</text>
             <rect x="74" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
-            <text x="112" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+27,4%</text>
+            <text x="112" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+27,4</text>
             <text x="112" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">hit@1</text>
 
             <!-- hit@4 -->
@@ -805,7 +790,7 @@
             <rect x="228" y="86" width="38" height="258" rx="6" fill="#8F1D1A"/>
             <text x="247" y="76" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">99,1</text>
             <rect x="188" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
-            <text x="226" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+15,0%</text>
+            <text x="226" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+15,0</text>
             <text x="226" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">hit@4</text>
 
             <!-- MRR -->
@@ -814,7 +799,7 @@
             <rect x="342" y="104" width="38" height="240" rx="6" fill="#8F1D1A"/>
             <text x="361" y="94" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">92,3</text>
             <rect x="302" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
-            <text x="340" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+22,1%</text>
+            <text x="340" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+22,1</text>
             <text x="340" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">MRR</text>
 
             <!-- Ctx Prec -->
@@ -823,7 +808,7 @@
             <rect x="456" y="106" width="38" height="238" rx="6" fill="#8F1D1A"/>
             <text x="475" y="96" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">91,5</text>
             <rect x="416" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
-            <text x="454" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+20,7%</text>
+            <text x="454" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+20,7</text>
             <text x="454" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">Ctx Prec</text>
 
             <!-- Ctx Recall -->
@@ -832,7 +817,7 @@
             <rect x="570" y="94" width="38" height="250" rx="6" fill="#8F1D1A"/>
             <text x="589" y="84" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">96,3</text>
             <rect x="530" y="14" width="76" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
-            <text x="568" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+13,2%</text>
+            <text x="568" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+13,2</text>
             <text x="568" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">Ctx Recall</text>
 
             <!-- Faithfulness -->
@@ -841,23 +826,23 @@
             <rect x="684" y="112" width="38" height="232" rx="6" fill="#8F1D1A"/>
             <text x="703" y="102" text-anchor="middle" font-family="Inter" font-size="15.5" font-weight="800" fill="#8F1D1A">89,3</text>
             <rect x="646" y="14" width="72" height="28" rx="14" fill="#FCF1F0" stroke="#EAB8B2"/>
-            <text x="682" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+6,4%</text>
+            <text x="682" y="33" text-anchor="middle" font-family="Inter" font-size="14.5" font-weight="800" fill="#8F1D1A">+6,4</text>
             <text x="682" y="376" text-anchor="middle" font-family="Inter" font-size="16.5" font-weight="800" fill="#1C1B1A">Faithful.</text>
           </svg>
         </div>
 
         <div class="kpi-stack">
           <div class="kpi-card hero-crimson">
-            <div class="kpi-big" style="color: #FFFFFF;">+27,4%</div>
+            <div class="kpi-big" style="color: #FFFFFF; white-space: nowrap;">+27,4 <span style="font-size: 0.62em;">điểm %</span></div>
             <div class="kpi-lbl" style="color: rgba(255,255,255,0.92);">Tăng ở vị trí đầu (hit@1)</div>
           </div>
           <div class="kpi-card" style="background: var(--surface);">
             <div class="kpi-big">100%</div>
-            <div class="kpi-lbl">Câu trả lời có trích dẫn hợp lệ</div>
+            <div class="kpi-lbl">Câu trả lời kèm trích dẫn hợp lệ</div>
           </div>
           <div class="kpi-card" style="background: var(--surface);">
             <div class="kpi-big" style="color: var(--ink);">0 câu</div>
-            <div class="kpi-lbl">Suy giảm so với RAG cơ bản</div>
+            <div class="kpi-lbl">Kém hơn RAG cơ bản ở hit@4</div>
           </div>
         </div>
       </div>
@@ -896,8 +881,8 @@
         <div class="card hero-crimson" style="display:flex; flex-direction:column; justify-content:center;">
           <div style="font-size:23px; font-weight:800; color:#FFFFFF; margin-bottom:14px;">So với PTIT S-Link</div>
           <ul class="clean" style="gap:14px;">
-            <li><strong>Trích dẫn nguồn:</strong> 100% so với 0/48 câu</li>
-            <li><strong>TTFT (10 câu):</strong> 3,04 s so với 4,14 s</li>
+            <li><strong>Hệ thống:</strong> mọi câu trả lời có nội dung đều có trích dẫn</li>
+            <li><strong>S-Link:</strong> 0 / 48 câu dẫn tới văn bản cụ thể</li>
           </ul>
         </div>
 
@@ -910,7 +895,7 @@
             </div>
             <div style="background:var(--surface-soft); border-radius:12px; padding:16px 18px;">
               <div style="font-size:46px; font-weight:800; color:var(--ink); line-height:1;">2 909</div>
-              <div style="font-size:19px; font-weight:700; margin-top:8px;">Ca test tự động</div>
+              <div style="font-size:19px; font-weight:700; margin-top:8px;">Ca tự động đạt</div>
             </div>
           </div>
         </div>
@@ -998,22 +983,22 @@
           <ul class="clean" style="gap:18px;">
             <li>Hoàn thiện Web, Mobile WebView<br />và Trang quản trị</li>
             <li>Nâng hit@1 lên 86,7% và<br />MRR lên 0,923</li>
-            <li>100% câu trả lời có<br />trích dẫn đoạn gốc</li>
+            <li>Mọi câu trả lời có nội dung<br />đều có trích dẫn hợp lệ</li>
           </ul>
         </div>
         <div class="concl-col top-accent-dark">
           <div class="concl-h" style="color: var(--ink);">HẠN CHẾ</div>
           <ul class="clean" style="gap:18px;">
-            <li>TTFT 3,04 s còn chậm<br />do rerank qua API</li>
-            <li>Thực nghiệm mới tập trung<br />trên 1 tài liệu</li>
-            <li>Thao tác xóa tài liệu<br />chưa dùng <span class="nw">xóa mềm</span></li>
+            <li>Từ chối đúng 69,6%,<br />mục tiêu 90%</li>
+            <li>Chờ chữ đầu tiên 3,04 s,<br />mục tiêu 2 s</li>
+            <li>Mới thực nghiệm trên<br />1 tài liệu</li>
           </ul>
         </div>
         <div class="concl-col top-accent-red">
           <div class="concl-h">HƯỚNG PHÁT TRIỂN</div>
           <ul class="clean" style="gap:18px;">
-            <li>Chạy Reranker cục bộ,<br />giảm TTFT dưới 2 giây</li>
-            <li>Mở rộng kho đa khóa, ngành<br />và đo ablation</li>
+            <li>Chạy bộ xếp hạng ngay<br />trên máy chủ để giảm<br />thời gian chờ</li>
+            <li>Mở rộng kho và tập câu hỏi,<br />chỉnh lại ngưỡng căn cứ</li>
             <li>Tích hợp <span class="nw">PTIT S-Link</span> và<br />tự cập nhật thông báo</li>
           </ul>
         </div>
