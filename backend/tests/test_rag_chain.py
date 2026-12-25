@@ -637,8 +637,8 @@ def test_decomposed_question_skips_multi_query_and_emits_step(monkeypatch) -> No
         "queries": ["Điều kiện tính học phần tích lũy", "Điểm 4,5 trên thang điểm 4"],
         "skipped_by_decomposition": True,
     }
-    # Truy xuất mỗi truy vấn con đúng một lần.
-    assert retriever.queries == ["Điều kiện tính học phần tích lũy", "Điểm 4,5 trên thang điểm 4"]
+    # Truy xuất mỗi truy vấn con đúng một lần (song song nên không xét thứ tự gọi).
+    assert sorted(retriever.queries) == sorted(["Điều kiện tính học phần tích lũy", "Điểm 4,5 trên thang điểm 4"])
 
     result = events[-1]["result"]
     assert [context["chunk_id"] for context in result["contexts"]] == ["a1", "b1"]

@@ -569,11 +569,15 @@ class RagChain:
         # Đếm theo chunk distinct: một đoạn độc bị nhiều ý truy xuất chỉ tính một lần,
         # như nhánh thường đếm sau khi đã fuse.
         unsafe_chunk_keys: set[str] = set()
-        for index, query in enumerate(queries):
-            target = targets[index] if targets else None
-            candidates = self.retriever.retrieve(
-                query, top_k=per_query_candidates, dataset_ids=dataset_ids, **_audience_option(target)
-            )
+        result_sets = self._retrieve_each(
+            [
+                (query, _audience_option(targets[index] if targets else None))
+                for index, query in enumerate(queries)
+            ],
+            top_k=per_query_candidates,
+            dataset_ids=dataset_ids,
+        )
+        for candidates in result_sets:
             safe = []
             for context in candidates:
                 if contains_prompt_injection(str(context.get("text", ""))):
@@ -601,10 +605,9 @@ class RagChain:
     ) -> "CandidateSet":
         """Hợp nhất biến thể đa truy vấn bằng RRF rồi lọc prompt injection (nhánh hiện có)."""
         options = _audience_option(target)
-        result_sets = [
-            self.retriever.retrieve(query, top_k=candidate_count, dataset_ids=dataset_ids, **options)
-            for query in queries
-        ]
+        result_sets = self._retrieve_each(
+            [(query, options) for query in queries], top_k=candidate_count, dataset_ids=dataset_ids
+        )
         contexts = _fuse_prioritized(result_sets, candidate_count)
         unsafe_context_count = sum(
             contains_prompt_injection(str(context.get("text", "")))
@@ -616,6 +619,30 @@ class RagChain:
             if not contains_prompt_injection(str(context.get("text", "")))
         ]
         return CandidateSet(contexts=contexts, unsafe_context_count=unsafe_context_count)
+
+    def _retrieve_each(
+        self,
+        requests: list[tuple[str, dict]],
+        *,
+        top_k: int,
+        dataset_ids: list[str] | None,
+    ) -> list[list[dict]]:
+        """Truy xuất mỗi ``(truy vấn, tùy chọn)``; kết quả theo đúng thứ tự ``requests``.
+
+        Các lượt độc lập nhau và phần lớn thời gian là chờ embedding, Postgres, nên chạy song song
+        thì bước retrieve tốn xấp xỉ một lượt chậm nhất thay vì tổng các lượt.
+        """
+        if not settings.retrieval_parallel_enabled or len(requests) < 2:
+            return [
+                self.retriever.retrieve(query, top_k=top_k, dataset_ids=dataset_ids, **options)
+                for query, options in requests
+            ]
+        with ThreadPoolExecutor(max_workers=len(requests)) as executor:
+            futures = [
+                executor.submit(self.retriever.retrieve, query, top_k=top_k, dataset_ids=dataset_ids, **options)
+                for query, options in requests
+            ]
+            return [future.result() for future in futures]
 
     def _rerank_single(self, query: str, contexts: list[dict], top_k: int) -> tuple[list[dict], list[dict]]:
         """Rerank tập đã fuse rồi ưu tiên → cắt top_k; trả thêm tập để bốc câu hỏi liên quan.
