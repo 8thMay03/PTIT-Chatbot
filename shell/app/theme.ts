@@ -1,4 +1,4 @@
-// Màu của ứng dụng vỏ, cùng giá trị bảng Calm (documents/chuong-2/ui/calm-tokens.css).
+// Màu của ứng dụng vỏ, cùng giá trị bảng Calm.
 export const colors = {
   bg: "#F6F5F2",
   surface: "#FFFFFF",

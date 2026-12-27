@@ -18,7 +18,7 @@ Chỉ số:
 - section_dominance: tỉ lệ câu có mỗi section (source + section_path) trong top-4 —
   phát hiện section quá lớn chiếm chỗ đáp án đúng.
 
-Dataset nạp qua ``evaluation.dataset`` (đặc tả: documents/rag-eval/dataset-schema-v2.md).
+Dataset nạp qua ``evaluation.dataset`` (đặc tả: docs/dataset-schema-v2.md).
 Term so khớp trên text của context sau khi chuẩn hóa NFKC + bỏ thẻ HTML + casefold. Câu không
 có bằng chứng (không có đáp án, câu global chỉ chấm bằng claim) bị bỏ qua và ghi vào
 ``dataset.skipped_no_evidence``. Nhãn không phụ thuộc chunk ID nên dùng được khi thay
@@ -28,7 +28,7 @@ có bằng chứng (không có đáp án, câu global chỉ chấm bằng claim)
 Ví dụ::
 
     python -m evaluation.retrieval --mode hybrid
-    python -m evaluation.retrieval --mode full --output documents/rag-eval/full.json
+    python -m evaluation.retrieval --mode full --output backend/evaluation/reports/full.json
     python -m evaluation.retrieval --compare a.json b.json
     python -m evaluation.retrieval --mode full --perturb typo --seed 20261121
 
@@ -61,7 +61,12 @@ from evaluation.dataset import (
     normalize_text,  # noqa: F401 — giữ API cũ, các test vẫn import normalize_text từ module này
 )
 from evaluation.dataset import coverage_by_k as group_coverage_by_k
-from evaluation.paths import BACKEND_DIR, DEFAULT_CACHE_FILE, REPO_ROOT  # noqa: F401 — giữ API cũ
+from evaluation.paths import (  # noqa: F401 — giữ API cũ
+    BACKEND_DIR,
+    DEFAULT_CACHE_FILE,
+    DEFAULT_REPORTS_DIR,
+    REPO_ROOT,
+)
 from evaluation.paths import DEFAULT_EXAMPLE_DATASET as DEFAULT_DATASET
 from evaluation.run_info import (  # noqa: F401 — CONFIG_FIELDS: test/skill vẫn import từ module này
     CONFIG_FIELDS,
@@ -71,7 +76,7 @@ from evaluation.run_info import (  # noqa: F401 — CONFIG_FIELDS: test/skill v�
     snapshot_corpus,
 )
 
-DEFAULT_OUTPUT_DIR = REPO_ROOT / "documents" / "rag-eval"
+DEFAULT_OUTPUT_DIR = DEFAULT_REPORTS_DIR
 MODES = ("bm25", "vector", "hybrid", "full")
 METRIC_KS = (1, 4, 10)
 # v3: thêm `retrieved[].section_path` và `metrics.section_dominance`.

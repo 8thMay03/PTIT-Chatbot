@@ -1,7 +1,7 @@
 """0011_bang_moi_theo_quyen
 
 Thêm 5 bảng mới của mục 2.6 (audiences, feedback, answer_cache, answer_cache_sources,
-suggested_questions) cùng chỉ mục trong documents/chuong-2/import/2.6-csdl-chi-muc.sql.
+suggested_questions) cùng chỉ mục.
 Khóa chính tạm để String như các bảng cũ; đổi sang UUID ở migration siết lược đồ.
 
 Revision ID: 0011_bang_moi_theo_quyen

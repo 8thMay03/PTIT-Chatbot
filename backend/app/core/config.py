@@ -206,7 +206,7 @@ class Settings(BaseSettings):
     # (2026-12-09): 0.65 không hơn, còn mất bằng chứng ở 2 câu cần nhiều đoạn.
     hybrid_vector_weight: float = Field(default=0.5, ge=0, le=1, alias="HYBRID_VECTOR_WEIGHT")
     # Trọng số vector trong RRF khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu): embedding
-    # câu không dấu trả chunk sai nên giảm phần vector (documents/rag-eval/unaccented-query/).
+    # câu không dấu trả chunk sai nên giảm phần vector.
     # Để trống = dùng HYBRID_VECTOR_WEIGHT.
     hybrid_folded_vector_weight: float | None = Field(
         default=0.3, ge=0, le=1, alias="HYBRID_FOLDED_VECTOR_WEIGHT"

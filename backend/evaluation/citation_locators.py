@@ -9,7 +9,7 @@ fingerprint kho, git) rồi ghi cho mỗi câu, mỗi context: ``chunk_id``, ``h
 Ví dụ::
 
     python -m evaluation.citation_locators --dataset tests/fixtures/<dataset-v2>.json \\
-        --out ../documents/rag-eval/rag-22/locators_before_rag300.json
+        --out backend/evaluation/reports/locators_before_rag300.json
     python -m evaluation.citation_locators --diff before.json after.json --out diff.json
 
 Phân loại khi so sánh (ghép theo ``id`` câu + ``chunk_id``):

@@ -11,7 +11,7 @@ hỏi không lộ đáp án. Skill này đi kèm `scripts/corpus.py` để tra k
 chính index đang chạy — đừng gắn nhãn chỉ dựa vào file PDF/Markdown, vì text đã index (LlamaParse,
 có chunk `legal` và chunk `fixed`) khác bản chuyển đổi.
 
-Đặc tả đầy đủ: `documents/rag-eval/dataset-schema-v2.md`. Loader: `backend/evaluation/dataset.py`.
+Đặc tả đầy đủ: `docs/dataset-schema-v2.md`. Loader: `backend/evaluation/dataset.py`.
 Bộ mẫu đã kiểm: `backend/tests/fixtures/ptit_d26_v2.json` (Sổ tay D26, 152 câu).
 
 ## Chuẩn bị

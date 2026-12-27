@@ -1,6 +1,6 @@
 """Schema test case v2 dùng chung cho các script đánh giá RAG.
 
-Đặc tả đầy đủ: ``documents/rag-eval/dataset-schema-v2.md``. Tóm tắt:
+Đặc tả đầy đủ: ``docs/dataset-schema-v2.md``. Tóm tắt:
 
 - File là object ``{"schema_version": 2, "name", "corpus", "cases": [...]}``; mỗi câu có
   ``query``, ``query_type``, ``answerable``, ``split``, ``ground_truth``, ``required_claims``,

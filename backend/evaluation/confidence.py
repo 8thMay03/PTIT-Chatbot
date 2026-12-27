@@ -12,7 +12,7 @@ hybrid, rerank theo cấu hình; không gọi LLM) rồi ghi cho từng câu:
 `--sweep` quét lưới ngưỡng cho từng luật kết hợp và in tỉ lệ từ chối nhầm (câu có đáp
 án) / từ chối đúng (câu không có đáp án). Ví dụ::
 
-    python -m evaluation.confidence --output ../documents/rag-eval/rag-18/local.json --sweep
+    python -m evaluation.confidence --output evaluation/reports/local.json --sweep
     python -m evaluation.confidence --set multi_query_enabled=true --set reranker_enabled=true \
         --set reranker_provider=heuristic --sweep
 

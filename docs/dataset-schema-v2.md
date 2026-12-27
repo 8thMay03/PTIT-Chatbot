@@ -1,9 +1,9 @@
 # Schema test case v2
 
 Định dạng duy nhất cho mọi bộ câu đánh giá RAG. Loader:
-[`backend/evaluation/dataset.py`](../../backend/evaluation/dataset.py) — dùng bởi
+[`backend/evaluation/dataset.py`](../backend/evaluation/dataset.py) — dùng bởi
 `evaluation.retrieval`, `evaluation.confidence`, `evaluation.answers`, `evaluation.ragas_eval`. Ví dụ đầy đủ:
-[`backend/tests/fixtures/eval_schema_v2_example.json`](../../backend/tests/fixtures/eval_schema_v2_example.json).
+[`backend/tests/fixtures/eval_schema_v2_example.json`](../backend/tests/fixtures/eval_schema_v2_example.json).
 
 ```powershell
 cd backend

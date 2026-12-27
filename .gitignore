@@ -22,7 +22,3 @@ frontend/dist/
 .agents/tasks/*
 !.agents/tasks/_template/
 /agent-workspace/
-/documents/chuong-2/drafts/
-/documents/chuong-2/imgs/
-/documents/chuong-2/tools/
-/documents/chuong-2/vp/

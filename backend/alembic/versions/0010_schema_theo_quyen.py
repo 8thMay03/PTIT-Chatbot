@@ -1,6 +1,6 @@
 """0010_schema_theo_quyen
 
-Đổi tên bảng/cột và thêm cột theo thiết kế Chương 2 (documents/chuong-2/import/2.6-csdl.sql).
+Đổi tên bảng/cột và thêm cột theo thiết kế Chương 2.
 Không xóa cột nào và cột mới đều cho phép NULL hoặc có mặc định, nên code hiện tại vẫn chạy;
 siết NOT NULL/CHECK và xóa cột thừa để ở migration sau.
 

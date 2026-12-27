@@ -108,7 +108,7 @@ Kho tài liệu viết tiếng Việt có dấu, còn sinh viên hay gõ không 
 - **Guardrail hai lần**: câu đã sửa đi qua `check_scope` lần nữa; bị chặn thì trả câu từ chối cố định như câu gốc bị chặn (`retrieval_debug.guardrail.stage = "corrected"`).
 - Câu đã sửa chỉ dùng cho truy xuất; câu trả lời vẫn sinh từ câu hỏi gốc. Sự kiện stream `query_rewrite` và `retrieval_debug` có thêm `query_corrected`, `corrected_query`, `correction_reason`.
 - **Đường dự phòng**: LLM chưa cấu hình, lỗi, hết budget thời gian của lượt (`LLMBudget.optional_step`) hoặc đầu ra không đạt kiểm tra → dùng câu gốc như khi tắt cờ (câu sai vẫn có thể bị gate từ chối).
-- Đánh đổi: khi bật, mọi câu thêm một lần gọi LLM. Số đo trên bộ có dấu, bỏ dấu và lỗi gõ ở `documents/rag-eval/query-correction/`; đo lại bằng `python -m evaluation.confidence --set query_correction_enabled=true --perturb typo --seed 20261121` (từ `backend/`).
+- Đánh đổi: khi bật, mọi câu thêm một lần gọi LLM. Đo lại bằng `python -m evaluation.confidence --set query_correction_enabled=true --perturb typo --seed 20261121` (từ `backend/`).
 
 ### Tách câu hỏi nhiều ý
 
@@ -596,7 +596,7 @@ python -m evaluation.ragas_eval
 
 Mặc định:
 
-- Dataset: `backend/tests/fixtures/eval_schema_v2_example.json` (schema v2, xem `documents/rag-eval/dataset-schema-v2.md`; câu `answerable: false` được bỏ qua)
+- Dataset: `backend/tests/fixtures/eval_schema_v2_example.json` (schema v2, xem `docs/dataset-schema-v2.md`; câu `answerable: false` được bỏ qua)
 - Số context lấy về: `top_k=4`
 - Judge model: giá trị `RAGAS_JUDGE_MODEL` trong `.env`
 - Embedding model: giá trị `RAGAS_EMBEDDING_MODEL` trong `.env`

@@ -9,7 +9,7 @@ tín hiệu top-1 là max trên các context sau rerank:
   xem ``app.retrieval.bm25``): câu không đạt ``bm25_norm`` vẫn qua tín hiệu từ khóa khi giá
   trị này vượt ``min_bm25_folded_norm_score``. Khi đó không xét ``vector``: cosine của câu
   không dấu thấp hơn và trả chunk sai (ngưỡng hiệu chỉnh trên câu có dấu), còn chunk đứng đầu
-  nhờ BM25 thường không có điểm vector. Ngưỡng đo ở ``documents/rag-eval/unaccented-query/``.
+  nhờ BM25 thường không có điểm vector.
 - ``vector`` (cosine): thang đo khác nhau giữa các embedding model nên ngưỡng gắn với
   tên model (``VECTOR_THRESHOLDS``). Model chưa hiệu chỉnh và không có ghi đè thì bỏ
   tín hiệu này, kèm cảnh báo, thay vì âm thầm dùng ngưỡng của model khác.
@@ -20,7 +20,7 @@ tín hiệu top-1 là max trên các context sau rerank:
   của rerank API khác thang đo, nên các provider này chỉ dùng ngưỡng ghi đè.
 
 Ngưỡng chọn từ phân bố điểm đo trên ``ptit_rag_300``/``ptit_ragas_100`` và bộ câu không
-có đáp án ``ptit_no_answer_56`` — xem ``documents/rag-eval/rag-18/``. Kho đổi nhiều thì
+có đáp án ``ptit_no_answer_56``. Kho đổi nhiều thì
 đo lại bằng ``python -m evaluation.confidence --sweep``.
 """
 

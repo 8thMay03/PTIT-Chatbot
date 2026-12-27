@@ -155,7 +155,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `RETRIEVAL_DEFAULT_TOP_K` | `4` | Tham số | Số đoạn đưa vào ngữ cảnh. |
 | `RETRIEVAL_MAX_TOP_K` | `10` |  | Giới hạn trên của `top_k` mà API nhận. |
 | `HYBRID_VECTOR_WEIGHT` | `0.5` | Tham số | Trọng số nhánh vector trong RRF (BM25 = 1 − giá trị này). |
-| `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` | Tham số | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. Xem `documents/rag-eval/unaccented-query/`. |
+| `HYBRID_FOLDED_VECTOR_WEIGHT` | `0.3` | Tham số | Trọng số vector khi BM25 xếp theo chỉ mục bỏ dấu (câu gõ thiếu dấu, embedding kém); trống = `HYBRID_VECTOR_WEIGHT`. |
 | `HYBRID_CANDIDATE_MULTIPLIER` | `4` | Tham số | Mỗi nhánh lấy `top_k × hệ số` ứng viên trước khi trộn. |
 | `HYBRID_RRF_K` | `60` | Tham số | Hằng số `k` của Reciprocal Rank Fusion. |
 | `BM25_SEGMENTATION_ENABLED` | `true` | Tham số | Tách từ tiếng Việt (underthesea) cho chỉ mục từ khoá: từ ghép được cộng điểm như một token và cả âm tiết của nó, nên "học phần" không bị coi là hai từ rời. Tắt = tách theo khoảng trắng như RAG cơ bản. Đổi cờ cần dựng lại chỉ mục BM25 (lần tìm kế tiếp tự dựng). |
@@ -189,7 +189,7 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 
 ## Confidence gate và guardrail
 
-LLM chỉ được gọi khi mọi tín hiệu đã hiệu chỉnh vượt ngưỡng (RAG-18, `documents/rag-eval/rag-18/`). Chạy lại `python -m evaluation.confidence --sweep` sau khi kho tài liệu thay đổi lớn.
+LLM chỉ được gọi khi mọi tín hiệu đã hiệu chỉnh vượt ngưỡng (RAG-18). Chạy lại `python -m evaluation.confidence --sweep` sau khi kho tài liệu thay đổi lớn.
 
 | Biến | Mặc định | Admin | Ý nghĩa |
 |---|---|---|---|
