@@ -1,8 +1,8 @@
-import re
+from app.ingestion.legal_units import extract_legal_units
 
 
 def public_citations(contexts: list[dict]) -> list[dict]:
-    """Build deduplicated citations without exposing paths or internal identifiers."""
+    """Build deduplicated citations without exposing file paths."""
     citations: list[dict] = []
     seen: set[tuple[str, str, str]] = set()
 
@@ -35,12 +35,22 @@ def _citation_metadata(context: dict) -> dict:
     section_path = str(context.get("section_path") or "").strip()
     heading = str(context.get("heading") or "").strip()
     text = str(context.get("evidence_text") or context.get("text") or "")
-    article = _extract_article(heading, section_path, text)
-    clauses = _extract_numbered_units(text, r"(\d{1,2})[.)]")
-    points = _extract_numbered_units(text, r"([a-zđ])[.)]") if article or clauses else []
+    if "legal_clauses" in context:
+        # Tính lúc chunking, có Khoản kế thừa từ chunk trước (RAG-22).
+        article = context.get("legal_article") or None
+        clauses = [str(value) for value in context.get("legal_clauses") or []]
+        points = [str(value) for value in context.get("legal_points") or []]
+    else:
+        # Chunk cũ chưa backfill: cùng quy tắc nhưng không biết Khoản đang mở.
+        units = extract_legal_units(heading, section_path, text)
+        article, clauses, points = units.article, units.clauses, units.points
     locator = _build_locator(article, clauses, points, heading, section_path)
     return {
         "citation_id": 0,
+        # Mã đoạn/tài liệu để xem đoạn gốc (CN03) và lưu message_sources, answer_cache_sources.
+        "chunk_id": context.get("chunk_id"),
+        "document_id": context.get("document_id"),
+        "excerpt": text,
         "source_name": source_name,
         "heading": heading or None,
         "section_path": section_path or None,
@@ -52,30 +62,13 @@ def _citation_metadata(context: dict) -> dict:
 
 
 def _citation_key(citation: dict) -> tuple[str, str, str]:
-    return (
-        citation["source_name"].casefold(),
-        str(citation.get("section_path") or citation.get("heading") or "").casefold(),
-        str(citation.get("locator") or "").casefold(),
-    )
-
-
-def _extract_article(heading: str, section_path: str, text: str) -> str | None:
-    for candidate in (heading, section_path, *text.splitlines()[:8]):
-        cleaned = _clean_legal_text(candidate)
-        match = re.search(r"\bĐiều\s+\d+[a-zA-Z]?\s*[.:]?\s*[^>]{0,220}", cleaned, re.IGNORECASE)
-        if match:
-            return match.group(0).strip(" .:")
-    return None
-
-
-def _extract_numbered_units(text: str, marker_pattern: str) -> list[str]:
-    pattern = re.compile(rf"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?{marker_pattern}\s+")
-    values: list[str] = []
-    for match in pattern.finditer(text):
-        value = match.group(1).casefold()
-        if value not in values:
-            values.append(value)
-    return values[:12]
+    section = str(citation.get("section_path") or citation.get("heading") or "").casefold()
+    locator = str(citation.get("locator") or "").casefold()
+    if not section and not locator:
+        # Đoạn không có mục lẫn vị trí (bộ fixed): các đoạn rời nhau của cùng tài liệu
+        # phải là các nguồn riêng, không gộp thành một.
+        locator = str(citation.get("chunk_id") or "")
+    return (citation["source_name"].casefold(), section, locator)
 
 
 def _build_locator(
@@ -92,14 +85,8 @@ def _build_locator(
     if points:
         details.append(f"Điểm {', '.join(points)}")
     if base and details:
-        return f"{base} — {'; '.join(details)}"
+        return f"{base} ({'; '.join(details)})"
     return base or ("; ".join(details) if details else None)
-
-
-def _clean_legal_text(value: str) -> str:
-    value = re.sub(r"<[^>]+>", " ", value)
-    value = re.sub(r"[#*_`]+", "", value)
-    return re.sub(r"\s+", " ", value).strip()
 
 
 def _safe_source_name(value: object) -> str:

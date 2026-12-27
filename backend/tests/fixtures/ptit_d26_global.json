@@ -1,0 +1,1313 @@
+{
+  "schema_version": 2,
+  "name": "ptit_d26_global_v1",
+  "description": "Bộ câu global trên Sổ tay sinh viên D26: câu hỏi tổng hợp nhiều mục/quy chế. Khác bộ ptit_d26_v2, mỗi câu có nhóm bằng chứng cho từng ý chính (required_claims) để đo coverage@k của retrieval (all_groups@k gần như luôn thấp ở top-k nhỏ, đó là chủ ý), đồng thời chấm Ragas bằng ground_truth.",
+  "corpus": {
+    "documents": [
+      "Sổ tay sinh viên D26 _1_.pdf"
+    ],
+    "content_hash": "eab946963eb891d5595ddf0e5e86ce625f5054e3ebb2e4e1e6ecdee0a751735c",
+    "fingerprint": "246cd91714dceeca3026f5b203382fc7dd597d47ef60417cbbf4f05fd9c9bf3b",
+    "labeled_at": "2026-12-08"
+  },
+  "cases": [
+    {
+      "id": "d26gl_cau_truc_noi_dung",
+      "query": "Sổ tay sinh viên D26 được chia thành những phần nào và mỗi phần cung cấp loại thông tin gì?",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sổ tay gồm 6 phần: (I) Tổng quan về Học viện (giới thiệu, lịch sử, tầm nhìn, sứ mạng, giá trị cốt lõi, cơ cấu tổ chức); (II) Thông tin về các đơn vị trong Học viện và cơ sở đào tạo Hà Nội (khoa, viện, phòng chức năng); (III) Chương trình và kế hoạch đào tạo (ngành, chuẩn đầu ra, kế hoạch học tập từng ngành); (IV) Một số quy chế, quy định về quản lý đào tạo (tín chỉ, thi, tiếng Anh, tài năng, thực tập, đồ án); (V) Một số quy chế, quy định, quy trình về công tác sinh viên, hỗ trợ sinh viên (rèn luyện, kỷ luật, học bổng, học phí, tín dụng, lịch tiếp sinh viên); (VI) Cẩm nang sinh viên (phương pháp học, lưu trú, vui chơi).",
+      "required_claims": [
+        "Phần I: Tổng quan về Học viện",
+        "Phần II: Thông tin về các đơn vị trong Học viện và cơ sở đào tạo Hà Nội",
+        "Phần III: Chương trình và kế hoạch đào tạo",
+        "Phần IV: Quy chế, quy định về quản lý đào tạo",
+        "Phần V: Quy chế, quy định, quy trình về công tác sinh viên, hỗ trợ sinh viên",
+        "Phần VI: Cẩm nang sinh viên"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "PHẦN I: TỔNG QUAN VỀ HỌC VIỆN"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "PHẦN II: THÔNG TIN VỀ CÁC ĐƠN VỊ TRONG HỌC VIỆN"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "PHẦN III: CHƯƠNG TRÌNH VÀ KẾ HOẠCH ĐÀO TẠO"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "PHẦN IV: MỘT SỐ QUY CHẾ, QUY ĐỊNH VỀ QUẢN LÝ ĐÀO TẠO"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "PHẦN V: MỘT SỐ QUY CHẾ, QUY ĐỊNH, QUY TRÌNH VỀ CÔNG TÁC SINH VIÊN"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "PHẦN VI: CẢM NANG SINH VIÊN"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_van_ban_dao_tao",
+      "query": "Phần quy chế, quy định về quản lý đào tạo trong Sổ tay trích những văn bản nào, kèm số quyết định ban hành?",
+      "query_type": "global",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Phần IV trích: Quy định đào tạo đại học theo tín chỉ (Quyết định 838/QĐ-HV ngày 11/10/2021); Quy định tổ chức thi kết thúc học phần, thi học phần thay thế tốt nghiệp (2572/QĐ-HV ngày 31/10/2025); Quy định đánh giá mức độ đạt chuẩn đầu ra học phần (CLO) và chương trình (PLO) (292/QĐ-HV ngày 03/02/2026); Quy định đào tạo và kiểm tra chuẩn đầu ra tiếng Anh hệ đại trà (734/QĐ-HV ngày 05/10/2020, sửa đổi bởi 629/QĐ-HV ngày 29/07/2021) và hệ chất lượng cao (980/QĐ-HV ngày 29/10/2021); Quy định đào tạo sinh viên tài năng (966/QĐ-HV ngày 11/6/2025); Quy định tổ chức thực tập tốt nghiệp, thực hiện khối kiến thức tốt nghiệp (499/QĐ-HV ngày 09/3/2026); và Hướng dẫn đăng ký môn học, tra cứu thời khóa biểu trên cổng quản lý đào tạo.",
+      "required_claims": [
+        "Quy định đào tạo đại học theo tín chỉ (838/QĐ-HV, 2021)",
+        "Quy định tổ chức thi kết thúc học phần, thi học phần thay thế tốt nghiệp (2572/QĐ-HV, 2025)",
+        "Quy định đánh giá chuẩn đầu ra CLO, PLO (292/QĐ-HV, 2026)",
+        "Quy định tiếng Anh hệ đại trà (734/QĐ-HV) và hệ chất lượng cao (980/QĐ-HV)",
+        "Quy định đào tạo sinh viên tài năng (966/QĐ-HV, 2025)",
+        "Quy định thực tập tốt nghiệp, khối kiến thức tốt nghiệp (499/QĐ-HV, 2026)",
+        "Hướng dẫn đăng ký môn học và tra cứu thời khóa biểu"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Quy định đào tạo đại học theo tín chỉ của Học viện được ban hành theo Quyết định số 838"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "2572/QĐ-HV"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "292/QĐ-HV"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "734/QĐ-HV"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "980/QĐ-HV"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Ban hành Quy định về đào tạo sinh viên tài năng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "QUY ĐỊNH TỔ CHỨC THỰC TẬP TỐT NGHIỆP, THỰC HIỆN KHỐI KIẾN THỨC TỐT NGHIỆP"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "HƯỚNG DẪN ĐĂNG KÝ MÔN HỌC VÀ TRA CỨU THỜI KHÓA BIỂU"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_van_ban_cong_tac_sv",
+      "query": "Phần quy chế, quy định về công tác sinh viên và hỗ trợ sinh viên của Sổ tay gồm những văn bản và nội dung nào?",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Phần V gồm: Quy định công tác sinh viên trình độ đại học chính quy (589/QĐ-HV ngày 28/04/2023, gồm đánh giá rèn luyện, khen thưởng, kỷ luật và Phụ lục khung xử lý kỷ luật, phiếu rèn luyện); Quy định tạo lập, quản lý và sử dụng quỹ học bổng và hỗ trợ người học (542/QĐ-HV ngày 13/03/2026); Quy định thu nộp học phí và các khoản thu khác (1989/QĐ-HV ngày 28/12/2022); Quy định văn hóa học đường và chuẩn mực ứng xử của người học; lược trích Nghị định về học phí, miễn giảm học phí, hỗ trợ chi phí học tập (mức trần học phí); Quyết định về tín dụng đối với học sinh, sinh viên (157/2007/QĐ-TTg, sửa đổi bởi 05/2022/QĐ-TTg); lịch tiếp sinh viên của các phòng/trung tâm chức năng; hướng dẫn thủ tục hành chính và một số ứng dụng chuyển đổi số cho sinh viên.",
+      "required_claims": [
+        "Quy định công tác sinh viên (589/QĐ-HV, 2023)",
+        "Quy định quỹ học bổng và hỗ trợ người học (542/QĐ-HV, 2026)",
+        "Quy định thu nộp học phí và các khoản thu khác (1989/QĐ-HV, 2022)",
+        "Quy định văn hóa học đường và chuẩn mực ứng xử",
+        "Lược trích Nghị định về học phí, miễn giảm, hỗ trợ chi phí học tập",
+        "Quyết định về tín dụng học sinh, sinh viên",
+        "Lịch tiếp sinh viên, thủ tục hành chính, ứng dụng chuyển đổi số"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "589/QĐ-HV ngày 28/04/2023"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "542/QĐ-HV"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "1989/QĐ-HV"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Quy định về Văn hóa học đường và chuẩn mực ứng xử của người học tại Học viện"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức trần học phí đối với cơ sở giáo dục đại học công lập"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "05/2022/QĐ-TTg"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Lưu ý trước khi đến phòng chức năng theo lịch tiếp sinh viên"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "HƯỚNG DẪN THỦ TỤC HÀNH CHÍNH CỦA PHÒNG GIÁO VỤ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "MỘT SỐ ỨNG DỤNG CHUYỂN ĐỔI SỐ CHO SINH VIÊN"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_lo_trinh_ta_clc",
+      "query": "Mô tả lộ trình học và đạt chuẩn tiếng Anh của sinh viên chương trình chất lượng cao từ khi nhập học đến khi tốt nghiệp.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên chất lượng cao bắt buộc dự kiểm tra TOEFL ITP Placement để phân loại và xét vào chương trình (được miễn nếu có chứng chỉ quốc tế còn hạn đáp ứng đầu vào). Nhóm 1 (từ 360 điểm) học từ Course 1_CLC và phải tích lũy đủ 24 tín chỉ; Nhóm 2 (dưới 360 điểm) phải học và đạt học phần bổ trợ Course 0_CLC (6 tín chỉ, không tính vào điểm TBC tích lũy) và đạt tối thiểu 360 điểm TOEFL ITP trước khi học các học phần chính thức. Sinh viên có thể xin miễn học, miễn thi, chuyển điểm bằng chứng chỉ quốc tế (nộp đơn cho phòng Giáo vụ đầu kỳ). Bài thi chuẩn đầu ra là TOEFL iBT, phải đạt 70 điểm trở lên (hoặc chứng chỉ tương đương); kết quả công nhận có hiệu lực 24 tháng.",
+      "required_claims": [
+        "Kiểm tra phân loại bằng TOEFL ITP Placement",
+        "Nhóm 1 (từ 360 điểm) học từ Course 1_CLC, tích lũy 24 tín chỉ",
+        "Nhóm 2 (dưới 360) học bổ trợ Course 0_CLC 6 tín chỉ",
+        "Có thể miễn học, miễn thi bằng chứng chỉ quốc tế",
+        "Chuẩn đầu ra 70 điểm TOEFL iBT",
+        "Kết quả công nhận có hiệu lực 24 tháng"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "TOEFL ITP Placement test để phân loại và xét tuyển vào Chương trình chất lượng cao"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Học phần bổ trợ (6 tín chỉ)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thấp hơn 360 điểm theo bài thi phân loại trình độ TOEFL ITP"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "phải tích lũy đủ 24 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Bài thi kiểm tra chuẩn đầu ra tiếng Anh Chương trình chất lượng cao là bài thi TOEFL iBT"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "70 điểm trở lên theo bài thi TOEFL iBT"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_dieu_kien_tot_nghiep_tong_hop",
+      "query": "Tổng hợp tất cả những gì một sinh viên đại trà phải hoàn thành để được công nhận tốt nghiệp đúng hạn.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên phải: tích lũy đủ học phần, số tín chỉ của chương trình; điểm trung bình chung tích lũy toàn khóa từ 2,0 trở lên; còn trong thời gian học tối đa; không bị truy cứu trách nhiệm hình sự hoặc kỷ luật từ mức đình chỉ học tập trở lên; đạt chuẩn đầu ra tiếng Anh (450 điểm TOEIC hoặc tương đương); đạt chuẩn kỹ năng CNTT cơ bản hoặc chứng chỉ IC3, MOS, ICDL; có chứng chỉ GDTC, GDQP và hoàn thành kỹ năng mềm; hoàn thành thực tập tốt nghiệp (được đi thực tập khi đã học ít nhất 75% tổng số tín chỉ) rồi làm đồ án/khóa luận hoặc học và thi các học phần thay thế tốt nghiệp; và nộp đúng hạn học phí học kỳ cuối, nếu không chỉ được xét ở đợt tốt nghiệp kế tiếp.",
+      "required_claims": [
+        "Tích lũy đủ học phần, tín chỉ; ĐTBCTL toàn khóa từ 2,0",
+        "Chuẩn đầu ra tiếng Anh 450 TOEIC",
+        "Chuẩn CNTT (IC3, MOS, ICDL); chứng chỉ GDTC, GDQP; kỹ năng mềm",
+        "Không bị kỷ luật từ mức đình chỉ học tập, còn trong thời gian tối đa",
+        "Thực tập tốt nghiệp (điều kiện 75% tín chỉ) và đồ án/khóa luận hoặc học phần thay thế",
+        "Nộp đúng hạn học phí học kỳ cuối"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điểm trung bình chung tích lũy toàn khóa học từ 2,0 trở lên",
+            "IC3, MOS, ICDL"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Sinh viên đạt 450 điểm trở lên theo bài thi TOEIC"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "ít nhất 75% tổng số tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Học và thi các học phần thay thế tốt nghiệp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không nộp đúng hạn học phí của học kỳ cuối cùng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_moc_thang_trong_nam",
+      "query": "Tổng hợp các đợt cố định theo tháng trong năm liên quan đến học vụ mà sinh viên cần nhớ (đăng ký chương trình thứ hai, kiểm tra chuẩn đầu ra tiếng Anh, thực tập, xét tốt nghiệp...).",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Đăng ký học chương trình thứ hai vào tháng 4 và tháng 11 hàng năm (nộp đơn và lệ phí trước ngày 30/4); kiểm tra chuẩn đầu ra tiếng Anh hệ đại trà 04 lần/năm vào tháng 3, 6, 9, 12; xét điều kiện thực tập tốt nghiệp hai đợt (tháng 1 và tháng 6 theo Quy định thực tập năm 2026; Quy định đào tạo tín chỉ ghi tháng 01 và tháng 07); xét công nhận tốt nghiệp 03 đợt vào tháng 2, tháng 8 và tháng 10; học kỳ phụ được tổ chức trong thời gian hè.",
+      "required_claims": [
+        "Đăng ký chương trình thứ hai: tháng 4 và tháng 11",
+        "Kiểm tra chuẩn đầu ra tiếng Anh: tháng 3, 6, 9, 12",
+        "Thực tập tốt nghiệp: hai đợt mỗi năm",
+        "Xét tốt nghiệp: tháng 2, 8, 10",
+        "Học kỳ phụ trong thời gian hè"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Tháng 4 và tháng 11 hàng năm"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "04 lần một năm: vào các tháng 3, 6, 9, 12"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "hai đợt trong năm học (tháng 1 và tháng 6)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Đợt 1 vào tháng 2, Đợt 2 vào tháng 8 và Đợt 3 vào tháng 10"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "được tổ chức trong thời gian hè"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_hau_qua_vi_pham_thi",
+      "query": "Tổng hợp các hình thức xử lý và hậu quả mà sinh viên có thể gặp khi vi phạm quy chế thi.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Theo Quy định tổ chức thi: khiển trách bị trừ 25% số điểm bài thi (lỗi nhìn bài, trao đổi một lần); cảnh cáo bị trừ 50% số điểm bài thi (tái phạm sau khiển trách, trao đổi bài, chép bài); nhờ thi hộ lần đầu nhận điểm 0 học phần và đình chỉ học tập 01 năm, lần hai buộc thôi học; đến chậm quá 15 phút sau khi bốc đề không được dự thi. Ngoài ra, phiếu rèn luyện trừ điểm khi bị lập biên bản khiển trách/cảnh cáo khi thi (mỗi lần) hoặc bị cấm thi; và hạng tốt nghiệp xuất sắc, giỏi bị giảm một mức nếu bị kỷ luật từ mức cảnh cáo cấp Học viện trở lên.",
+      "required_claims": [
+        "Khiển trách trừ 25% điểm bài thi",
+        "Cảnh cáo trừ 50% điểm bài thi",
+        "Thi hộ: điểm 0 và đình chỉ 01 năm, lần hai buộc thôi học",
+        "Đến chậm quá 15 phút sau khi bốc đề không được dự thi",
+        "Bị trừ điểm rèn luyện khi bị lập biên bản",
+        "Kỷ luật cảnh cáo cấp Học viện làm giảm hạng tốt nghiệp"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Khiển trách: Trừ 25% số điểm bài thi"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Cảnh cáo: Trừ 50 % số điểm bài thi"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "nhận điểm (0) học phần nhờ thi hộ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Sinh viên đến chậm quá 15 phút sau khi đã bốc đề thi"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Bị lập biên bản khiển trách khi thi kết thúc học phần"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "từ mức cảnh cáo ở cấp Học viện trở lên"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_buoc_thoi_hoc_tong_hop",
+      "query": "Tổng hợp tất cả các trường hợp sinh viên có thể bị buộc thôi học theo các quy định trong Sổ tay.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Theo Quy định đào tạo tín chỉ: hết thời gian học tối đa mà chưa đủ điều kiện tốt nghiệp; không còn khả năng hoàn thành chương trình trong thời gian còn lại; không đăng ký học, tự ý bỏ học; điểm trung bình chung học kỳ bằng 0,0 ở một học kỳ chính; bị cảnh báo kết quả học tập mức 3. Thi hộ hoặc nhờ thi hộ lần thứ hai; sử dụng hồ sơ, văn bằng, chứng chỉ giả làm điều kiện trúng tuyển hoặc tốt nghiệp. Theo Quy định công tác sinh viên: bị xếp loại rèn luyện kém cả năm lần thứ hai; tái phạm nhiều lần theo khung xử lý kỷ luật (ví dụ tham gia đánh nhau lần 3, say rượu bia khi đến lớp lần 4).",
+      "required_claims": [
+        "Hết thời gian tối đa hoặc không còn khả năng hoàn thành chương trình",
+        "Tự ý bỏ học; ĐTBCHK bằng 0,0; cảnh báo học tập mức 3",
+        "Thi hộ/nhờ thi hộ lần thứ hai",
+        "Dùng hồ sơ, văn bằng, chứng chỉ giả",
+        "Rèn luyện kém cả năm lần thứ hai",
+        "Tái phạm theo khung xử lý kỷ luật"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điểm trung bình chung học kỳ bằng 0,0 ở một học kỳ chính"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "buộc thôi học đối với trường hợp vi phạm lần thứ hai"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "sử dụng hồ sơ, văn bằng, chứng chỉ giả"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "xếp loại rèn luyện kém cả năm lần thứ 2 thì sẽ buộc thôi học"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tham gia tổ chức đánh nhau",
+            "Lần 3"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_ho_tro_tai_chinh_day_du",
+      "query": "Tổng hợp các loại học bổng, khoản hỗ trợ và chính sách tài chính mà sinh viên đại học chính quy có thể được hưởng theo Sổ tay.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Gồm: học bổng khuyến khích học tập theo học kỳ (loại Khá bằng học phí học kỳ, Giỏi 110%, Xuất sắc 120% mức loại Khá); học bổng tài năng cho thí sinh trúng tuyển (loại 1 đến loại 5) và cho sinh viên đạt giải cuộc thi học thuật quốc tế/quốc gia (loại A, B); miễn, giảm học phí và hỗ trợ chi phí học tập theo Nghị định 238/2025 cùng cấp bù học phí cho sinh viên diện chính sách; vay vốn tín dụng học sinh, sinh viên qua Ngân hàng Chính sách xã hội; hỗ trợ sinh viên vượt khó không thuộc diện miễn giảm; hỗ trợ học phí học trước chương trình thạc sĩ (tối đa 15 tín chỉ); các khoản hỗ trợ khác như khó khăn đột xuất, thiên tai, tiền tàu xe về quê ăn Tết; và khen thưởng theo kỳ học, thành tích thi.",
+      "required_claims": [
+        "Học bổng khuyến khích học tập (Khá, Giỏi, Xuất sắc)",
+        "Học bổng tài năng",
+        "Miễn giảm, cấp bù học phí, hỗ trợ chi phí học tập",
+        "Vay vốn tín dụng sinh viên",
+        "Hỗ trợ sinh viên vượt khó",
+        "Hỗ trợ học trước chương trình thạc sĩ",
+        "Hỗ trợ đột xuất, tiền tàu xe Tết"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức học bổng bằng 110% học bổng KKHT loại Khá"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Học bổng tài năng loại 1"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điều 10: Cấp bù học phí"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức vay vốn tối đa là 4.000.000 đồng/tháng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Hỗ trợ sinh viên vượt khó không thuộc đối tượng hưởng chính sách miễn giảm học phí"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Học viện hỗ trợ chi phí học trước chương trình thạc sĩ tối đa là 15 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Hỗ trợ sinh viên tiền tàu xe về quê tết Nguyên đán"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_phong_ban_lien_he",
+      "query": "Tổng hợp các phòng, trung tâm chức năng mà sinh viên thường cần liên hệ và mỗi đơn vị giải quyết những việc gì.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Phòng Giáo vụ (tầng 1 nhà A1): kế hoạch học tập, thời khóa biểu, kết quả học tập, đăng ký môn học, học lại, học hai chương trình, chuyển trường, thôi học, bảo lưu, xét tốt nghiệp, thẻ sinh viên. Phòng Chính trị & Công tác sinh viên: chế độ chính sách, quân sự, xác nhận sinh viên, xác nhận vay vốn, khen thưởng, kỷ luật, đánh giá rèn luyện. Phòng Đào tạo (tầng 2 nhà A1): tuyển sinh, nhập học, văn bằng tốt nghiệp. Trung tâm Khảo thí & ĐBCLGD: danh sách dự thi, xin vắng thi, bảng điểm, phúc tra bài thi. Phòng Tài chính kế toán (nhà B14): học phí, lệ phí, miễn giảm, học bổng. Phòng Khoa học công nghệ & Hợp tác quốc tế: thư viện, nghiên cứu khoa học sinh viên. Trung tâm Dịch vụ (nhà B14): phòng học, nhà ăn, ký túc xá.",
+      "required_claims": [
+        "Phòng Giáo vụ: đăng ký môn, kết quả học tập, thôi học, xét tốt nghiệp",
+        "Phòng CT&CTSV: chế độ chính sách, xác nhận, khen thưởng kỷ luật, rèn luyện",
+        "Phòng Đào tạo: tuyển sinh, văn bằng",
+        "Trung tâm KT&ĐBCLGD: thi, vắng thi, phúc tra",
+        "Phòng Tài chính kế toán: học phí, học bổng",
+        "Phòng KHCN&HTQT: thư viện, NCKH",
+        "Trung tâm Dịch vụ: ký túc xá, nhà ăn"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Bố trí kế hoạch học tập; thời khóa biểu"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "xác nhận sinh viên, xác nhận vay vốn"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "công tác tuyển sinh, nhập học, công tác quản lý văn bằng tốt nghiệp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "danh sách dự thi; xin vắng thi"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thủ tục thu nộp học phí, lệ phí, chi trả tiền miễn giảm, học bổng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "liên quan đến công tác thư viện"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "quản lý phòng học, nhà ăn, Ký túc xá"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_quy_trinh_thuc_tap_do_an",
+      "query": "Mô tả quy trình từ thực tập tốt nghiệp đến bảo vệ và nhận kết quả đồ án tốt nghiệp của sinh viên.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên được đi thực tập tốt nghiệp khi đã học ít nhất 75% tổng số tín chỉ, thỏa điều kiện tiên quyết, còn trong thời gian tối đa, không bị đình chỉ học tập và hoàn thành học phí; kế hoạch tốt nghiệp được thông báo hai tháng trước khi thực tập. Sau thực tập, sinh viên làm đồ án/khóa luận hoặc học và thi các học phần thay thế tốt nghiệp. Đồ án giao cho nhóm 2-4 sinh viên, giảng viên hướng dẫn có bằng Thạc sĩ trở lên, mỗi đồ án có ít nhất 1 người phản biện; sinh viên nộp quyển hai tuần trước khi bảo vệ; khi bảo vệ phải có mặt ít nhất 3 thành viên Tiểu ban; kết quả công bố chậm nhất 02 tuần sau bảo vệ; sinh viên được đề nghị phúc tra trong 03 ngày làm việc; đồ án bị điểm F phải làm lại hoặc học thêm học phần chuyên môn thay thế.",
+      "required_claims": [
+        "Điều kiện thực tập: ít nhất 75% tín chỉ",
+        "Sau thực tập: đồ án/khóa luận hoặc học phần thay thế",
+        "Đồ án nhóm 2-4 sinh viên, có phản biện",
+        "Nộp quyển hai tuần trước bảo vệ; tiểu ban ít nhất 3 thành viên",
+        "Kết quả trong 02 tuần; phúc tra trong 03 ngày làm việc",
+        "Đồ án điểm F phải làm lại hoặc học thay thế"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "ít nhất 75% tổng số tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thông báo cho sinh viên hai tháng trước khi thực tập tốt nghiệp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "nhóm từ 2-4 sinh viên"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Hai tuần trước khi bảo vệ đồ án/khoa luận tốt nghiệp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "phải có mặt ít nhất 3 thành viên Tiểu ban"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đề nghị phúc tra điểm trong vòng 03 ngày làm việc"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đồ án, khóa luận tốt nghiệp bị điểm F"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_hinh_thuc_ky_luat_he_qua",
+      "query": "Tổng hợp các hình thức kỷ luật sinh viên và hệ quả của từng hình thức đối với rèn luyện, học bổng, thực tập và tốt nghiệp.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Có bốn hình thức: khiển trách (vi phạm lần đầu, mức độ nhẹ), cảnh cáo (tái phạm sau khiển trách hoặc vi phạm tương đối nghiêm trọng), đình chỉ học tập có thời hạn và buộc thôi học. Khiển trách: kết quả rèn luyện không vượt quá loại khá, không được xét học bổng KKHT trong kỳ, tự hết hiệu lực sau 03 tháng. Cảnh cáo: rèn luyện không vượt quá loại trung bình, hết hiệu lực sau 06 tháng, nếu ở cấp Học viện thì hạng tốt nghiệp xuất sắc/giỏi bị giảm một mức. Đình chỉ học tập: không được đánh giá rèn luyện trong thời gian đình chỉ, không đủ điều kiện đi thực tập và xét tốt nghiệp. Buộc thôi học: không được đánh giá kết quả rèn luyện.",
+      "required_claims": [
+        "Bốn hình thức: khiển trách, cảnh cáo, đình chỉ học tập, buộc thôi học",
+        "Khiển trách: rèn luyện tối đa khá, hết hiệu lực sau 03 tháng",
+        "Cảnh cáo: rèn luyện tối đa trung bình, hết hiệu lực sau 06 tháng",
+        "Bị kỷ luật từ khiển trách không được xét học bổng KKHT trong kỳ",
+        "Cảnh cáo cấp Học viện làm giảm hạng tốt nghiệp",
+        "Đình chỉ học tập: không được đi thực tập, xét tốt nghiệp"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "áp dụng đối với sinh viên có hành vi vi phạm lần đầu nhưng ở mức độ nhẹ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "kỷ luật mức khiển trách, khi đánh giá kết quả rèn luyện không được vượt quá loại khá"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị kỷ luật cảnh cáo: sau 06 tháng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị kỷ luật từ mức khiển trách trở lên trong kỳ xét cấp học bổng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "từ mức cảnh cáo ở cấp Học viện trở lên"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không đang trong thời gian bị kỷ luật ở mức đình chỉ học tập"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_dang_ky_hoc_ky",
+      "query": "Tổng hợp quy trình và các quy định sinh viên cần nắm khi đăng ký học trong một học kỳ chính.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Học kỳ đầu sinh viên học theo thời khóa biểu do Học viện sắp xếp; từ học kỳ thứ hai tự đăng ký (gặp giáo viên chủ nhiệm, cố vấn học tập để duyệt kế hoạch) trên Cổng quản lý đào tạo qldt.ptit.edu.vn. Mỗi học kỳ chính có đợt đăng ký chính (không ít hơn 03 tuần trước khi bắt đầu học kỳ) và đợt điều chỉnh (không quá 03 tuần sau khi bắt đầu). Khối lượng: cử nhân 15–25, kỹ sư 16–25 tín chỉ (học kỳ phụ tối đa 12). Đăng ký bổ sung hoặc rút bớt học phần từ tuần học thứ 2 đến thứ 3 (gửi đơn phòng Giáo vụ); lớp bị hủy thì trong 05 ngày phải đăng ký lớp thay thế; nộp học phí chậm nhất 05 tuần sau khi bắt đầu kỳ học; đã đăng ký mà không đi học, không rút thì vẫn chịu học phí và nhận điểm F.",
+      "required_claims": [
+        "Học kỳ đầu theo TKB Học viện; từ kỳ hai tự đăng ký trên qldt.ptit.edu.vn",
+        "Đợt chính và đợt điều chỉnh (03 tuần trước/sau)",
+        "Khối lượng 15/16–25 tín chỉ",
+        "Rút bớt, bổ sung từ tuần 2 đến tuần 3",
+        "Nộp học phí trong 05 tuần",
+        "Không đi học mà không rút: điểm F và vẫn chịu học phí"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Trong học kỳ đầu của khóa học, sinh viên học theo thời khóa biểu do Học viện sắp xếp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "https://qldt.ptit.edu.vn"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không ít hơn 03 tuần trước thời điểm bắt đầu học kỳ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "khối lượng tối thiểu không thấp hơn 15 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "từ tuần học thứ 2 đến tuần học thứ 3"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Chậm nhất là 05 (năm) tuần sau khi bắt đầu kỳ học"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "vẫn phải chịu học phí và nhận điểm F"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_nghi_tam_dung",
+      "query": "Tổng hợp các trường hợp sinh viên tạm dừng hoặc thôi học và thủ tục, điều kiện tương ứng.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Nghỉ học tạm thời ngắn hạn (dưới 02 tuần do ốm): đơn gửi Trưởng Khoa trong tuần đầu, kèm giấy xác nhận bệnh viện cấp huyện trở lên. Nghỉ học tạm thời dài hạn (từ 02 tuần): khi được điều động vào lực lượng vũ trang, ốm hoặc tai nạn phải điều trị dài, hoặc vì nhu cầu cá nhân (đã học ít nhất 1 học kỳ, ĐTBCTL không dưới 2,0, mỗi lần không quá 02 học kỳ, tính vào thời gian tối đa); đơn nộp phòng Giáo vụ chậm nhất 03 tuần từ đầu kỳ; muốn học tiếp phải gửi đơn ít nhất 03 tuần trước khi học kỳ bắt đầu. Ngoài ra: tạm ngừng học một năm nếu bị xếp loại rèn luyện kém cả năm; bị đình chỉ học tập do kỷ luật; tự xin thôi học bằng đơn nộp phòng Giáo vụ; hoặc bị buộc thôi học.",
+      "required_claims": [
+        "Nghỉ ngắn hạn dưới 02 tuần do ốm: đơn gửi Trưởng Khoa",
+        "Nghỉ dài hạn: lực lượng vũ trang, ốm dài, nhu cầu cá nhân",
+        "Nghỉ vì nhu cầu cá nhân: ĐTBCTL từ 2,0, không quá 02 học kỳ/lần",
+        "Học tiếp: gửi đơn ít nhất 03 tuần trước học kỳ",
+        "Tạm ngừng học một năm do rèn luyện kém cả năm",
+        "Tự xin thôi học bằng đơn nộp phòng Giáo vụ"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thời gian ngắn dưới 02 tuần do ốm đau"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Được điều động vào lực lượng vũ trang"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không quá 02 học kỳ cho một lần"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "gửi đơn xin được học tiếp cho phòng Giáo vụ ít nhất 03 tuần"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tạm ngừng học một năm ở năm học tiếp theo"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "sinh viên có quyền viết đơn xin được thôi học"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_tong_quan_hoc_vien",
+      "query": "Giới thiệu tóm tắt về Học viện Công nghệ Bưu chính Viễn thông theo Sổ tay: lịch sử, cơ quan chủ quản, các cơ sở đào tạo và định hướng phát triển.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Học viện Công nghệ Bưu chính Viễn thông (Posts and Telecommunications Institute of Technology – PTIT) có truyền thống từ Trường Đại học Bưu điện – Vô tuyến điện (07/09/1953), được thành lập ngày 11/07/1997 trên cơ sở sắp xếp lại 4 đơn vị thành viên, hiện là đơn vị sự nghiệp công lập trực thuộc Bộ Khoa học và Công nghệ. Trụ sở chính tại 122 Hoàng Quốc Việt; các cơ sở đào tạo tại Hà Đông (96A Trần Phú), Ngọc Trục (33 Đại Mỗ) và TP. Hồ Chí Minh. Tầm nhìn đến 2030 là trường đại học hàng đầu Việt Nam, thuộc nhóm 5 trường hàng đầu Đông Nam Á về công nghệ số; giá trị cốt lõi: Tiên phong – Sáng tạo, Chất lượng – Hiệu quả, Uy tín – Trách nhiệm, Tận tụy – Nghĩa tình; triết lý giáo dục: Tri thức - Sáng tạo - Đạo đức - Trách nhiệm.",
+      "required_claims": [
+        "Tên tiếng Anh, viết tắt PTIT",
+        "Thành lập ngày 11/07/1997; trực thuộc Bộ Khoa học và Công nghệ",
+        "Các cơ sở: Hoàng Quốc Việt, Hà Đông, Ngọc Trục, TP. Hồ Chí Minh",
+        "Tầm nhìn đến 2030",
+        "Giá trị cốt lõi",
+        "Triết lý giáo dục"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Posts and Telecommunications Institute of Technology"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "11/07/1997"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Số 96A, đường Trần Phú"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "5 trường đại học hàng đầu Đông Nam Á"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Tiên phong – Sáng tạo"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Tri thức - Sáng tạo - Đạo đức - Trách nhiệm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_doi_song_ha_dong",
+      "query": "Theo phần cẩm nang, tân sinh viên học ở cơ sở Hà Đông nên biết gì về chỗ ở, ăn uống, đi lại và hoạt động ngoại khóa?",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Chỗ ở: ký túc xá 3 khu B1, B2, B5 (gần 200 phòng, 2-4-8 người/phòng) hoặc thuê trọ ở Ao Sen, Mồ Lao, Nguyễn Khuyến, Văn Quán (lưu ý kiểm tra phòng, đặt cọc, hợp đồng; không đăng ký tạm trú bị phạt 100.000–300.000 đồng). Ăn uống: canteen trong trường, P-Coffee, khu ẩm thực Ao Sen, Nguyễn Văn Lộc. Đi lại: xe buýt đỗ ngay cổng trường trên trục Trần Phú - Nguyễn Trãi, ga đường sắt trên cao cách Học viện 400m. Ngoại khóa: hơn 20 câu lạc bộ (văn hóa, nghệ thuật, thể thao, CLB Lập trình, IT...), sân bóng đá, bóng chuyền, bóng rổ.",
+      "required_claims": [
+        "Ký túc xá B1, B2, B5",
+        "Khu trọ Ao Sen, Mồ Lao, Nguyễn Khuyến, Văn Quán; lưu ý thuê trọ, tạm trú",
+        "Ăn uống: canteen, P-Coffee, Ao Sen",
+        "Đi lại: xe buýt, đường sắt trên cao",
+        "Hơn 20 câu lạc bộ, sân thể thao"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "3 khu nhà B1, B2, B5"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Ao Sen, Mồ Lao, Nguyễn Khuyến, Văn Quán"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Không đăng ký tạm trú bị phạt"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "P-Coffee"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đường sắt trên cao"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Hệ thống hơn 20 Câu lạc bộ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_he_thong_truc_tuyen",
+      "query": "Sinh viên Học viện sử dụng những hệ thống, trang web và ứng dụng trực tuyến nào trong quá trình học, và mỗi hệ thống dùng để làm gì?",
+      "query_type": "global",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Cổng thông tin quản lý đào tạo qldt.ptit.edu.vn (đăng nhập bằng mã sinh viên; xem chương trình, đăng ký môn học, thời khóa biểu, học phí); ứng dụng PTIT Slink (slink.ptit.edu.vn; thông tin, dịch vụ, thủ tục cho sinh viên và chấm điểm rèn luyện); email Học viện mail.ptit.edu.vn với địa chỉ @stu.ptit.edu.vn để nhận thông tin; website ptit.edu.vn và giaovu.ptit.edu.vn để cập nhật thông báo; daotao.ptit.edu.vn để xem chương trình đào tạo, chuẩn đầu ra.",
+      "required_claims": [
+        "qldt.ptit.edu.vn: đăng ký môn, thời khóa biểu, học phí",
+        "PTIT Slink: dịch vụ, thủ tục, chấm điểm rèn luyện",
+        "Email @stu.ptit.edu.vn",
+        "Website ptit.edu.vn, giaovu.ptit.edu.vn",
+        "daotao.ptit.edu.vn: chương trình đào tạo"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "https://qldt.ptit.edu.vn"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "https://slink.ptit.edu.vn"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "http://mail.ptit.edu.vn"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "hệ thống chấm điểm rèn luyện thông qua ứng dụng PTIT Slink"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "https://giaovu.ptit.edu.vn"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thông báo cụ thể trên website Học viện: https://daotao.ptit.edu.vn"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_dai_tra_vs_clc",
+      "query": "So sánh tổng quát yêu cầu tiếng Anh giữa hệ đại trà và hệ chất lượng cao, từ kiểm tra đầu vào, học phần bổ trợ, số tín chỉ đến chuẩn đầu ra.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Đầu vào: đại trà kiểm tra phân loại (Nhóm 2 dưới 225 điểm TOEIC), chất lượng cao dùng TOEFL ITP Placement (Nhóm 2 dưới 360). Học phần bổ trợ: Course 0 (4 tín chỉ) so với Course 0_CLC (6 tín chỉ), đều không tính vào điểm TBC tích lũy. Chương trình chính thức: đại trà tích lũy 14 tín chỉ (Course 1–3 và 3 Plus), chất lượng cao 24 tín chỉ. Chuẩn đầu ra: đại trà 450 điểm TOEIC (kiểm tra 04 lần/năm vào tháng 3, 6, 9, 12), chất lượng cao 70 điểm TOEFL iBT (Phần III ghi tương đương 5.5 IELTS); kết quả công nhận cả hai hệ có hiệu lực 24 tháng. Học viện có 07 chương trình chất lượng cao, đặc thù.",
+      "required_claims": [
+        "Kiểm tra đầu vào: phân loại 225 TOEIC vs TOEFL ITP Placement 360",
+        "Học phần bổ trợ 4 tín chỉ vs 6 tín chỉ",
+        "Tích lũy 14 tín chỉ vs 24 tín chỉ",
+        "Chuẩn đầu ra 450 TOEIC vs 70 TOEFL iBT",
+        "Hiệu lực công nhận 24 tháng"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Course 0 – Học phần bổ trợ (4 tín chỉ)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Học phần bổ trợ (6 tín chỉ)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "phải tích lũy đủ 14 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "phải tích lũy đủ 24 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Sinh viên đạt 450 điểm trở lên theo bài thi TOEIC"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "70 điểm trở lên theo bài thi TOEFL iBT"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Chương trình chất lượng cao, đặc thù (07)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_chuong_trinh_dao_tao",
+      "query": "Tổng hợp các bậc, loại chương trình đào tạo và thời gian, khối lượng đào tạo đại học của Học viện theo Sổ tay.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Học viện đào tạo nghiên cứu sinh (tiến sĩ), cao học (thạc sĩ) với 5 chuyên ngành sau đại học, và đại học (chính quy, vừa làm vừa học, giáo dục từ xa). Có các chương trình tài năng tích hợp thạc sĩ – cử nhân (ATTT, HTTT, KHMT định hướng AI, Kỹ thuật điện tử, Kỹ thuật viễn thông); các ngành đại học chính quy dài hạn (như CNTT mã 7480201, ATTT 7480202...); 07 chương trình chất lượng cao, đặc thù; 4 chương trình liên kết quốc tế (Macquarie, Huddersfield, Queensland, Canberra). Các ngành kỹ thuật học 4,5 năm (9 học kỳ, khoảng 150-155 tín chỉ), các ngành kinh tế, truyền thông học 4 năm (8 học kỳ, 120-140 tín chỉ).",
+      "required_claims": [
+        "Bậc đào tạo: tiến sĩ, thạc sĩ, đại học",
+        "Chương trình tài năng tích hợp thạc sĩ – cử nhân",
+        "Ngành đại học chính quy dài hạn",
+        "07 chương trình chất lượng cao, đặc thù",
+        "4 chương trình liên kết quốc tế",
+        "Thời gian 4,5 năm/9 kỳ hoặc 4 năm/8 kỳ; 150-155 hoặc 120-140 tín chỉ"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Nghiên cứu sinh (Tiến sĩ); Cao học (Thạc sĩ)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Các chương trình tài năng tích hợp Thạc sĩ cử nhân"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Công nghệ thông tin (mã ngành XT: 7480201)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Chương trình chất lượng cao, đặc thù (07)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Huddersfield"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "4 năm gồm 8 học kỳ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "khoảng 150-155 Tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_danh_gia_ren_luyen",
+      "query": "Tóm tắt cách đánh giá kết quả rèn luyện của sinh viên: thang điểm, tiêu chí, xếp loại, quy trình và cách sử dụng kết quả.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Rèn luyện được đánh giá bằng thang điểm 100 theo 5 tiêu chí: ý thức học tập (20 điểm), chấp hành nội quy, quy chế (25), hoạt động chính trị, xã hội, văn hóa, thể thao (20), ý thức công dân trong cộng đồng (25), phụ trách lớp, đoàn thể, thành tích đặc biệt (10). Xếp loại: xuất sắc 90–100, tốt 80–<90, khá 65–<80, trung bình 50–<65, yếu 35–<50, kém dưới 35. Quy trình: sinh viên tự đánh giá, tập thể lớp đánh giá, cố vấn học tập họp lớp và công bố; chấm trên hệ thống PTIT Slink. Điểm năm học là trung bình cộng các học kỳ. Kết quả dùng để xét học bổng, khen thưởng, ghi vào bảng điểm; rèn luyện kém cả năm phải tạm ngừng học một năm; bị kỷ luật thì loại rèn luyện bị giới hạn.",
+      "required_claims": [
+        "Thang điểm 100, 5 tiêu chí (20, 25, 20, 25, 10)",
+        "Sáu loại từ xuất sắc đến kém",
+        "Quy trình: sinh viên, tập thể lớp, cố vấn học tập",
+        "Điểm năm học là trung bình cộng các học kỳ",
+        "Dùng để xét học bổng, khen thưởng; kém cả năm phải tạm ngừng học",
+        "Chấm điểm trên PTIT Slink"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bằng thang điểm 100"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức điểm tối đa Tiêu chí 4",
+            "25 điểm"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Từ 90 đến 100 điểm: loại xuất sắc"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Sinh viên tự đánh giá căn cứ vào kết quả rèn luyện"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điểm rèn luyện của năm học là trung bình cộng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tạm ngừng học một năm ở năm học tiếp theo"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Hệ thống chấm điểm rèn luyện trên App và Web"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26gl_danh_gia_hoc_tap",
+      "query": "Tóm tắt cách Học viện đánh giá kết quả học tập: các thang điểm, cách tính điểm học phần, điều kiện tích lũy, xếp loại học lực và cảnh báo học tập.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Điểm thành phần dùng thang điểm 10 (làm tròn một chữ số thập phân); điểm thi kết thúc học phần có trọng số không dưới 50% (Quy định tổ chức thi: đánh giá quá trình không quá 30%). Điểm học phần quy đổi sang điểm chữ và thang điểm 4 (A+ = 4,0; A = 3,7; B+ = 3,5; B = 3,0; C+ = 2,5; C = 2,0; D+ = 1,5; D = 1,0; F = 0). Học phần được tích lũy khi đạt từ điểm D và không có điểm thành phần bị liệt (0 điểm). Học lực xếp theo ĐTBCTL: xuất sắc 3,60–4,00, giỏi 3,20–3,59, khá 2,50–3,19, trung bình 2,00–2,49. Cảnh báo kết quả học tập có 3 mức, mức 3 bị đưa vào diện xem xét buộc thôi học.",
+      "required_claims": [
+        "Thang điểm 10 cho điểm thành phần",
+        "Thi kết thúc học phần chiếm không dưới 50%",
+        "Quy đổi điểm chữ sang thang 4",
+        "Tích lũy khi đạt từ D, không có điểm liệt",
+        "Xếp loại học lực theo ĐTBCTL",
+        "Cảnh báo học tập 3 mức"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Thang điểm 10 là thang điểm tiện ích"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "điểm thi kết thúc học phần có trọng số không dưới 50%"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "A+",
+            "Tương ứng với 4,0"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không có bất kỳ điểm thành phần nào bị điểm liệt"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Loại XUẤT SẮC",
+            "Từ 3,60 đến 4,00"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Cảnh báo kết quả học tập có 3 mức"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    }
+  ]
+}

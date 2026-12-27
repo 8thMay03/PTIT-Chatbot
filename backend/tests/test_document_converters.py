@@ -1,12 +1,14 @@
 import logging
 import sys
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from app.core.config import settings
-from app.parsers import DocumentParseError, docling, read_document_text
 from app.ingestion.loaders import load_documents
+from app.parsers import DocumentParseError, docling, read_document_text
 
 
 class _FakeDocument:
@@ -120,8 +122,9 @@ def test_bold_only_lines_become_headings(monkeypatch, tmp_path: Path) -> None:
 
     text = read_document_text(path)
 
-    assert text.splitlines()[0] == "# HƯỚNG DẪN MUA BẢO HIỂM Y TẾ"
-    assert "## 1. Khai báo thông tin BHYT" in text
+    # Document titles ("HƯỚNG DẪN …") are level 2 in the shared hierarchy; headings below them nest one deeper.
+    assert text.splitlines()[0] == "## HƯỚNG DẪN MUA BẢO HIỂM Y TẾ"
+    assert "### 1. Khai báo thông tin BHYT" in text
     assert "Sinh viên điền mục **BHYT** ." in text
     assert "**2. Hoàn tiền** (đối với sinh viên đã có thẻ)" in text
 
@@ -151,6 +154,43 @@ def test_resolve_cuda(monkeypatch, device: str, has_cuda: bool, expected: bool) 
     monkeypatch.setitem(sys.modules, "torch", _FakeTorch(has_cuda))
 
     assert docling._resolve_cuda(device) is expected
+
+
+def test_docling_progress_counts_assembled_pages() -> None:
+    pages = [
+        SimpleNamespace(assembled=None),
+        SimpleNamespace(assembled=object()),
+        SimpleNamespace(assembled=object()),
+        SimpleNamespace(assembled=None),
+    ]
+    conv_res = SimpleNamespace(pages=pages, input=SimpleNamespace(page_count=4))
+
+    assert docling._docling_progress(conv_res) == (47, "Đang parse 2/4 trang")
+
+    for page in pages:
+        page.assembled = object()
+    assert docling._docling_progress(conv_res) == (90, "Đang hoàn thiện cấu trúc tài liệu")
+    assert docling._docling_progress(SimpleNamespace(pages=[], input=SimpleNamespace(page_count=0))) is None
+
+
+def test_instrument_pipeline_exposes_conversion_result() -> None:
+    class FakePipeline:
+        def _build_document(self, conv_res):
+            return conv_res
+
+    pipeline = FakePipeline()
+    conv_res = object()
+    thread_id = threading.get_ident()
+    try:
+        docling._instrument_pipeline(pipeline)
+
+        assert pipeline._build_document(conv_res) is conv_res
+        with docling._conversion_results_lock:
+            assert docling._conversion_results[thread_id] is conv_res
+    finally:
+        with docling._conversion_results_lock:
+            docling._conversion_results.pop(thread_id, None)
+            docling._instrumented_pipelines.discard(id(pipeline))
 
 
 def test_resolve_cuda_warns_when_gpu_requested_but_torch_is_cpu_only(monkeypatch, caplog) -> None:

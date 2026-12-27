@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.ingestion.legal_units import LEGAL_METADATA_KEYS, copy_legal_metadata
+
 
 def collapse_parent_results(results: list[dict], top_k: int) -> list[dict]:
     """Group child hits by parent and expose parent text with child evidence."""
@@ -34,6 +36,12 @@ def collapse_parent_results(results: list[dict], top_k: int) -> list[dict]:
 
         entry["vector_score"] = _maximum(entry.get("vector_score"), result.get("vector_score"))
         entry["bm25_score"] = _maximum(entry.get("bm25_score"), result.get("bm25_score"))
+        entry["bm25_norm_score"] = _maximum(
+            entry.get("bm25_norm_score"), result.get("bm25_norm_score")
+        )
+        entry["bm25_folded_norm_score"] = _maximum(
+            entry.get("bm25_folded_norm_score"), result.get("bm25_folded_norm_score")
+        )
         entry["score"] = max(float(entry.get("score") or 0.0), score)
 
         if score > float(entry.get("_best_child_score") or 0.0):
@@ -41,6 +49,13 @@ def collapse_parent_results(results: list[dict], top_k: int) -> list[dict]:
             entry["chunk_index"] = result.get("chunk_index")
             entry["child_index"] = result.get("child_index")
             entry["evidence_text"] = str(result.get("text") or "")
+            # Vị trí trong văn bản gốc là của child bằng chứng, không phải của parent_text.
+            entry["start_offset"] = result.get("start_offset")
+            entry["end_offset"] = result.get("end_offset")
+            # Điều/Khoản/Điểm đi theo child bằng chứng, cùng lúc với evidence_text.
+            for key in LEGAL_METADATA_KEYS:
+                entry.pop(key, None)
+            copy_legal_metadata(result, entry)
             entry["_best_child_score"] = score
 
     output = list(grouped.values())

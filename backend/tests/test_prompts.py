@@ -1,6 +1,7 @@
-from app.generation.llm import _extractive_answer, _normalize_answer_citations
+from app.generation.llm import _normalize_answer_citations
 from app.guardrails import OUT_OF_SCOPE_ANSWER
 from app.generation.prompts import SYSTEM_PROMPT, build_context_prompt
+from app.generation.refusal import NO_CONTEXT_ANSWER
 
 
 def _contexts() -> list[dict]:
@@ -32,17 +33,24 @@ def test_prompt_uses_clean_deduplicated_citation_numbers() -> None:
     assert "Vị trí trích dẫn: Tuition" in prompt
 
 
-def test_extractive_answer_includes_citations() -> None:
-    answer = _extractive_answer(_contexts())
-
-    assert answer.count("[1]") == 2
-
-
 def test_answer_citations_are_limited_to_provided_sources() -> None:
     answer = _normalize_answer_citations("Thông tin học phí [9].", _contexts())
 
-    assert "[9]" not in answer
-    assert answer.endswith("[1]")
+    # RAG-22: bỏ số citation bịa, không tự gắn [1] thay thế.
+    assert answer == "Thông tin học phí."
+
+
+def test_valid_citations_are_kept_and_none_are_added() -> None:
+    assert _normalize_answer_citations("Học phí [1] và lệ phí [3].", _contexts()) == "Học phí [1] và lệ phí."
+    partial = "Học phí đóng theo kỳ. Tài liệu chưa đề cập mức phạt khi đóng trễ."
+    assert _normalize_answer_citations(partial, _contexts()) == partial
+
+
+def test_context_prompt_states_both_refusal_sentences() -> None:
+    prompt = build_context_prompt("Học phí thế nào?", _contexts())
+
+    assert f"thông tin để trả lời: {NO_CONTEXT_ANSWER}" in prompt
+    assert f"Câu từ chối ngoài phạm vi: {OUT_OF_SCOPE_ANSWER}" in prompt
 
 
 def test_prompt_separates_conversation_memory_from_document_context() -> None:
@@ -53,6 +61,34 @@ def test_prompt_separates_conversation_memory_from_document_context() -> None:
     assert "LỊCH SỬ HỘI THOẠI (chỉ để hiểu tham chiếu)" in prompt
     assert "Người dùng: Câu hỏi trước về học phí" in prompt
     assert "NGỮ CẢNH TÀI LIỆU ĐƯỢC PHÉP SỬ DỤNG" in prompt
+
+
+def test_context_prompt_states_document_name_issued_date_and_audience() -> None:
+    contexts = _contexts()
+    contexts[0].update(
+        {"document_title": "Quy chế đào tạo", "issued_date": "2024-09-01", "audiences": []}
+    )
+
+    prompt = build_context_prompt("Học phí thế nào?", contexts)
+
+    assert "Văn bản: Quy chế đào tạo" in prompt
+    assert "Ngày ban hành: 2024-09-01" in prompt
+    # Đoạn không có dòng audiences nào có hiệu lực → áp dụng cho mọi đối tượng.
+    assert "Đối tượng áp dụng: Mọi khóa, ngành" in prompt
+
+
+def test_context_prompt_falls_back_to_source_name_for_document_name() -> None:
+    prompt = build_context_prompt("Học phí thế nào?", _contexts())
+
+    assert "Văn bản: handbook.md" in prompt
+    assert "Ngày ban hành: Không rõ" in prompt
+
+
+def test_context_prompt_requires_stating_the_audience() -> None:
+    prompt = build_context_prompt("Học phí thế nào?", _contexts())
+
+    assert "Nêu rõ đối tượng áp dụng" in prompt
+    assert "trình bày theo từng trường hợp" in prompt
 
 
 def test_system_prompt_enforces_ptit_scope_and_blocks_code_generation() -> None:

@@ -1,0 +1,439 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--ui-border);
+  --color-input: var(--input);
+  --color-ring: var(--ui-ring);
+  --radius-sm: var(--v2-radius-sm);
+  --radius-md: var(--v2-radius);
+  --radius-lg: var(--v2-radius-lg);
+  --radius-xl: var(--v2-radius-xl);
+  --shadow-xs: var(--v2-shadow-xs);
+  --shadow-sm: var(--v2-shadow-sm);
+  --shadow-md: var(--v2-shadow-md);
+  --shadow-lg: var(--v2-shadow-lg);
+  --font-sans: var(--font-v2);
+  --font-mono: var(--font-v2);
+}
+
+@layer base {
+  * {
+    border-color: var(--ui-border);
+    outline-color: color-mix(in srgb, var(--ui-ring) 50%, transparent);
+  }
+
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
+  body {
+    font-family: var(--font-v2);
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  *:not([data-radix-scroll-area-viewport]) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  *:not([data-radix-scroll-area-viewport])::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *:not([data-radix-scroll-area-viewport])::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *:not([data-radix-scroll-area-viewport])::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-color: var(--scrollbar-thumb);
+    background-clip: content-box;
+  }
+
+  *:not([data-radix-scroll-area-viewport])::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
+  *:not([data-radix-scroll-area-viewport])::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  svg.lucide[stroke-width="2"] {
+    stroke-width: 1.5;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    touch-action: manipulation;
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 1023px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
+.prose {
+  font-size: 15px;
+  line-height: 26px;
+  color: var(--foreground);
+}
+
+.prose strong {
+  font-weight: 600;
+}
+
+.prose li,
+.prose blockquote,
+.prose td,
+.prose label {
+  font-weight: 400;
+}
+
+.v2-cursor {
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  overflow: hidden;
+  vertical-align: -2px;
+}
+
+.v2-delta-fade {
+  animation: v2-fade 220ms ease-out both;
+}
+
+.v2-word-fade {
+  animation: v2-word-in 350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes v2-fade {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes v2-word-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-cursor,
+  .v2-delta-fade,
+  .v2-word-fade {
+    animation: none !important;
+  }
+}
+
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  margin: 10px 0 6px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+
+.prose h1:first-child,
+.prose h2:first-child,
+.prose h3:first-child,
+.prose h4:first-child,
+.prose h5:first-child,
+.prose h6:first-child {
+  margin-top: 0;
+}
+
+.prose p {
+  margin: 0 0 10px;
+}
+
+.prose p:last-child {
+  margin-bottom: 0;
+}
+
+.prose ul,
+.prose ol {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+.prose ul {
+  list-style: disc;
+}
+
+.prose ol {
+  list-style: decimal;
+}
+
+.prose li {
+  margin: 4px 0;
+}
+
+.prose blockquote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--ui-border);
+  color: var(--muted-foreground);
+}
+
+.prose code {
+  border-radius: 4px;
+  background: var(--muted);
+  padding: 1px 5px;
+  font-size: 13px;
+}
+
+.prose pre {
+  margin: 8px 0;
+  overflow-x: auto;
+  border-radius: var(--v2-radius);
+  background: var(--muted);
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.prose pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.doc-table-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 10px 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.doc-table-wrapper > table {
+  margin: 0;
+}
+
+.prose a,
+.prose .doc-link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-word;
+}
+
+.prose a:hover,
+.prose .doc-link:hover {
+  color: var(--primary-hover);
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.prose th,
+.prose td {
+  border: 1px solid var(--ui-border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.prose th {
+  background: var(--muted);
+  font-weight: 500;
+}
+
+/* Nội dung Markdown trong citation (card trích đoạn & dialog Xem cả Điều). */
+.prose-citation {
+  font-size: 15px;
+  line-height: 25px;
+  overflow-wrap: anywhere;
+}
+
+.prose-citation > :first-child {
+  margin-top: 0;
+}
+
+.prose-citation > :last-child {
+  margin-bottom: 0;
+}
+
+.prose-citation h1,
+.prose-citation h2,
+.prose-citation h3,
+.prose-citation h4,
+.prose-citation h5,
+.prose-citation h6 {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.prose-citation h1,
+.prose-citation h2,
+.prose-citation h3 {
+  font-size: 16px;
+}
+
+.prose-citation h4,
+.prose-citation h5,
+.prose-citation h6 {
+  font-size: 15px;
+}
+
+.prose-citation-compact {
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.prose-citation-compact h1,
+.prose-citation-compact h2,
+.prose-citation-compact h3,
+.prose-citation-compact h4,
+.prose-citation-compact h5,
+.prose-citation-compact h6 {
+  margin: 8px 0 4px;
+  font-size: 14px;
+}
+
+.prose-citation-compact p {
+  margin: 0 0 6px;
+}
+
+.prose-citation-compact ul,
+.prose-citation-compact ol {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+
+.prose-citation-compact li {
+  margin: 2px 0;
+}
+
+.prose-citation-compact .doc-table-wrapper {
+  margin: 6px 0;
+}
+
+.prose-citation-compact table {
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.prose-citation-compact th,
+.prose-citation-compact td {
+  padding: 4px 7px;
+}
+
+.prose-citation-compact code {
+  font-size: 12px;
+}
+
+.prose-citation-compact pre {
+  margin: 6px 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.citation-clause-highlight {
+  border-radius: var(--v2-radius);
+  border-left: 3px solid color-mix(in srgb, var(--ui-warning) 55%, transparent);
+  background: color-mix(in srgb, var(--mark) 82%, transparent);
+  padding: 10px 12px;
+}
+
+.citation-clause-highlight.prose-citation-compact {
+  padding: 8px 10px;
+}
+
+.citation-clause-highlight table {
+  background: var(--card);
+}
+
+/* Đoạn đang được trỏ ở danh sách bên phải, tô tương ứng trong bản Markdown (A6). */
+mark.chunk-highlight-mark {
+  background: var(--mark);
+  color: inherit;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px var(--mark);
+  transition: background-color 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  mark.chunk-highlight-mark {
+    transition: none;
+  }
+}
+
+.citation-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 5px;
+  border: 1px solid var(--ui-border);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: 600 11px/1 var(--font-v2);
+  vertical-align: 1px;
+  cursor: pointer;
+  transition: background-color 150ms, border-color 150ms, color 150ms;
+}
+
+.citation-chip:hover,
+.citation-chip[data-active="true"] {
+  background: var(--primary-soft);
+  border-color: #ecd3d1;
+  color: var(--primary);
+}
+
+.app-loading {
+  min-height: 100dvh;
+  background: var(--background);
+}

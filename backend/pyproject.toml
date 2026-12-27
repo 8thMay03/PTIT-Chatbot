@@ -6,13 +6,22 @@ requires-python = ">=3.10"
 dependencies = [
   "fastapi>=0.111.0",
   "openai>=1.35.0",
+  # Gemini provider gọi REST trực tiếp bằng httpx (keep-alive); openai cũng phụ thuộc httpx.
+  "httpx>=0.27.0",
   "pydantic>=2.7.0",
   "pydantic-settings>=2.3.0",
   "rank-bm25>=0.2.2",
+  # Tách từ tiếng Việt cho chỉ mục BM25 (app.retrieval.tokenization). Không bắt buộc lúc nạp:
+  # thiếu thư viện thì chỉ cảnh báo và quay về tách theo khoảng trắng.
+  "underthesea>=9,<10",
+  # Đọc lớp chữ của PDF để nhận diện bản scan (app.parsers.scanned); không dùng để parse.
+  "pypdf>=5,<8",
   "sqlalchemy>=2.0.30",
   "psycopg[binary]>=3.1.18",
   "pgvector>=0.3.0",
   "alembic>=1.13.0",
+  # Fernet encrypts API keys saved with the runtime config (app.core.config_crypto).
+  "cryptography>=42.0.0",
   "python-dotenv>=1.0.1",
   "python-multipart>=0.0.9",
   "uvicorn[standard]>=0.30.0",
@@ -31,6 +40,10 @@ docling = [
   # PDF/DOCX -> Markdown conversion (layout + table structure models).
   "docling>=2.40.0",
 ]
+llamaparse = [
+  # Optional cloud PDF/DOCX -> Markdown parser (LlamaParse v2 via the LlamaCloud SDK).
+  "llama-cloud>=2.19.0,<3",
+]
 eval = [
   "ragas>=0.4.3,<0.5.0",
   # Ragas 0.4.3 still imports modules removed from the LangChain 1.x line.
@@ -46,10 +59,13 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["app*"]
+include = ["app*", "evaluation*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = [
+  "corpus: test cần kho tài liệu đầy đủ trong data/ (bị gitignore) — tự skip kèm lý do khi thiếu dữ liệu",
+]
 

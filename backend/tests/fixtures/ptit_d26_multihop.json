@@ -1,0 +1,1052 @@
+{
+  "schema_version": 2,
+  "name": "ptit_d26_multihop_v1",
+  "description": "Bộ câu multi-hop trên Sổ tay sinh viên D26: mỗi câu cần nối từ 2-3 dữ kiện nằm ở các chunk khác nhau (thường khác quy chế/khác phần), kèm vài câu near_miss có một bước không có trong tài liệu. Dùng để đo all_groups@k của retrieval và hiệu quả query decomposition.",
+  "corpus": {
+    "documents": [
+      "Sổ tay sinh viên D26 _1_.pdf"
+    ],
+    "content_hash": "eab946963eb891d5595ddf0e5e86ce625f5054e3ebb2e4e1e6ecdee0a751735c",
+    "fingerprint": "246cd91714dceeca3026f5b203382fc7dd597d47ef60417cbbf4f05fd9c9bf3b",
+    "labeled_at": "2026-12-08"
+  },
+  "cases": [
+    {
+      "id": "d26mh_thi_ho_thuc_tap",
+      "query": "Sinh viên bị phát hiện nhờ người thi hộ lần đầu thì bị xử lý thế nào, và trong thời gian chịu hình thức xử lý đó có được đi thực tập tốt nghiệp không?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Theo Quy định tổ chức thi, người nhờ thi hộ vi phạm lần thứ nhất nhận điểm 0 học phần nhờ thi hộ và bị đình chỉ học tập 01 năm (vi phạm lần thứ hai bị buộc thôi học). Điều kiện đi thực tập tốt nghiệp yêu cầu không đang trong thời gian bị kỷ luật ở mức đình chỉ học tập, nên trong năm bị đình chỉ sinh viên không được đi thực tập.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "nhận điểm (0) học phần nhờ thi hộ",
+            "đình chỉ học tập 01 năm"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không đang trong thời gian bị kỷ luật ở mức đình chỉ học tập"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Tổ chức thi + Thực tập tốt nghiệp",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_nghi_dai_han_giao_vu",
+      "query": "Muốn nghỉ học tạm thời dài hạn, sinh viên phải nộp đơn cho đơn vị nào và trước hạn nào, và đơn vị đó tiếp sinh viên ở đâu, vào giờ nào?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên gửi đơn xin nghỉ học tạm thời và bảo lưu kết quả đã tích lũy tới phòng Giáo vụ chậm nhất 03 tuần kể từ khi kỳ học bắt đầu. Phòng Giáo vụ tiếp sinh viên từ thứ 2 đến thứ 6, sáng 08h30–11h30, chiều 14h00–16h30 tại Văn phòng một cửa (ô số 5); trường hợp đặc biệt gặp lãnh đạo, chuyên viên phòng tại tầng 1 nhà A1.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bảo lưu kết quả đã tích lũy tới phòng Giáo vụ chậm nhất là 03 tuần"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Văn phòng một cửa (ô số 5)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định tín chỉ + V. Lịch tiếp sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_ct2_le_phi_tckt",
+      "query": "Khi đăng ký học chương trình thứ hai, lệ phí đăng ký phải nộp cho phòng nào, hạn chót là ngày nào, và phòng đó tiếp sinh viên ở ô nào của Văn phòng một cửa?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên nộp đơn đăng ký (có ý kiến, xác nhận của Cố vấn học tập) cho phòng Giáo vụ và nộp lệ phí đăng ký cho phòng Tài chính kế toán trước ngày 30 tháng 4 hàng năm. Phòng Tài chính kế toán tiếp sinh viên tại Văn phòng một cửa ô số 7, 8, từ thứ 2 đến thứ 6, sáng 08h30–11h30, chiều 14h00–16h30.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "lệ phí đăng ký cho phòng Tài chính kế toán trước ngày 30 tháng 4"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Văn phòng một cửa (ô số 7,8)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định tín chỉ + V. Lịch tiếp sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_vang_thi_khao_thi",
+      "query": "Sinh viên bị ốm không thể dự thi kết thúc học phần thì phải nộp đơn xin vắng thi cho đơn vị nào, trong thời hạn nào, và đơn vị đó tiếp sinh viên ở đâu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Trong thời gian 05 ngày trước ngày thi (trường hợp đột xuất thì không quá 05 ngày tính từ ngày thi), sinh viên nộp đơn trình bày rõ lý do vắng thi kèm giấy tờ xác nhận cho Trung tâm Khảo thí & Đảm bảo chất lượng giáo dục. Trung tâm tiếp sinh viên tại Văn phòng một cửa (ô số 4), từ thứ 2 đến thứ 6, sáng 08h30–11h00, chiều 14h00–16h30.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Trong thời gian 05 ngày trước ngày thi, sinh viên phải nộp đơn"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Văn phòng một cửa (ô số 4)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Tổ chức thi + V. Lịch tiếp sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_ct2_dieu_kien_som",
+      "query": "Theo điều kiện học lực loại khá, sinh viên cần đạt số tín chỉ tích lũy và điểm trung bình chung tích lũy tối thiểu như thế nào để được đăng ký sớm học chương trình thứ hai?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên phải đã được xếp trình độ năm thứ hai của chương trình thứ nhất, tức số tín chỉ tích lũy N thỏa M ≤ N ≤ 2M (M là số tín chỉ trung bình một năm học theo kế hoạch chuẩn); đồng thời học lực theo điểm trung bình chung tích lũy xếp loại khá trở lên, tức từ 2,50 trở lên (loại khá là 2,50–3,19), và đáp ứng ngưỡng đảm bảo chất lượng đầu vào của chương trình thứ hai trong năm tuyển sinh.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đã được xếp trình độ năm thứ hai của chương trình thứ nhất",
+            "xếp loại khá trở lên"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Trình độ năm thứ hai: M ≤ N ≤ 2M"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Loại KHÁ",
+            "Từ 2,50 đến 3,19"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_nghi_ca_nhan_toi_da",
+      "query": "Sinh viên cử nhân chính quy nghỉ học tạm thời vì nhu cầu cá nhân một lần với thời gian dài nhất được phép thì còn tối đa bao nhiêu học kỳ chính để hoàn thành khóa học?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Khóa cử nhân chính quy có 8 học kỳ chính và thời gian tối đa không vượt quá 02 lần, tức 16 học kỳ chính. Mỗi lần nghỉ vì nhu cầu cá nhân không quá 02 học kỳ và thời gian nghỉ được tính vào thời gian tối đa, nên sau khi nghỉ 2 học kỳ sinh viên còn tối đa 14 học kỳ chính để học.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "8 học kỳ chính đối với đào tạo cử nhân",
+            "không vượt quá 02 lần thời gian"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không quá 02 học kỳ cho một lần",
+            "được tính vào thời gian tối đa"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_huy_lop_ky_su",
+      "query": "Sinh viên kỹ sư có lớp học phần bị hủy vì không đủ người đăng ký thì phải đăng ký lớp thay thế trong thời hạn nào, và khi số tín chỉ đã đăng ký còn dưới mức nào?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Trong 05 ngày sau khi phòng Giáo vụ thông báo hủy lớp, sinh viên phải đăng ký lớp học phần thay thế nếu chưa đủ khối lượng học tập tối thiểu của học kỳ; với chương trình kỹ sư, khối lượng tối thiểu là 16 tín chỉ (tối đa 25 tín chỉ, không tính GDTC, GDQP, kỹ năng mềm, cải thiện điểm).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Trong thời gian 05 ngày, sau khi phòng Giáo vụ thông báo hủy lớp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "khối lượng tối thiểu không thấp hơn 16 tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_chuan_ta_dot_tot_nghiep",
+      "query": "Sinh viên đại trà chỉ còn thiếu chuẩn đầu ra tiếng Anh và muốn kịp xét tốt nghiệp đợt tháng 8 thì nên dự kỳ kiểm tra chuẩn đầu ra tiếng Anh gần nhất trước đó vào tháng nào?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Kỳ kiểm tra chuẩn đầu ra tiếng Anh (bài thi TOEIC) được tổ chức 04 lần một năm vào các tháng 3, 6, 9, 12; Học viện xét công nhận tốt nghiệp 03 đợt vào tháng 2, tháng 8 và tháng 10. Vì vậy kỳ kiểm tra gần nhất trước đợt xét tháng 8 là tháng 6 (cần đạt 450 điểm TOEIC trở lên).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "04 lần một năm: vào các tháng 3, 6, 9, 12"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Đợt 2 vào tháng 8"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Tiếng Anh đại trà + Quy định tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_clc_ta_nhom2",
+      "query": "Sinh viên chương trình chất lượng cao đạt 340 điểm bài kiểm tra phân loại TOEFL ITP thì phải học gì trước, chương trình tiếng Anh chính thức phải tích lũy bao nhiêu tín chỉ, và chuẩn đầu ra là bao nhiêu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "340 điểm thấp hơn 360 nên sinh viên thuộc Nhóm 2, phải học và đạt học phần bổ trợ Course 0_CLC (6 tín chỉ, không tính vào điểm TBC tích lũy) và đạt tối thiểu 360 điểm TOEFL ITP; sau đó học từ Course 1_CLC và phải tích lũy đủ 24 tín chỉ tiếng Anh; chuẩn đầu ra là 70 điểm TOEFL iBT trở lên (hoặc chứng chỉ quốc tế tương đương còn hiệu lực).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thấp hơn 360 điểm theo bài thi phân loại trình độ TOEFL ITP"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "phải tích lũy đủ 24 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "70 điểm trở lên theo bài thi TOEFL iBT"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Tiếng Anh chất lượng cao",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_mien_ta_hoc_phi",
+      "query": "Sinh viên dùng chứng chỉ tiếng Anh quốc tế để xin miễn học, miễn thi một học phần tiếng Anh thì nộp hồ sơ ở đâu, kèm giấy tờ gì, và vẫn phải đóng bao nhiêu phần trăm học phí của học phần đó?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên làm đơn theo mẫu kèm bản sao có công chứng các chứng chỉ tiếng Anh nộp cho Học viện (phòng Giáo vụ), mang bản gốc để đối chiếu; Học viện xét vào đầu mỗi kỳ học và ra quyết định trong 10 ngày làm việc. Theo quy định thu nộp học phí, trường hợp được Miễn học - Miễn thi phải nộp 30% học phí tương ứng (chỉ được miễn học thì nộp 50%).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bản sao có công chứng các chứng chỉ tiếng Anh cho Học viện (phòng Giáo vụ)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Miễn học - Miễn thi",
+            "30% học phí tương ứng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Tiếng Anh + V. Thu nộp học phí",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_marketing_clc_ta",
+      "query": "Sinh viên ngành Marketing hệ chất lượng cao cần đạt bao nhiêu điểm TOEFL iBT để được công nhận đạt chuẩn đầu ra tiếng Anh?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Marketing – Chất lượng cao (mã xét tuyển 7340115_CLC) là chương trình chất lượng cao nên áp dụng Quy định tiếng Anh hệ chất lượng cao: phải đạt 70 điểm TOEFL iBT trở lên (hoặc chứng chỉ quốc tế tương đương còn hiệu lực; Phần III ghi chuẩn tương đương 5.5 IELTS).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "7340115_CLC"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "70 điểm trở lên theo bài thi TOEFL iBT"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "III. Chương trình + IV. Tiếng Anh chất lượng cao",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_ke_toan_toi_da",
+      "query": "Sinh viên ngành Kế toán (chương trình chuẩn) có thời gian tối đa bao lâu để hoàn thành khóa học?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Kế toán đào tạo 4 năm gồm 8 học kỳ; thời gian tối đa để hoàn thành khóa học không vượt quá 02 lần thời gian theo kế hoạch học tập chuẩn, tức 8 năm (16 học kỳ chính).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "4 năm gồm 8 học kỳ",
+            "Kế toán"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không vượt quá 02 lần thời gian theo kế hoạch học tập chuẩn"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "III. Chương trình + IV. Quy định tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_tai_nang_nam1",
+      "query": "Tân sinh viên trúng tuyển theo phương thức thông thường với điểm xét tuyển quy đổi 26,5 có đủ điều kiện đăng ký chương trình sinh viên tài năng không, và điểm đánh giá hồ sơ đăng ký xét tuyển được bao nhiêu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Đủ điều kiện, vì sinh viên năm thứ nhất trúng tuyển theo phương thức khác cần điểm trúng tuyển quy đổi từ 26 điểm trở lên. Với điểm xét tuyển quy đổi từ 26 đến dưới 27, điểm đánh giá hồ sơ đăng ký xét tuyển là 40 (thang 100; hồ sơ tối đa 60 điểm, phỏng vấn tối đa 40 điểm).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "có điểm trúng tuyển quy đổi từ 26 điểm trở lên"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điểm xét tuyển quy đổi từ 26 đến dưới 27đ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Sinh viên tài năng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_tai_nang_nam2",
+      "query": "Sinh viên năm thứ hai có điểm GPA tích lũy 3,5 và chưa từng bị kỷ luật muốn xét tuyển vào chương trình sinh viên tài năng thì có đủ điều kiện không và điểm quy đổi kết quả học tập được bao nhiêu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Đủ điều kiện về học lực vì sinh viên năm thứ hai, ba cần GPA tích lũy loại Giỏi từ 3,2 trở lên và không bị kỷ luật. Điểm quy đổi kết quả học tập bằng GPA tích lũy × 10 (tối đa 40 điểm), nên được 35 điểm.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Có điểm GPA tích lũy loại Giỏi từ 3,2 trở lên"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điểm GPA tích lũy x 10"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Sinh viên tài năng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_do_an_75",
+      "query": "Sinh viên mới học được khoảng 70% tổng số tín chỉ của chương trình có thể được giao làm đồ án tốt nghiệp không?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Không. Muốn được giao làm đồ án/khóa luận tốt nghiệp, sinh viên phải đã hoàn thành học phần thực tập tốt nghiệp và không nợ học phần tiên quyết; mà điều kiện đi thực tập tốt nghiệp là đã học được ít nhất 75% tổng số tín chỉ của chương trình, nên 70% là chưa đủ.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đã hoàn thành học phần thực tập tốt nghiệp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "ít nhất 75% tổng số tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Thực tập tốt nghiệp, đồ án",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_do_an_phuc_tra",
+      "query": "Sau khi bảo vệ đồ án tốt nghiệp, chậm nhất bao lâu sinh viên được công bố kết quả và có bao lâu để đề nghị phúc tra điểm?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Kết quả đánh giá đồ án/khóa luận được công bố cho sinh viên chậm nhất 02 tuần sau khi bảo vệ; sinh viên có quyền đề nghị phúc tra điểm trong vòng 03 ngày làm việc kể từ ngày công bố kết quả.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "chậm nhất 02 tuần sau khi sinh viên bảo vệ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đề nghị phúc tra điểm trong vòng 03 ngày làm việc"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Thực tập tốt nghiệp, đồ án",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_ruou_bia_khien_trach",
+      "query": "Sinh viên lần đầu bị phát hiện say rượu bia khi đến lớp thì bị kỷ luật ở mức nào, kết quả rèn luyện trong thời gian đó tối đa được xếp loại gì, và sau bao lâu quyết định kỷ luật hết hiệu lực?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Theo khung xử lý kỷ luật, uống rượu bia trong giờ học hoặc say rượu bia khi đến lớp lần 1 bị khiển trách. Trong thời gian bị kỷ luật khiển trách, kết quả rèn luyện không được vượt quá loại khá (65 đến dưới 80 điểm). Quyết định khiển trách tự chấm dứt hiệu lực sau 03 tháng nếu sinh viên không tái phạm.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "say rượu, bia khi đến lớp",
+            "Lần 1"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "kỷ luật mức khiển trách, khi đánh giá kết quả rèn luyện không được vượt quá loại khá"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị kỷ luật khiển trách: sau 03 tháng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "V. Công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_danh_nhau_hang_tn",
+      "query": "Một sinh viên có điểm trung bình chung tích lũy toàn khóa 3,70 nhưng từng bị kỷ luật cấp Học viện vì tham gia đánh nhau lần đầu. Sinh viên đó đã bị kỷ luật ở mức nào và tốt nghiệp hạng gì?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Theo khung xử lý kỷ luật, tham gia đánh nhau lần 1 bị kỷ luật cảnh cáo. Hạng tốt nghiệp loại xuất sắc (3,60–4,00) hoặc giỏi bị giảm một mức nếu đã bị kỷ luật từ mức cảnh cáo ở cấp Học viện trở lên trong thời gian học, nên sinh viên tốt nghiệp hạng Giỏi thay vì Xuất sắc.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tham gia tổ chức đánh nhau"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Loại Xuất sắc: Điểm trung bình chung tích lũy từ 3,60 đến 4,00",
+            "từ mức cảnh cáo ở cấp Học viện trở lên"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "V. Công tác sinh viên + IV. Quy định tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_gioi_phieu_rl",
+      "query": "Học kỳ này sinh viên có điểm trung bình 3,4 trên thang điểm 4 thì mục kết quả học tập trong phiếu đánh giá kết quả rèn luyện được bao nhiêu điểm?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Điểm 3,4 thuộc khoảng 3,20–3,59 nên xếp loại Giỏi; trong phiếu đánh giá kết quả rèn luyện (Tiêu chí 1, mục 1.2 Kết quả học tập trong kỳ học), kết quả học tập loại Giỏi được 8 điểm (Xuất sắc 10, Khá 6, Trung bình 4).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Loại GIỎI",
+            "Từ 3,20 đến 3,59"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Có kết quả học tập đạt loại Giỏi",
+            "8 điểm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định tín chỉ + V. Phiếu rèn luyện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_ban_can_su_tieu_chi5",
+      "query": "Lớp trưởng hoàn thành tốt nhiệm vụ thì được cộng điểm rèn luyện ở tiêu chí nào của phiếu đánh giá và tiêu chí đó tối đa bao nhiêu điểm?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Quy định đào tạo nêu Ban cán sự lớp hoàn thành tốt nhiệm vụ được cộng điểm rèn luyện; trong phiếu đánh giá, nội dung này thuộc Tiêu chí 5 (ý thức và kết quả tham gia phụ trách lớp, các đoàn thể trong nhà trường...), có mức điểm tối đa 10 điểm.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Ban cán sự lớp hoàn thành tốt nhiệm vụ được cộng điểm rèn luyện"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức điểm tối đa Tiêu chí 5",
+            "10 điểm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định tín chỉ + V. Phiếu rèn luyện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_vang_hoc_cam_thi",
+      "query": "Sinh viên chỉ tham gia 70% số giờ lên lớp của một học phần thì có được dự thi kết thúc học phần không, và bị trừ bao nhiêu điểm rèn luyện?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Không được dự thi, vì điều kiện dự thi kết thúc học phần là tham gia học tập tối thiểu 80% số giờ lên lớp. Mỗi học phần không đủ điều kiện dự thi/bị cấm thi bị trừ 2 điểm ở mục ý thức chấp hành nội quy về các kỳ thi trong phiếu đánh giá rèn luyện.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tối thiểu 80% số giờ lên lớp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Không đủ điều kiện dự thi/bị cấm thi cho mỗi học phần",
+            "- 2 điểm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định tín chỉ + V. Phiếu rèn luyện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_rl78_hoc_bong",
+      "query": "Sinh viên có điểm rèn luyện học kỳ 78 điểm và kết quả học tập rất cao thì có thể nhận học bổng khuyến khích học tập loại cao nhất là loại nào?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "78 điểm rèn luyện thuộc loại khá (từ 65 đến dưới 80 điểm). Học bổng KKHT loại Giỏi yêu cầu kết quả rèn luyện từ loại tốt trở lên và loại Xuất sắc yêu cầu rèn luyện xuất sắc, nên dù học tập rất tốt sinh viên chỉ có thể nhận học bổng loại Khá (yêu cầu rèn luyện khá trở lên, mức bằng học phí học kỳ).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Từ 65 đến dưới 80 điểm: loại khá"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "kết quả rèn luyện đạt loại khá trở lên",
+            "kết quả rèn luyện đạt loại tốt trở lên"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Công tác sinh viên + Quỹ học bổng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_hoc_truoc_thac_si",
+      "query": "Sinh viên muốn được Học viện hỗ trợ học phí khi học trước chương trình thạc sĩ cần điểm trung bình chung tích lũy tối thiểu bao nhiêu và được hỗ trợ tối đa bao nhiêu tín chỉ?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên phải hoàn thành ít nhất 75% tổng khối lượng tín chỉ của chương trình đại học và có điểm trung bình chung tích lũy xếp loại khá trở lên, tức từ 2,50 trở lên; Học viện hỗ trợ tối đa 15 tín chỉ, mức hỗ trợ tối đa 100% học phí của số tín chỉ học trước.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "có điểm chung bình tích lũy xếp loại khá trở lên",
+            "tối đa là 15 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Loại KHÁ",
+            "Từ 2,50 đến 3,19"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Quỹ học bổng + IV. Quy định tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_vuot_kho_rl60",
+      "query": "Sinh viên có hoàn cảnh khó khăn, điểm trung bình học kỳ trước 3,0/4,0 nhưng điểm rèn luyện chỉ đạt 60 thì có được xét hỗ trợ sinh viên vượt khó không?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Không. Điều kiện hỗ trợ sinh viên vượt khó gồm điểm TBCHT học kỳ liền trước từ 2,5/4,0 trở lên và kết quả rèn luyện từ loại Khá trở lên; 60 điểm rèn luyện chỉ thuộc loại trung bình (từ 50 đến dưới 65 điểm), nên chưa đủ điều kiện.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đạt từ 2,5/4,0 trở lên, có kết quả rèn luyện từ loại Khá trở lên"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Từ 50 đến dưới 65 điểm: loại trung bình"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Quỹ học bổng + Công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_tot_nghiep_gioi_thuong",
+      "query": "Sinh viên tốt nghiệp với điểm trung bình chung tích lũy toàn khóa 3,40 được xếp hạng tốt nghiệp gì và được Học viện khen thưởng bao nhiêu tiền?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Điểm 3,40 thuộc khoảng 3,20–3,59 nên hạng tốt nghiệp là loại Giỏi (nếu không thuộc trường hợp bị giảm hạng); theo Phụ lục mức khen thưởng, sinh viên tốt nghiệp loại giỏi trở lên được thưởng 1.000.000 đồng.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Loại Giới: Điểm trung bình chung tích lũy từ 3,20 đến 3,59"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Tốt nghiệp loại giỏi trở lên",
+            "1.000.000"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định tín chỉ + V. Quỹ học bổng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_olympic_qg_nhi",
+      "query": "Cá nhân sinh viên đạt giải Nhì cuộc thi Olympic học thuật cấp Quốc gia được nhận học bổng tài năng mức nào và được khen thưởng bao nhiêu tiền?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên được học bổng tài năng loại B (thành tích cuộc thi chuyên môn học thuật cấp Quốc gia) mức 50% học phí năm kế tiếp tại Học viện; đồng thời theo Phụ lục mức khen thưởng, giải nhì/huy chương Bạc cuộc thi Olympic cấp Quốc gia được thưởng cá nhân 5.000.000 đồng (tập thể 7.000.000 đồng).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức 50% học phí năm kế tiếp tại Học viện nếu đạt giải Nhì"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Cuộc thi Olympic, cuộc thi cấp Quốc gia",
+            "5.000.000"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Quỹ học bổng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_hoc_phi_ky_cuoi",
+      "query": "Sinh viên nộp học phí học kỳ cuối không đúng hạn nên lỡ đợt xét tốt nghiệp tháng 8 thì sớm nhất được xét tốt nghiệp vào tháng nào?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Người học không nộp đúng hạn học phí của học kỳ cuối cùng sẽ không được bảo vệ khóa luận, thi môn thay thế tốt nghiệp, xét tốt nghiệp, mà chỉ được xét ở đợt tốt nghiệp kế tiếp sau khi nộp đủ học phí. Học viện xét tốt nghiệp 03 đợt vào tháng 2, tháng 8 và tháng 10, nên đợt kế tiếp là tháng 10.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không nộp đúng hạn học phí của học kỳ cuối cùng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Đợt 3 vào tháng 10"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Thu nộp học phí + IV. Quy định tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_vay_von_xac_nhan",
+      "query": "Sinh viên năm thứ hai muốn vay vốn tín dụng học sinh, sinh viên cần nhà trường xác nhận điều gì, và nên đến phòng nào, ô nào của Văn phòng một cửa để xin xác nhận?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Từ năm thứ hai trở đi, sinh viên phải có xác nhận của nhà trường về việc đang theo học tại trường và không bị xử phạt hành chính trở lên về các hành vi cờ bạc, nghiện hút, trộm cắp, buôn lậu. Việc xác nhận vay vốn do Phòng Chính trị & Công tác sinh viên giải quyết; phòng tiếp sinh viên tại Văn phòng một cửa ô số 2 (thứ 2 đến thứ 6, sáng 08h30–11h30, chiều 14h00–16h30).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "phải có xác nhận của nhà trường về việc đang theo học tại trường"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "xác nhận vay vốn"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Văn phòng một cửa (ô số 2)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "V. Tín dụng + II. Phòng chức năng + Lịch tiếp",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_ktx_don_vi",
+      "query": "Ký túc xá của Học viện ở Hà Đông gồm những khu nhà nào, và đơn vị nào quản lý ký túc xá, đặt ở đâu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Ký túc xá có 3 khu nhà B1, B2, B5 với tổng cộng gần 200 phòng. Trung tâm Dịch vụ (Nhà B14, Cơ sở đào tạo Hà Đông, điện thoại 024.38544256) giải quyết các vấn đề quản lý phòng học, nhà ăn, ký túc xá; bộ phận quản lý KTX B2: 024.33510435, B5: 024.33525248.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "3 khu nhà B1, B2, B5"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "quản lý phòng học, nhà ăn, Ký túc xá"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "VI. Cẩm nang + II. Trung tâm Dịch vụ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_tran_hoc_phi_cntt",
+      "query": "Theo Nghị định học phí được trích trong Sổ tay, nếu áp mức trần cho cơ sở đại học công lập chưa tự bảo đảm chi thường xuyên thì học phí cả năm học 2026-2027 của ngành Công nghệ thông tin tối đa là bao nhiêu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Công nghệ thông tin có mã xét tuyển 7480201 (nhóm mã 748, thuộc khối Toán, thống kê máy tính, công nghệ thông tin...), có mức trần năm học 2026-2027 là 2.090 nghìn đồng/người học/tháng; học phí giáo dục đại học được thu tối đa 10 tháng/năm, nên tối đa 20.900.000 đồng cho cả năm học.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Công nghệ thông tin (mã ngành XT: 7480201)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thống kê máy tính, công nghệ thông tin",
+            "2.090"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "học phí được thu tối đa 10 tháng/năm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "III. Chương trình + V. Chính sách học phí",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_hut_thuoc",
+      "query": "Hút thuốc lá điện tử trong khuôn viên Học viện có bị cấm không, và vi phạm hút thuốc ở nơi cấm từ lần thứ mấy thì bị xử lý kỷ luật?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Có. Quy định văn hóa học đường không cho phép uống rượu bia, hút thuốc lá (kể cả thuốc lá điện tử) trong Học viện. Theo khung xử lý kỷ luật, hút thuốc lá trong giờ học, phòng họp, phòng thí nghiệm và nơi cấm hút thuốc từ lần 3 trở lên bị xử lý từ khiển trách đến cảnh cáo.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "hút thuốc lá (kể cả thuốc lá điện tử)"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Hút thuốc lá trong giờ học, phòng họp, phòng thí nghiệm",
+            "Từ lần 3 trở lên"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Văn hóa học đường + Công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_phuc_tra_noi_nop",
+      "query": "Muốn khiếu nại điểm thi kết thúc học phần theo Quy định đào tạo theo tín chỉ, sinh viên phải làm thủ tục gì, nộp cho đơn vị nào và đơn vị đó đặt ở đâu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên làm đơn xin phúc tra, đóng lệ phí theo quy định và nộp cho Trung tâm KT&ĐBCLGD, chậm nhất 10 ngày kể từ ngày công bố điểm (Trung tâm chấm phúc tra và công bố kết quả trong 07 ngày làm việc). Trung tâm Khảo thí & Đảm bảo chất lượng giáo dục đặt tại Tầng 1, nhà A1, Cơ sở đào tạo Hà Đông và Tầng G – A1 (điện thoại 024.38543664).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "làm đơn xin phúc tra, đóng lệ phí theo quy định"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Tầng G – A1"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định tín chỉ + II. Phòng chức năng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_ky_su_hoc_ky_toi_thieu",
+      "query": "Nếu mỗi học kỳ chính đều đăng ký mức tối đa cho phép, sinh viên kỹ sư cần ít nhất bao nhiêu học kỳ chính để tích lũy đủ khối lượng tối thiểu của chương trình kỹ sư?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Chương trình kỹ sư có khối lượng tối thiểu 150 tín chỉ; mỗi học kỳ chính sinh viên kỹ sư được đăng ký tối đa 25 tín chỉ, nên cần ít nhất 150/25 = 6 học kỳ chính (chưa tính học kỳ phụ, GDTC, GDQP, kỹ năng mềm).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "cấp văn bằng Kỹ sư: tối thiểu 150 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "khối lượng tối thiểu không thấp hơn 16 tín chỉ và tối đa không vượt quá 25 tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_van_bang_dao_tao",
+      "query": "Sinh viên cần giải quyết vấn đề về văn bằng tốt nghiệp thì liên hệ phòng nào, và phòng đó tiếp sinh viên ở ô nào, vào khung giờ nào?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Phòng Đào tạo (Tầng 2, nhà A1, Cơ sở đào tạo Hà Đông) giải quyết các vấn đề tuyển sinh, nhập học và quản lý văn bằng tốt nghiệp. Phòng tiếp sinh viên tại Văn phòng một cửa ô số 1, 3, từ thứ 2 đến thứ 6, sáng 08h30–11h00, chiều 14h00–16h30.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "công tác quản lý văn bằng tốt nghiệp"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Văn phòng một cửa (ô số 1,3)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "II. Phòng chức năng + V. Lịch tiếp",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_na_clc_thang_kiem_tra",
+      "query": "Kỳ kiểm tra chuẩn đầu ra tiếng Anh theo bài thi TOEFL iBT dành cho sinh viên chương trình chất lượng cao được Học viện tổ chức vào những tháng nào trong năm?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Quy định tiếng Anh hệ chất lượng cao chỉ nêu bài thi chuẩn đầu ra là TOEFL iBT, kết quả có giá trị 24 tháng, không nêu lịch tổ chức; lịch 04 lần/năm vào tháng 3, 6, 9, 12 là của kỳ kiểm tra TOEIC hệ đại trà.",
+        "probe_terms": [
+          "TOEFL iBT vào các tháng"
+        ]
+      },
+      "metadata": {
+        "difficulty": "hard",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_na_khen_thuong_kha",
+      "query": "Sinh viên có điểm trung bình học kỳ 2,8 và rèn luyện loại tốt thì được Học viện khen thưởng theo kỳ học bao nhiêu tiền?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "2,8 thuộc loại khá; Phụ lục mức khen thưởng theo kỳ học chỉ có mức cho sinh viên xuất sắc (1.000.000 đồng) và sinh viên giỏi (500.000 đồng), không có mức thưởng cho sinh viên khá.",
+        "probe_terms": [
+          "|Sinh viên khá|"
+        ]
+      },
+      "metadata": {
+        "difficulty": "hard",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_na_dinh_chi_hoan_hoc_phi",
+      "query": "Sinh viên bị đình chỉ học tập 01 năm vì nhờ người thi hộ có được hoàn lại học phí đã đóng của học kỳ đang học không?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Tài liệu có quy định đình chỉ học tập do thi hộ và quy định hoàn trả học phí khi thôi học, chuyển trường hoặc lớp bị hủy, nhưng không có quy định hoàn học phí cho trường hợp bị đình chỉ học tập.",
+        "probe_terms": [
+          "đình chỉ học tập được hoàn"
+        ]
+      },
+      "metadata": {
+        "difficulty": "hard",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26mh_na_ktx_dang_ky",
+      "query": "Sinh viên muốn ở ký túc xá B5 thì nộp đơn đăng ký ở đơn vị nào và hạn đăng ký là khi nào?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Tài liệu có giới thiệu ký túc xá B1, B2, B5 và Trung tâm Dịch vụ quản lý ký túc xá, nhưng không có thủ tục, nơi nộp đơn hay thời hạn đăng ký ở ký túc xá.",
+        "probe_terms": [
+          "đơn đăng ký ở ký túc xá",
+          "hạn đăng ký ký túc xá"
+        ]
+      },
+      "metadata": {
+        "difficulty": "hard",
+        "created_by": "claude-opus-5.5"
+      }
+    }
+  ]
+}

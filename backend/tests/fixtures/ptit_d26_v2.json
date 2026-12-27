@@ -1,0 +1,3277 @@
+{
+  "schema_version": 2,
+  "name": "ptit_d26_v2",
+  "description": "Bộ test case đánh giá RAG trên Sổ tay sinh viên D26 (schema v2): câu một ý, nhiều bước, so sánh, điều kiện, tổng hợp, global và câu không có đáp án. Bằng chứng được kiểm trên chunk thật của index bằng skill eval-testcase-v2.",
+  "corpus": {
+    "documents": [
+      "Sổ tay sinh viên D26 _1_.pdf"
+    ],
+    "content_hash": "eab946963eb891d5595ddf0e5e86ce625f5054e3ebb2e4e1e6ecdee0a751735c",
+    "fingerprint": "b730bdfe281ecde1803d5a699f1fbae75b15a9298a5680ef34d775fec3722f74",
+    "chunks": 1671,
+    "labeled_at": "2026-12-06",
+    "note": "Index có cả chunk legal và chunk fixed; fingerprint gồm mọi tài liệu trong DB lúc gắn nhãn."
+  },
+  "cases": [
+    {
+      "id": "d26_tc_hp_khoi_luong",
+      "query": "Mỗi học phần thường có khối lượng bao nhiêu tín chỉ?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Mỗi học phần có khối lượng từ 2 đến 4 tín chỉ, được bố trí giảng dạy trọn vẹn và phân bố đều trong một học kỳ.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "từ 2 đến 4 tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_gio_tin_chi",
+      "query": "Một giờ tín chỉ được tính bằng bao nhiêu phút học tập?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Một giờ tín chỉ được tính bằng 50 phút học tập.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "50 phút học tập"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_tin_chi_ly_thuyet",
+      "query": "Một tín chỉ học lý thuyết tương đương bao nhiêu tiết lên lớp và bao nhiêu giờ tự học?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Một tín chỉ bằng 15 tiết (giờ tín chỉ) lý thuyết và 30 giờ tự học, chuẩn bị cá nhân có hướng dẫn.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "15 tiết (giờ tín chỉ) lý thuyết",
+            "30 giờ tự học"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_hp_tuong_duong",
+      "query": "Học phần tương đương phải giống học phần cần thay thế tối thiểu bao nhiêu phần trăm nội dung?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Học phần tương đương phải có nội dung giống tối thiểu 80% và có số tín chỉ tương đương hoặc lớn hơn học phần cần xem xét.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "giống tối thiểu 80%"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_hp_dac_biet",
+      "query": "Những môn nào là học phần đặc biệt không tính tín chỉ tích lũy nhưng bắt buộc phải có chứng chỉ để tốt nghiệp?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Học phần đặc biệt gồm giáo dục quốc phòng, giáo dục thể chất và kỹ năng mềm; sinh viên phải học và được cấp chứng chỉ mới đủ điều kiện tốt nghiệp.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "giáo dục quốc phòng, giáo dục thể chất, kỹ năng mềm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_tien_quyet_vs_hoc_truoc",
+      "query": "Học phần tiên quyết khác học phần học trước như thế nào?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Nếu A là học phần tiên quyết của B thì phải hoàn thành A với kết quả loại đạt mới được đăng ký B; nếu A là học phần học trước của B thì chỉ cần đã học xong A (có thể chưa đạt).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "là học phần tiên quyết của học phần B"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "là học phần học trước của học phần B",
+            "có thể chưa đạt"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_tc_toi_thieu_cu_nhan_ky_su",
+      "query": "Chương trình đào tạo cử nhân và kỹ sư yêu cầu khối lượng tối thiểu bao nhiêu tín chỉ?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Chương trình cấp bằng Cử nhân tối thiểu 120 tín chỉ, cấp bằng Kỹ sư tối thiểu 150 tín chỉ (không tính Giáo dục quốc phòng, Giáo dục thể chất và các môn cấp chứng chỉ riêng).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Cử nhân: tối thiểu 120 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Kỹ sư: tối thiểu 150 tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_song_nganh",
+      "query": "Chương trình đào tạo song ngành phải học thêm bao nhiêu tín chỉ so với chương trình đơn ngành?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Chương trình song ngành phải cộng thêm 30 tín chỉ; chương trình ngành chính – ngành phụ cộng thêm 15 tín chỉ so với chương trình đơn ngành tương ứng.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "song ngành phải cộng thêm 30 tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_thoi_gian_toi_da",
+      "query": "Thời gian tối đa để sinh viên chính quy hoàn thành khóa học là bao lâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Không vượt quá 02 lần thời gian theo kế hoạch học tập chuẩn toàn khóa.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không vượt quá 02 lần thời gian theo kế hoạch học tập chuẩn toàn khóa"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_hoc_ky_ky_su",
+      "query": "Khóa đào tạo kỹ sư chính quy kéo dài bao nhiêu học kỳ chính?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Khóa đào tạo kỹ sư chính quy có 9 học kỳ chính (đào tạo cử nhân có 8 học kỳ chính).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "9 học kỳ chính đối với đào tạo kỹ sư"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_trinh_do_nam_hai",
+      "query": "Sinh viên được xếp trình độ năm thứ hai khi số tín chỉ tích lũy thỏa điều kiện nào?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Khi M ≤ N ≤ 2M, trong đó N là số tín chỉ tích lũy từ đầu khóa (không gồm GDTC, GDQP, kỹ năng mềm) và M là số tín chỉ trung bình một năm học theo kế hoạch chuẩn.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            [
+              "Trình độ năm thứ hai: M ≤ N ≤ 2M",
+              "M ≤ N ≤ 2M"
+            ]
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_hoc_ky_phu_tuan",
+      "query": "Học kỳ phụ có ít nhất bao nhiêu tuần thực học?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Học kỳ phụ có ít nhất 05 tuần thực học và 01 tuần thi, kiểm tra, được tổ chức trong thời gian hè.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "ít nhất 05 tuần thực học"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_huy_lop",
+      "query": "Nếu lớp học phần bị hủy vì không đủ sinh viên đăng ký thì sinh viên cần làm gì?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Trong 05 ngày sau khi phòng Giáo vụ thông báo hủy lớp, sinh viên phải đăng ký lớp học phần thay thế nếu chưa đủ số tín chỉ tối thiểu của học kỳ.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "lớp học sẽ bị hủy",
+            "Trong thời gian 05 ngày"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_khoi_luong_cu_nhan_ky_su",
+      "query": "Số tín chỉ tối thiểu phải đăng ký mỗi học kỳ chính của sinh viên cử nhân và sinh viên kỹ sư khác nhau thế nào?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Cử nhân tối thiểu 15 tín chỉ, kỹ sư tối thiểu 16 tín chỉ mỗi học kỳ; cả hai đều tối đa không vượt quá 25 tín chỉ (không tính GDTC, GDQP, kỹ năng mềm, cải thiện điểm).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "khối lượng tối thiểu không thấp hơn 15 tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "khối lượng tối thiểu không thấp hơn 16 tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_hoc_ky_phu_toi_da",
+      "query": "Trong học kỳ phụ sinh viên được đăng ký tối đa bao nhiêu tín chỉ?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Trong mỗi kỳ học phụ, khối lượng đăng ký tối đa không vượt quá 12 tín chỉ.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            [
+              "tối ta không vượt quá 12 tín chỉ",
+              "tối đa không vượt quá 12 tín chỉ"
+            ]
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_dot_dang_ky",
+      "query": "Học kỳ chính và học kỳ phụ có bao nhiêu đợt đăng ký học tập?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Mỗi học kỳ chính có hai đợt đăng ký (đợt chính và đợt điều chỉnh); học kỳ phụ chỉ có một đợt.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mỗi học kỳ chính có hai (02) đợt đăng ký học tập"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Học kỳ phụ chỉ có một (01) đợt đăng ký học tập"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_rut_hoc_phan",
+      "query": "Trong học kỳ chính, sinh viên được đăng ký bổ sung hoặc rút bớt học phần vào thời gian nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Từ tuần học thứ 2 đến tuần học thứ 3 kể từ ngày bắt đầu học kỳ chính (học kỳ phụ: trong tuần học thứ 2).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "từ tuần học thứ 2 đến tuần học thứ 3"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_bo_hoc_khong_rut",
+      "query": "Đã đăng ký học phần nhưng không đi học và cũng không rút trong thời hạn thì hậu quả là gì?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên bị coi là tự ý bỏ học, vẫn phải chịu học phí và nhận điểm F cho học phần đó.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị coi là tự ý bỏ học",
+            "nhận điểm F"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_cai_thien_diem",
+      "query": "Khi học cải thiện điểm, kết quả học phần được tính theo lần thi nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên được bảo lưu điểm học phần và được lấy điểm cao nhất trong các lần thi; phải nộp học phí học phần theo quy định.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "lấy điểm cao nhất trong các lần thi"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_nghi_tam_thoi_ca_nhan",
+      "query": "Muốn nghỉ học tạm thời vì nhu cầu cá nhân thì sinh viên cần đáp ứng điều kiện gì?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Phải đã học ít nhất một học kỳ và có điểm trung bình chung tích lũy từ đầu khóa không dưới 2,0; mỗi lần nghỉ không quá 02 học kỳ và được tính vào thời gian học tối đa.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đã học ít nhất một (01) học kỳ",
+            "không dưới 2,0"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_nghi_om_ngan_han",
+      "query": "Bị ốm phải nghỉ học dưới 2 tuần thì sinh viên gửi đơn xin nghỉ học tạm thời cho ai?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên viết đơn xin nghỉ học tạm thời, gửi tới Trưởng Khoa trong tuần lễ đầu kể từ ngày nghỉ ốm, kèm giấy xác nhận của bệnh viện cấp huyện trở lên hoặc cơ quan y tế tương đương.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "dưới 02 tuần do ốm đau",
+            "gửi tới Trưởng Khoa"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_quay_lai_hoc",
+      "query": "Sau thời gian nghỉ học tạm thời dài hạn, sinh viên phải nộp đơn xin học tiếp trước khi học kỳ bắt đầu bao lâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên phải gửi đơn xin học tiếp cho phòng Giáo vụ ít nhất 03 tuần trước khi học kỳ bắt đầu.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "ít nhất 03 tuần trước khi học kỳ bắt đầu"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_chuyen_den_hoc_vien",
+      "query": "Sinh viên trường khác muốn chuyển đến Học viện cần điểm trung bình chung học tập tối thiểu bao nhiêu?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Cần có điểm trung bình chung học tập từ 2,00 trở lên, cùng các điều kiện khác như không là sinh viên năm thứ nhất hoặc năm cuối khóa và học đúng hoặc gần ngành.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điểm trung bình chung học tập đạt từ 2,00 trở lên"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_chuyen_co_so_nam_nhat",
+      "query": "Sinh viên năm nhất có được xem xét chuyển cơ sở đào tạo trong Học viện không?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Không. Một điều kiện để chuyển cơ sở đào tạo là không đang là sinh viên trình độ năm thứ nhất hoặc năm cuối khóa.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Không đang là sinh viên trình độ năm thứ nhất hoặc năm cuối khóa"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_ct2_thoi_gian_dang_ky",
+      "query": "Sinh viên đăng ký học cùng lúc chương trình thứ hai vào những tháng nào trong năm?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Tháng 4 và tháng 11 hàng năm, sau khi có kết quả học tập của học kỳ 1 hoặc của năm học liền trước.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Tháng 4 và tháng 11 hàng năm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_ct2_dung",
+      "query": "Đang học song song hai chương trình mà điểm trung bình chung tích lũy của chương trình thứ nhất xuống dưới 2,0 thì sao?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên phải dừng học chương trình thứ hai ở kỳ tiếp theo và bị loại khỏi danh sách đã đăng ký học chương trình thứ hai.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "phải dừng học chương trình thứ hai"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_ct2_tot_nghiep",
+      "query": "Điều kiện để được xét công nhận tốt nghiệp chương trình thứ hai là gì?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Phải đủ điều kiện tốt nghiệp ở chương trình thứ nhất và đã đăng ký học chương trình thứ hai muộn nhất 02 năm trước thời điểm xét tốt nghiệp chương trình thứ hai.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "muộn nhất 02 năm trước thời điểm xét tốt nghiệp chương trình thứ hai"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_trong_so_thi",
+      "query": "Điểm thi kết thúc học phần chiếm trọng số tối thiểu bao nhiêu trong điểm học phần?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Điểm thi kết thúc học phần có trọng số không dưới 50% điểm học phần.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            [
+              "có trọng số không dưới 50%",
+              "chiếm không thấp hơn 50% tổng điểm học phần"
+            ]
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_tich_luy_diem_liet",
+      "query": "Học phần đạt điểm D nhưng có một điểm thành phần bị 0 thì có được tính là học phần tích lũy không?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Không. Học phần chỉ được coi là tích lũy khi đạt từ điểm D trở lên và không có điểm thành phần nào bị điểm liệt (0 điểm).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không có bất kỳ điểm thành phần nào bị điểm liệt"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_quy_doi_82",
+      "query": "Điểm học phần 8,2 theo thang 10 được quy đổi thành điểm chữ nào và bao nhiêu trên thang điểm 4?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Điểm 8,2 thuộc khoảng 8,0 – 8,4, quy đổi thành điểm B+, tương ứng 3,5 trên thang điểm 4 (xếp loại Khá).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            [
+              "8,0 – 8,4",
+              "8,0 - 8,4"
+            ],
+            "B+"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_diem_f",
+      "query": "Điểm học phần dưới bao nhiêu (thang 10) thì bị điểm F?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Điểm học phần dưới 4,0 bị điểm F, tương ứng 0,0 trên thang điểm 4, thuộc loại không đạt.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Dưới 4,0",
+            "Loại không đạt"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_diem_i_qua_han",
+      "query": "Nhận điểm I nhưng không đăng ký thi lại thì điểm I sẽ bị xử lý thế nào?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên phải đăng ký thi lại trong vòng 2 học kỳ tiếp theo; quá hai kỳ mà không đăng ký thi lại thì điểm I bị đổi thành điểm không (0).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "điểm I sẽ bị đổi thành điểm không (0)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_diem_r_m",
+      "query": "Điểm bảo lưu R và điểm tương đương M có được tính vào điểm trung bình chung học kỳ không?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Không. Điểm R và điểm M không được tính vào điểm trung bình chung học kỳ nhưng được tính vào điểm trung bình tích lũy.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điểm R và điểm M không được tính vào điểm trung bình chung học kỳ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_cong_nhan_50",
+      "query": "Tổng số tín chỉ được công nhận, bảo lưu và chuyển đổi tối đa là bao nhiêu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Không quá 50% khối lượng kiến thức toàn khóa của chương trình đào tạo theo học.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không quá 50% khối lượng kiến thức toàn khóa"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_bao_luu_dai_cuong_chuyen_nghiep",
+      "query": "Thời hạn công nhận, bảo lưu kết quả học phần thuộc khối giáo dục đại cương và khối giáo dục chuyên nghiệp ở chương trình đại học khác nhau thế nào?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Học phần giáo dục đại cương được công nhận, bảo lưu không quá 7 năm; học phần giáo dục chuyên nghiệp không quá 5 năm tính đến ngày xét.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không quá 7 năm đối với chương trình đào tạo đại học"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không quá 5 năm đối với chương trình đào tạo đại học"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_xep_loai_325",
+      "query": "Sinh viên có điểm trung bình chung tích lũy 3,25 được xếp loại học lực gì?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Loại Giỏi, vì điểm trung bình chung tích lũy từ 3,20 đến 3,59 được xếp loại Giỏi.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Từ 3,20 đến 3,59"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_dieu_kien_du_thi",
+      "query": "Để được dự thi kết thúc học phần, sinh viên phải tham gia tối thiểu bao nhiêu phần trăm số giờ lên lớp?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Tối thiểu 80% số giờ lên lớp của học phần, cùng với việc đáp ứng điều kiện trong đề cương, hoàn thành học phí và không vi phạm kỷ luật.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tối thiểu 80% số giờ lên lớp"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_on_thi",
+      "query": "Thời gian dành cho ôn thi mỗi học phần được quy định thế nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Thời gian ôn thi tỷ lệ thuận với số tín chỉ của học phần, ít nhất là nửa (0,5) ngày cho mỗi tín chỉ.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "nửa (0,5) ngày cho mỗi tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_khieu_nai_diem",
+      "query": "Theo Quy định đào tạo đại học theo tín chỉ, thời hạn khiếu nại điểm là bao lâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Chậm nhất 10 ngày kể từ ngày công bố điểm; sau thời hạn này mọi khiếu nại đều không được chấp nhận.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "chậm nhất 10 ngày kể từ ngày công bố điểm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_buoc_thoi_hoc",
+      "query": "Những trường hợp nào sinh viên bị buộc thôi học theo Quy định đào tạo đại học theo tín chỉ?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Bị buộc thôi học khi: hết thời gian học tối đa mà chưa đủ điều kiện tốt nghiệp; không còn khả năng hoàn thành chương trình trong thời gian còn lại; không đăng ký học, tự ý bỏ học; điểm trung bình chung học kỳ bằng 0,0 ở một học kỳ chính; bị cảnh báo kết quả học tập mức 3; không hoàn thành nghĩa vụ học phí; bị kỷ luật ở mức buộc thôi học.",
+      "required_claims": [
+        "Hết thời gian học tối đa mà chưa đủ điều kiện tốt nghiệp",
+        "Điểm trung bình chung học kỳ bằng 0,0 ở một học kỳ chính",
+        "Bị cảnh báo kết quả học tập mức 3",
+        "Không hoàn thành nghĩa vụ đóng học phí"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bằng 0,0 ở một học kỳ chính",
+            "cảnh báo kết quả học tập mức 3"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_canh_bao_nam_nhat",
+      "query": "Sinh viên trình độ năm thứ nhất có điểm trung bình chung tích lũy 1,15 có bị cảnh báo kết quả học tập không?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Có. Sinh viên bị cảnh báo kết quả học tập mức 1 vì điểm trung bình chung tích lũy dưới 1,20 đối với sinh viên trình độ năm thứ nhất.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "dưới 1,20 đối với sinh viên trình độ năm thứ nhất"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_canh_bao_no_dong",
+      "query": "Tổng số tín chỉ nợ đọng từ đầu khóa vượt quá bao nhiêu thì sinh viên bị cảnh báo học tập mức 1?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Vượt quá 24 tín chỉ (hoặc tổng số tín chỉ không đạt trong học kỳ vượt quá 50% khối lượng đã đăng ký).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tổng số tín chỉ nợ đọng từ đầu khóa học vượt quá 24"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_ha_muc_canh_bao",
+      "query": "Sinh viên đang bị cảnh báo học tập mức 2 mà lần xử lý tiếp theo kết quả được cải thiện thì sao?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Mức cảnh báo được hạ xuống một mức, tức về mức 1.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "mức cảnh báo sẽ được hạ xuống một (01) mức"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_thuc_tap_thoi_gian",
+      "query": "Thời gian thực tập cuối khóa tại cơ sở kéo dài bao lâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Thời gian thực tập cuối khóa tại cơ sở là từ 05 đến 06 tuần; Học viện xét theo 02 đợt vào tháng 01 và tháng 07.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "từ 05 đến 06 tuần"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_do_an_f",
+      "query": "Đồ án tốt nghiệp bị điểm F thì sinh viên phải làm gì?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên phải đăng ký làm lại đồ án, khóa luận tốt nghiệp hoặc đăng ký học thêm một số học phần chuyên môn để thay thế.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "khóa luận tốt nghiệp bị điểm F"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_chuan_cntt",
+      "query": "Những chứng chỉ tin học quốc tế nào được chấp nhận để đạt chuẩn kỹ năng CNTT khi xét tốt nghiệp?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Các chứng chỉ quốc tế IC3, MOS, ICDL (hoặc đạt chuẩn kỹ năng sử dụng CNTT cơ bản theo Thông tư 03/2014/TT-BTTTT).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "IC3, MOS, ICDL"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_dot_xet_tot_nghiep",
+      "query": "Mỗi năm Học viện xét công nhận tốt nghiệp vào những đợt nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ba đợt mỗi năm: Đợt 1 vào tháng 2, Đợt 2 vào tháng 8 và Đợt 3 vào tháng 10.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Đợt 1 vào tháng 2, Đợt 2 vào tháng 8 và Đợt 3 vào tháng 10"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_giam_hang_tot_nghiep",
+      "query": "Sinh viên có điểm tích lũy loại xuất sắc nhưng từng bị kỷ luật cảnh cáo cấp Học viện thì hạng tốt nghiệp ra sao?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Hạng tốt nghiệp bị giảm đi một mức, từ Xuất sắc xuống Giỏi.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị giảm đi một (01) mức",
+            "cảnh cáo ở cấp Học viện"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_thi_ho",
+      "query": "Sinh viên thi hộ hoặc nhờ người thi hộ lần đầu bị kỷ luật ở mức nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Bị kỷ luật đình chỉ học tập 01 năm với lần vi phạm thứ nhất và buộc thôi học nếu vi phạm lần thứ hai.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đình chỉ học tập 01 năm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tc_tot_nghiep_dtbctl",
+      "query": "Điểm trung bình chung tích lũy toàn khóa tối thiểu để được công nhận tốt nghiệp là bao nhiêu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Từ 2,0 trở lên.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Điểm trung bình chung tích lũy toàn khóa học từ 2,0 trở lên"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_thuc_tap_ky_su",
+      "query": "Với khối lượng tối thiểu của chương trình kỹ sư theo quy chế, sinh viên phải học được ít nhất bao nhiêu tín chỉ mới đủ điều kiện đi thực tập cuối khóa?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Điều kiện đi thực tập là đã học được ít nhất 75% tổng số tín chỉ của chương trình; chương trình kỹ sư tối thiểu 150 tín chỉ nên cần ít nhất 112,5 tức 113 tín chỉ.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "ít nhất 75% tổng số tín chỉ"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Kỹ sư: tối thiểu 150 tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_diem_45",
+      "query": "Điểm học phần 4,5 có được tính là học phần tích lũy không, và tương ứng bao nhiêu trên thang điểm 4?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Có (nếu không có điểm thành phần bị liệt): 4,5 thuộc khoảng 4,0 – 4,9, là điểm D tương ứng 1,0 trên thang 4, và học phần đạt từ điểm D trở lên được tính là tích lũy.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            [
+              "4,0 – 4,9",
+              "4,0 - 4,9"
+            ]
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "từ điểm D (điểm chữ) trở lên"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_no_dong_ct2",
+      "query": "Nếu tổng số tín chỉ nợ đọng của chương trình thứ nhất vượt quá 24 thì sinh viên còn được học chương trình thứ hai không?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Không. Nợ đọng vượt quá 24 tín chỉ thuộc diện cảnh báo kết quả học tập mức 1, mà sinh viên thuộc diện cảnh báo kết quả học tập phải dừng học chương trình thứ hai ở kỳ tiếp theo.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tổng số tín chỉ nợ đọng từ đầu khóa học vượt quá 24"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thuộc diện cảnh báo kết quả học tập thì phải dừng học chương trình thứ hai"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_tot_nghiep_xep_loai",
+      "query": "Mức điểm trung bình chung tích lũy tối thiểu để tốt nghiệp tương ứng với loại học lực nào?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Mức tối thiểu là 2,0, thuộc loại học lực Trung bình (từ 2,00 đến 2,49).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "toàn khóa học từ 2,0 trở lên"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Từ 2,00 đến 2,49"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_tieng_anh_dau_vao_dau_ra",
+      "query": "Tân sinh viên chỉ đạt 200 điểm ở bài kiểm tra phân loại tiếng Anh thì phải học gì trước, và cần bao nhiêu điểm TOEIC để đạt chuẩn đầu ra?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên thuộc Nhóm 2 (dưới 225 điểm) nên phải học và đạt học phần bổ trợ Course 0 trước khi đăng ký các học phần tiếng Anh chính thức; chuẩn đầu ra là đạt 450 điểm TOEIC trở lên.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "thấp hơn 225 điểm",
+            "Course 0"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "450 điểm trở lên theo bài thi TOEIC"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định chuẩn đầu ra tiếng Anh",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_hoc_bong_xuat_sac_ren_luyen",
+      "query": "Muốn nhận học bổng khuyến khích học tập loại Xuất sắc thì điểm rèn luyện tối thiểu là bao nhiêu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Học bổng loại Xuất sắc yêu cầu kết quả rèn luyện đạt loại xuất sắc, tức từ 90 đến 100 điểm.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "kết quả rèn luyện đạt loại xuất sắc"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Từ 90 đến 100 điểm: loại xuất sắc"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Quy định quỹ học bổng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_hoc_phi_ren_luyen_thi",
+      "query": "Không đóng học phí đúng hạn ảnh hưởng thế nào đến việc dự thi và điểm rèn luyện?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên chưa được dự thi kết thúc học phần trong học kỳ và không được đăng ký các môn kỳ sau cho đến khi nộp đủ; đồng thời bị trừ 15 điểm rèn luyện.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "chưa được dự thi kết thúc học phần trong học kỳ hiện tại"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Không đóng học phí theo quy định",
+            "- 15 điểm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Quy định thu nộp học phí",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_ky_luat_hoc_bong",
+      "query": "Sinh viên bị kỷ luật khiển trách trong học kỳ có được xét học bổng khuyến khích học tập kỳ đó không, và quyết định khiển trách hết hiệu lực sau bao lâu?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Không được xét, vì điều kiện là không bị kỷ luật từ mức khiển trách trở lên trong kỳ xét; quyết định khiển trách tự chấm dứt hiệu lực sau 03 tháng nếu không tái phạm.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị kỷ luật từ mức khiển trách trở lên trong kỳ xét cấp học bổng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị kỷ luật khiển trách: sau 03 tháng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "V. Quy định quỹ học bổng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_ren_luyen_kem",
+      "query": "Điểm rèn luyện cả năm dưới mức nào thì bị xếp loại kém, và hậu quả của việc bị xếp loại kém là gì?",
+      "query_type": "multi_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Dưới 35 điểm là loại kém; sinh viên bị xếp loại rèn luyện kém cả năm học phải tạm ngừng học một năm ở năm học tiếp theo, nếu bị kém lần thứ hai thì bị buộc thôi học.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Dưới 35 điểm: loại kém"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tạm ngừng học một năm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Quy định công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_mh_phuc_khao_vs_khieu_nai",
+      "query": "Thời hạn khiếu nại điểm trong Quy định đào tạo theo tín chỉ và thời hạn đề nghị phúc khảo trong Quy định tổ chức thi kết thúc học phần khác nhau thế nào?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Quy định đào tạo theo tín chỉ: chậm nhất 10 ngày kể từ ngày công bố điểm; Quy định tổ chức thi: trong thời hạn 03 ngày làm việc kể từ khi điểm học phần được công bố.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "chậm nhất 10 ngày kể từ ngày công bố điểm"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "03 ngày làm việc kể từ khi điểm học phần được công bố"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định tổ chức thi kết thúc học phần",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cmp_lich_thi",
+      "query": "Lịch thi của kỳ thi chính phải được thông báo trước bao lâu theo Quy định đào tạo theo tín chỉ và theo Quy định tổ chức thi?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Quy định đào tạo theo tín chỉ: ít nhất 01 tháng trước kỳ thi; Quy định tổ chức thi: kế hoạch thi được thông báo ít nhất 6 tuần trước kỳ thi chính (kỳ thi phụ 2 tuần).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "phải được thông báo cho sinh viên ít nhất 01 tháng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "ít nhất 6 tuần"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "IV. Quy định tổ chức thi kết thúc học phần",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_agg_ky_su_hoc_ky_toi_da",
+      "query": "Sinh viên kỹ sư chính quy có tối đa bao nhiêu học kỳ chính để hoàn thành khóa học?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Khóa kỹ sư có 9 học kỳ chính theo kế hoạch chuẩn; thời gian tối đa không vượt quá 02 lần nên tối đa 18 học kỳ chính.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "9 học kỳ chính đối với đào tạo kỹ sư",
+            "không vượt quá 02 lần"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định đào tạo theo tín chỉ",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ta_chuan_dau_ra",
+      "query": "Chuẩn đầu ra tiếng Anh đối với sinh viên đại học chính quy đại trà là bao nhiêu điểm TOEIC?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Đạt 450 điểm TOEIC quốc tế trở lên hoặc tương đương.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            [
+              "450 điểm trở lên theo bài thi TOEIC",
+              "450 điểm TOEIC quốc tế"
+            ]
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định chuẩn đầu ra tiếng Anh",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cmp_ta_dai_tra_clc",
+      "query": "Chuẩn đầu ra tiếng Anh của hệ đại trà và hệ chất lượng cao khác nhau thế nào?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Hệ đại trà cần 450 điểm TOEIC quốc tế hoặc tương đương; hệ chất lượng cao cần 5.5 IELTS hoặc tương đương.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "450 điểm TOEIC quốc tế"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "5.5 IELTS"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "III. Chương trình đào tạo",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ta_lich_kiem_tra",
+      "query": "Kỳ kiểm tra chuẩn đầu ra tiếng Anh được tổ chức vào những tháng nào trong năm?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Bốn lần mỗi năm vào các tháng 3, 6, 9 và 12.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tháng 3, 6, 9, 12"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định chuẩn đầu ra tiếng Anh",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ta_hieu_luc",
+      "query": "Kết quả công nhận đạt chuẩn đầu ra tiếng Anh có hiệu lực trong bao lâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "24 tháng kể từ ngày ký quyết định công nhận.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Giá trị công nhận đạt chuẩn đầu ra tiếng Anh có hiệu lực 24 tháng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định chuẩn đầu ra tiếng Anh",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ta_course3plus",
+      "query": "Học phần tiếng Anh Course 3 Plus có bao nhiêu tín chỉ và yêu cầu đầu ra thế nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Course 3 Plus có 2 tín chỉ, đầu vào A2+ (400 điểm) và đầu ra B1- (450+ điểm) theo thang TOEIC.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Course 3 Plus (2 tín chỉ)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định chuẩn đầu ra tiếng Anh",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ta_14_tin_chi",
+      "query": "Sinh viên thuộc Nhóm 1 sau kiểm tra phân loại tiếng Anh phải tích lũy bao nhiêu tín chỉ tiếng Anh?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Được xếp học từ Course 1 và phải tích lũy đủ 14 tín chỉ tiếng Anh theo chương trình.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tích lũy đủ 14 tín chỉ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định chuẩn đầu ra tiếng Anh",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ta_luu_hoc_sinh",
+      "query": "Đối tượng nào được miễn chuẩn đầu ra tiếng Anh trước khi tốt nghiệp?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Lưu học sinh Lào, Campuchia, Myanmar được miễn chuẩn đầu ra tiếng Anh; ngoài ra sinh viên có chứng chỉ quốc tế còn hạn đạt chuẩn được miễn kiểm tra chuẩn đầu ra.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Lào, Campuchia, Myanmar"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định chuẩn đầu ra tiếng Anh",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ta_mien_dau_vao",
+      "query": "Những sinh viên nào được miễn kiểm tra trình độ tiếng Anh đầu vào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên có chứng chỉ tiếng Anh quốc tế còn hạn đáp ứng yêu cầu đầu vào, hoặc đạt giải kỳ thi học sinh giỏi tiếng Anh THPT cấp tỉnh trở lên trong vòng ba năm tính đến khi nhập học.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "đạt giải trong các kỳ thi học sinh giỏi tiếng Anh"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định chuẩn đầu ra tiếng Anh",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_thi_tu_luan",
+      "query": "Một ca thi viết tự luận kéo dài tối đa bao lâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Không quá 120 phút mỗi ca thi.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "không quá 120 phút/ca"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định tổ chức thi kết thúc học phần",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_thi_den_muon",
+      "query": "Đến phòng thi muộn bao lâu thì sinh viên không được dự thi?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sinh viên đến chậm quá 15 phút sau khi đã bốc đề thi sẽ không được dự thi.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "chậm quá 15 phút"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định tổ chức thi kết thúc học phần",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_thi_phuc_khao_05",
+      "query": "Nếu điểm phúc khảo cao hơn điểm đã công bố 0,3 điểm thì điểm thi được xử lý thế nào?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Giữ nguyên điểm thi đã công bố, vì điểm phúc khảo chênh lệch dưới 0,5 điểm.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "dưới 0,5 điểm thì giữ nguyên điểm thi đã công bố"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "IV. Quy định tổ chức thi kết thúc học phần",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cmp_khien_trach_canh_cao_thi",
+      "query": "Bị khiển trách và bị cảnh cáo khi thi thì bị trừ bao nhiêu phần trăm điểm bài thi?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Khiển trách bị trừ 25% số điểm bài thi; cảnh cáo bị trừ 50% số điểm bài thi.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Khiển trách: Trừ 25% số điểm bài thi"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            [
+              "Cảnh cáo: Trừ 50 % số điểm bài thi",
+              "Cảnh cáo: Trừ 50% số điểm bài thi"
+            ]
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định tổ chức thi kết thúc học phần",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_thi_qua_trinh_30",
+      "query": "Theo quy định tổ chức thi, điểm đánh giá quá trình được chiếm tối đa bao nhiêu phần trăm điểm học phần?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Đánh giá quá trình chiếm tối đa không quá 30% tổng điểm học phần; thi kết thúc học phần chiếm không thấp hơn 50%.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "chiếm tối đa không quá 30% tổng điểm học phần"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định tổ chức thi kết thúc học phần",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tn_tai_nang_loai",
+      "query": "Sinh viên chương trình tài năng năm thứ nhất bị loại khỏi chương trình nếu số tín chỉ tích lũy thấp hơn bao nhiêu so với tiến độ?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Bị loại nếu số tín chỉ tích lũy nhỏ hơn 80% so với tiến độ chương trình khi đang học năm 1, 2 (nhỏ hơn 90% với các năm trên).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "nhỏ hơn 80% nếu đang học năm 1, 2"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Quy định sinh viên tài năng / thực tập, đồ án",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_dk_cong_qldt",
+      "query": "Sinh viên đăng ký môn học trực tuyến trên trang web nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Trên Cổng thông tin điện tử quản lý đào tạo tại địa chỉ https://qldt.ptit.edu.vn.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "qldt.ptit.edu.vn"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "IV. Hướng dẫn đăng ký môn học",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_rl_xep_loai_82",
+      "query": "Điểm rèn luyện 82 điểm được xếp loại gì?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Loại tốt, vì từ 80 đến dưới 90 điểm được xếp loại tốt.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Từ 80 đến dưới 90 điểm: loại tốt"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_rl_cam_thi",
+      "query": "Bị cấm thi một học phần thì sinh viên bị trừ bao nhiêu điểm rèn luyện?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Bị trừ 2 điểm rèn luyện cho mỗi học phần không đủ điều kiện dự thi hoặc bị cấm thi.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị cấm thi cho mỗi học phần",
+            "- 2 điểm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_rl_vang_hop_lop",
+      "query": "Vắng một buổi họp lớp hoặc sinh hoạt đoàn thể không có lý do bị trừ bao nhiêu điểm rèn luyện?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Bị trừ 1 điểm cho mỗi buổi vắng không lý do.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Vắng 01 buổi họp lớp",
+            "-1 điểm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_rl_tieu_chi",
+      "query": "Phiếu đánh giá kết quả rèn luyện có những tiêu chí nào và điểm tối đa của từng tiêu chí?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Gồm 5 tiêu chí: ý thức học tập (tối đa 20 điểm); ý thức chấp hành nội quy, quy chế (25 điểm); tham gia hoạt động chính trị, xã hội, văn hóa, thể thao (20 điểm); ý thức công dân trong quan hệ cộng đồng (25 điểm); công tác cán bộ lớp, đoàn thể hoặc thành tích đặc biệt (10 điểm); tổng 100 điểm.",
+      "required_claims": [
+        "Có 5 tiêu chí đánh giá",
+        "Tiêu chí 1 tối đa 20 điểm",
+        "Tiêu chí 2 tối đa 25 điểm",
+        "Tiêu chí 3 tối đa 20 điểm",
+        "Tiêu chí 4 tối đa 25 điểm",
+        "Tiêu chí 5 tối đa 10 điểm"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức điểm tối đa Tiêu chí 1",
+            "20 điểm"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức điểm tối đa Tiêu chí 2",
+            "25 điểm"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức điểm tối đa Tiêu chí 3",
+            "20 điểm"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức điểm tối đa Tiêu chí 4",
+            "25 điểm"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Mức điểm tối đa Tiêu chí 5",
+            "10 điểm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "V. Quy định công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cmp_ky_luat_hieu_luc",
+      "query": "Quyết định kỷ luật khiển trách và kỷ luật cảnh cáo tự chấm dứt hiệu lực sau bao lâu?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Kỷ luật khiển trách chấm dứt hiệu lực sau 03 tháng, kỷ luật cảnh cáo sau 06 tháng kể từ ngày có quyết định, nếu sinh viên không tái phạm.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị kỷ luật khiển trách: sau 03 tháng"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "bị kỷ luật cảnh cáo: sau 06 tháng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định công tác sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_hb_tin_chi_ky_thuat",
+      "query": "Sinh viên ngành kỹ thuật chỉ hoàn thành 15 tín chỉ trong học kỳ thì có đủ điều kiện xét học bổng khuyến khích học tập không?",
+      "query_type": "conditional",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Không. Ngành thuộc khối kỹ thuật phải hoàn thành ít nhất 16 tín chỉ trong học kỳ xét học bổng (khối kinh tế, báo chí là 15 tín chỉ).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "16 tín chỉ đối với ngành thuộc khối kỹ thuật"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "V. Quy định quỹ học bổng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_hb_gioi_muc",
+      "query": "Học bổng khuyến khích học tập loại Giỏi có mức bằng bao nhiêu so với loại Khá?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Bằng 110% học bổng KKHT loại Khá (loại Xuất sắc bằng 120%).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "110% học bổng KKHT loại Khá"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định quỹ học bổng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_hb_tai_nang_loai5",
+      "query": "Học bổng tài năng loại 5 dành cho thí sinh trúng tuyển có giá trị bao nhiêu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Tương đương 50% mức học phí trong năm học thứ nhất của ngành, chương trình trúng tuyển.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tương đương 50% mức học phí trong năm học thứ nhất"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định quỹ học bổng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_agg_hoan_hoc_phi",
+      "query": "Sinh viên đã đóng học phí kỳ 15 triệu đồng rồi thôi học khi mới học được 2 tháng thì được hoàn bao nhiêu học phí?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Mức hoàn = (học phí kỳ / 5 tháng) × số tháng chưa học = 15/5 × 3 = 9 triệu đồng, không vượt mức tối đa 80% học phí kỳ (12 triệu đồng).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "(học phí kỳ học/5 tháng) x số tháng chưa học",
+            "không quá 80% mức học phí kỳ học"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "V. Quy định thu nộp học phí",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_hp_han_nop",
+      "query": "Hạn nộp học phí của học kỳ chính là khi nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Chậm nhất 05 tuần sau khi bắt đầu kỳ học (học kỳ phụ: chậm nhất sau 03 tuần).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Chậm nhất là 05 (năm) tuần sau khi bắt đầu kỳ học"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định thu nộp học phí",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_hp_lop_huy",
+      "query": "Lớp học phần bị Học viện hủy thì học phí đã đóng được xử lý thế nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sinh viên được hoàn 100% hoặc bảo lưu học phí đã đóng cho lớp học phần bị hủy.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "hoàn 100% học phí hoặc bảo lưu học phí đã đóng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định thu nộp học phí",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cmp_mien_hoc_mien_thi",
+      "query": "Mức học phí phải nộp khi được miễn học khác gì so với khi được miễn học - miễn thi?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Được miễn học phải nộp 50% học phí tương ứng; được miễn học - miễn thi phải nộp 30% học phí tương ứng.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Miễn học: Người học phải nộp 50% học phí"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Miễn học - Miễn thi: Người học phải nộp 30% học phí"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Quy định thu nộp học phí",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cs_mien_giam_45_ngay",
+      "query": "Sinh viên thuộc diện miễn, giảm học phí phải nộp hồ sơ trong thời hạn nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Trong vòng 45 ngày làm việc kể từ ngày nhập học.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "45 ngày làm việc kể từ ngày nhập học"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Chính sách học phí, tín dụng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cs_vay_von_muc",
+      "query": "Mức vay vốn tín dụng tối đa đối với học sinh, sinh viên là bao nhiêu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Tối đa 4.000.000 đồng/tháng/học sinh, sinh viên.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "4.000.000 đồng/tháng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Chính sách học phí, tín dụng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cs_vay_tra_no",
+      "query": "Sinh viên vay vốn phải bắt đầu trả nợ gốc và lãi lần đầu khi nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Sau 12 tháng kể từ ngày kết thúc khóa học.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "kết thúc khóa học 12 tháng"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Chính sách học phí, tín dụng",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gt_ten_tieng_anh",
+      "query": "Tên tiếng Anh của Học viện là gì?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Posts and Telecommunications Institute of Technology, viết tắt PTIT.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Posts and Telecommunications Institute of Technology"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "I. Tổng quan về Học viện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gt_ngoc_truc",
+      "query": "Cơ sở đào tạo Ngọc Trục của Học viện nằm ở địa chỉ nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Số 33, đường Đại Mỗ, phường Đại Mỗ, TP. Hà Nội.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Số 33, đường Đại Mỗ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "I. Tổng quan về Học viện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gt_man_thien",
+      "query": "Cơ sở đào tạo của Học viện tại TP. Hồ Chí Minh ở đâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Cơ sở đào tạo tại Số 97 Man Thiện, phường Tăng Nhơn Phú; Học viện cơ sở đặt tại Số 11 Nguyễn Đình Chiểu, Phường Sài Gòn.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "97 Man Thiện"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "I. Tổng quan về Học viện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gt_thanh_lap",
+      "query": "Học viện Công nghệ Bưu chính Viễn thông được thành lập vào ngày nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngày 11/07/1997, trên cơ sở sắp xếp lại 4 đơn vị thành viên của Tổng công ty Bưu chính Viễn thông Việt Nam.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "11/07/1997"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "I. Tổng quan về Học viện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gt_triet_ly",
+      "query": "Triết lý giáo dục của Học viện là gì?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "“Tri thức - Sáng tạo - Đạo đức - Trách nhiệm”.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Tri thức - Sáng tạo - Đạo đức - Trách nhiệm"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "I. Tổng quan về Học viện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gt_gia_tri_cot_loi",
+      "query": "Giá trị cốt lõi của Học viện gồm những gì?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Tiên phong – Sáng tạo; Chất lượng – Hiệu quả; Uy tín – Trách nhiệm; Tận tụy – Nghĩa tình.",
+      "required_claims": [
+        "Tiên phong – Sáng tạo",
+        "Chất lượng – Hiệu quả",
+        "Uy tín – Trách nhiệm",
+        "Tận tụy – Nghĩa tình"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            [
+              "Tiên phong – Sáng tạo",
+              "Tiên phong - Sáng tạo"
+            ],
+            [
+              "Tận tụy – Nghĩa tình",
+              "Tận tụy - Nghĩa tình"
+            ]
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "I. Tổng quan về Học viện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gt_bo_chu_quan",
+      "query": "Hiện nay Học viện là cơ sở giáo dục đại học công lập trực thuộc bộ nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Từ ngày 01/3/2025, Học viện trực thuộc Bộ Khoa học và Công nghệ.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "01/3/2025",
+            "Bộ Khoa học và Công nghệ"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "I. Tổng quan về Học viện",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_dv_phong_giao_vu",
+      "query": "Phòng Giáo vụ đặt ở đâu và số điện thoại liên hệ là gì?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Tầng 1, nhà A1, Cơ sở đào tạo Hà Đông và Văn phòng một cửa; điện thoại 0243 854 7797.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Tầng 1, nhà A1",
+            "0243 854 7797"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "II. Các đơn vị",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_dv_tai_chinh_ke_toan",
+      "query": "Phòng Tài chính kế toán nằm ở nhà nào và giải quyết những việc gì?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Nhà B14, Cơ sở đào tạo Hà Đông và Văn phòng một cửa; giải quyết thủ tục thu nộp học phí, lệ phí, chi trả tiền miễn giảm, học bổng.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Nhà B14",
+            "thu nộp học phí, lệ phí"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "II. Các đơn vị",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_dv_van_bang",
+      "query": "Các vấn đề về quản lý văn bằng tốt nghiệp do phòng nào giải quyết?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Phòng Đào tạo (Tầng 2, nhà A1, Cơ sở đào tạo Hà Đông).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "công tác quản lý văn bằng tốt nghiệp"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "II. Các đơn vị",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_dv_thu_vien",
+      "query": "Sinh viên cần hỏi về thư viện thì liên hệ phòng chức năng nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Phòng Khoa học công nghệ & Hợp tác quốc tế (giải quyết công tác thư viện, nghiên cứu khoa học của sinh viên).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "công tác thư viện",
+            "Hợp tác quốc tế"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "II. Các đơn vị",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cmp_vp_khoa",
+      "query": "Văn phòng Khoa Công nghệ thông tin 1 và văn phòng Khoa Quản trị Kinh doanh 1 nằm ở đâu?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Khoa Công nghệ thông tin 1 ở Tầng 3-4, nhà A1; Khoa Quản trị Kinh doanh 1 ở Tầng 7, nhà A3; cả hai thuộc Cơ sở đào tạo Hà Đông.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Khoa Công nghệ thông tin 1",
+            "Tầng 3-4, nhà A1"
+          ]
+        },
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Khoa Quản trị Kinh doanh 1",
+            "Tầng 7, nhà A3"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "II. Các đơn vị",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ct_ma_nganh_attt",
+      "query": "Mã ngành xét tuyển của ngành An toàn thông tin là gì?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "7480202 (chương trình chất lượng cao: 7480202_CLC).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "An toàn thông tin (mã ngành XT: 7480202)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "III. Chương trình đào tạo",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ct_lien_ket_macquarie",
+      "query": "Chương trình Công nghệ thông tin liên kết quốc tế hợp tác với trường đại học nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Đại học Macquarie, Australia.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Macquarie"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "III. Chương trình đào tạo",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_ct_tai_nang_tich_hop",
+      "query": "Các chương trình tài năng tích hợp Thạc sĩ – cử nhân gồm những ngành nào?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "An toàn thông tin; Hệ thống thông tin; Khoa học máy tính (định hướng Trí tuệ nhân tạo); Kỹ thuật Điện tử; Kỹ thuật viễn thông.",
+      "required_claims": [
+        "An toàn thông tin",
+        "Hệ thống thông tin",
+        "Khoa học máy tính (định hướng Trí tuệ nhân tạo)",
+        "Kỹ thuật Điện tử",
+        "Kỹ thuật viễn thông"
+      ],
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "tài năng tích hợp Thạc sĩ cử nhân",
+            "Khoa học máy tính (định hướng Trí tuệ nhân tạo)"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "medium",
+        "section": "III. Chương trình đào tạo",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cn_power",
+      "query": "Phương pháp học tập POWER là viết tắt của những từ nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Prepare, Organize, Work, Evaluate, Rethink.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Prepare, Organize, Work, Evaluate, Rethink"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "VI. Cẩm nang sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cn_ktx",
+      "query": "Ký túc xá của Học viện có những khu nhà nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ba khu nhà B1, B2, B5 với tổng cộng gần 200 phòng.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "B1, B2, B5"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "VI. Cẩm nang sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cn_khu_tro",
+      "query": "Sinh viên học ở cơ sở Hà Đông thường thuê trọ ở những khu vực nào?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Các khu Ao Sen, Mồ Lao, Nguyễn Khuyến, Văn Quán quanh Học viện.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "Ao Sen, Mồ Lao, Nguyễn Khuyến, Văn Quán"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "VI. Cẩm nang sinh viên",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_cn_email",
+      "query": "Địa chỉ email Học viện cấp cho sinh viên có tên miền gì?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Tên miền @stu.ptit.edu.vn, ví dụ AnNV.B24CN999@stu.ptit.edu.vn.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "@stu.ptit.edu.vn"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Lịch tiếp sinh viên, thủ tục hành chính",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_tthc_ve_bus",
+      "query": "Thủ tục xác nhận làm vé xe buýt được thực hiện ở đâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Trực tuyến trên ứng dụng PTIT Slink hoặc trực tiếp tại Văn phòng một cửa theo lịch tiếp sinh viên.",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "vé xe buýt",
+            "PTIT Slink"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Lịch tiếp sinh viên, thủ tục hành chính",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_lich_tiep_phong_dao_tao",
+      "query": "Phòng Đào tạo tiếp sinh viên vào khung giờ nào và ở đâu?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Từ thứ 2 đến thứ 6; buổi sáng 08h30 – 11h00, buổi chiều 14h00 – 16h30, tại Văn phòng một cửa (ô số 1, 3).",
+      "evidence": [
+        {
+          "doc_id": "Sổ tay sinh viên D26 _1_.pdf",
+          "terms": [
+            "ô số 1,3",
+            "08h30 đến 11h00"
+          ]
+        }
+      ],
+      "metadata": {
+        "difficulty": "easy",
+        "section": "V. Lịch tiếp sinh viên, thủ tục hành chính",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gl_cau_truc_so_tay",
+      "query": "Sổ tay sinh viên D26 gồm những phần chính nào?",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sáu phần: (I) Tổng quan về Học viện; (II) Thông tin về các đơn vị trong Học viện và cơ sở đào tạo Hà Nội; (III) Chương trình và kế hoạch đào tạo; (IV) Một số quy chế, quy định về quản lý đào tạo; (V) Một số quy chế, quy định, quy trình về công tác sinh viên, hỗ trợ sinh viên; (VI) Cẩm nang sinh viên.",
+      "required_claims": [
+        "Tổng quan về Học viện",
+        "Thông tin về các đơn vị và cơ sở đào tạo Hà Nội",
+        "Chương trình và kế hoạch đào tạo",
+        "Quy chế, quy định về quản lý đào tạo",
+        "Quy chế, quy định về công tác sinh viên, hỗ trợ sinh viên",
+        "Cẩm nang sinh viên"
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gl_moc_thoi_han_hoc_ky",
+      "query": "Tóm tắt các mốc thời hạn quan trọng về đăng ký học và học phí mà sinh viên cần nhớ trong một học kỳ chính.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "dev",
+      "ground_truth": "Đợt đăng ký chính diễn ra không ít hơn 03 tuần trước khi học kỳ bắt đầu, đợt điều chỉnh không quá 03 tuần sau khi bắt đầu; được đăng ký bổ sung hoặc rút bớt học phần từ tuần học thứ 2 đến tuần thứ 3; nộp học phí chậm nhất 05 tuần sau khi bắt đầu kỳ học, nếu không sẽ chưa được dự thi kết thúc học phần.",
+      "required_claims": [
+        "Đợt đăng ký chính không ít hơn 03 tuần trước khi học kỳ bắt đầu",
+        "Rút bớt hoặc bổ sung học phần từ tuần học thứ 2 đến tuần thứ 3",
+        "Nộp học phí chậm nhất 05 tuần sau khi bắt đầu kỳ học"
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gl_ho_tro_tai_chinh",
+      "query": "Sinh viên gặp khó khăn về tài chính có thể tìm đến những hình thức hỗ trợ nào theo Sổ tay?",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Có thể được miễn, giảm học phí và hỗ trợ chi phí học tập theo Nghị định 238/2025 nếu thuộc đối tượng; vay vốn tín dụng học sinh, sinh viên (tối đa 4.000.000 đồng/tháng); xét học bổng khuyến khích học tập và các học bổng khác; xin nộp chậm học phí khi có hoàn cảnh đặc biệt.",
+      "required_claims": [
+        "Miễn, giảm học phí hoặc hỗ trợ chi phí học tập theo chính sách",
+        "Vay vốn tín dụng học sinh, sinh viên",
+        "Học bổng khuyến khích học tập",
+        "Xin nộp chậm học phí khi có hoàn cảnh đặc biệt"
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_gl_lo_trinh_tieng_anh",
+      "query": "Mô tả lộ trình học và đạt chuẩn tiếng Anh của sinh viên từ khi nhập học đến khi tốt nghiệp.",
+      "query_type": "global",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Sau nhập học sinh viên làm bài kiểm tra phân loại; dưới 225 điểm phải học Course 0 bổ trợ, từ 225 điểm học từ Course 1, tích lũy các học phần Course 1–3 và Course 3 Plus (14 tín chỉ); có thể xin miễn học, miễn thi bằng chứng chỉ quốc tế; trước khi tốt nghiệp phải đạt chuẩn đầu ra 450 TOEIC, kỳ kiểm tra chuẩn đầu ra tổ chức vào tháng 3, 6, 9, 12, kết quả có hiệu lực 24 tháng.",
+      "required_claims": [
+        "Kiểm tra phân loại trình độ tiếng Anh đầu vào",
+        "Dưới 225 điểm phải học Course 0",
+        "Tích lũy 14 tín chỉ tiếng Anh từ Course 1",
+        "Chuẩn đầu ra 450 điểm TOEIC",
+        "Kiểm tra chuẩn đầu ra vào tháng 3, 6, 9, 12"
+      ],
+      "metadata": {
+        "difficulty": "hard",
+        "section": "",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_diem_chuan_cntt",
+      "query": "Điểm chuẩn ngành Công nghệ thông tin năm 2026 của Học viện là bao nhiêu?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không công bố điểm chuẩn tuyển sinh.",
+        "probe_terms": [
+          "điểm chuẩn ngành Công nghệ thông tin"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_hoc_phi_tin_chi_attt",
+      "query": "Học phí một tín chỉ ngành An toàn thông tin năm học 2026-2027 là bao nhiêu tiền?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay chỉ nêu nguyên tắc thu học phí theo tín chỉ, không có mức tiền cụ thể.",
+        "probe_terms": [
+          "đồng/tín chỉ",
+          "đồng/1 tín chỉ"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_mat_khau_wifi",
+      "query": "Mật khẩu wifi của Học viện ở cơ sở Hà Đông là gì?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không cung cấp mật khẩu wifi.",
+        "probe_terms": [
+          "mật khẩu wifi",
+          "password wifi"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_can_tin_gio",
+      "query": "Căng tin ở cơ sở Hà Đông mở cửa đến mấy giờ tối?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không có giờ mở cửa căng tin.",
+        "probe_terms": [
+          "giờ mở cửa căng tin"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_tet_2027",
+      "query": "Lịch nghỉ Tết Nguyên đán năm 2027 của sinh viên bắt đầu từ ngày nào?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay chỉ nhắc hỗ trợ tiền tàu xe về quê ăn Tết, không có lịch nghỉ Tết.",
+        "probe_terms": [
+          "lịch nghỉ Tết"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_phi_gui_xe",
+      "query": "Phí gửi xe máy theo tháng ở cơ sở Hà Đông là bao nhiêu?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không có mức phí gửi xe.",
+        "probe_terms": [
+          "vé gửi xe tháng",
+          "phí gửi xe máy"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_gia_phong_ktx",
+      "query": "Giá phòng ký túc xá nhà B5 mỗi tháng là bao nhiêu tiền?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay mô tả các khu ký túc xá nhưng không nêu giá phòng.",
+        "probe_terms": [
+          "giá phòng ký túc xá"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_clb_bong_ro",
+      "query": "Học viện có câu lạc bộ bóng rổ không và liên hệ ai để tham gia?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay chỉ nhắc sinh viên có thể dùng sân bóng rổ cạnh ký túc xá, không có thông tin câu lạc bộ bóng rổ hay đầu mối liên hệ.",
+        "probe_terms": [
+          "câu lạc bộ bóng rổ"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_tram_y_te",
+      "query": "Số điện thoại của trạm y tế ở cơ sở Hà Đông là gì?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không có thông tin trạm y tế.",
+        "probe_terms": [
+          "trạm y tế"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_viec_lam_ke_toan",
+      "query": "Tỉ lệ sinh viên ngành Kế toán có việc làm sau tốt nghiệp là bao nhiêu phần trăm?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không có thống kê việc làm theo ngành.",
+        "probe_terms": [
+          "có việc làm sau khi tốt nghiệp"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_thu_vien_chu_nhat",
+      "query": "Thư viện của Học viện có mở cửa vào Chủ nhật không?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không có giờ mở cửa thư viện.",
+        "probe_terms": [
+          "thư viện mở cửa"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_tkb_lop",
+      "query": "Thời khóa biểu học kỳ 1 năm 2026-2027 của lớp D26CQCN01-B như thế nào?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Thời khóa biểu từng lớp không có trong Sổ tay (chỉ có hướng dẫn tra cứu).",
+        "probe_terms": [
+          "D26CQCN01"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_trao_doi_han_quoc",
+      "query": "Học viện có chương trình trao đổi sinh viên với trường đại học ở Hàn Quốc không?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay chỉ nói chung về quyền tham gia trao đổi sinh viên với các trường quốc tế và có môn tự chọn tiếng Hàn Quốc, không nêu chương trình trao đổi với Hàn Quốc.",
+        "probe_terms": [
+          "trường đại học Hàn Quốc"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_phat_mat_the",
+      "query": "Làm mất thẻ sinh viên thì bị phạt bao nhiêu tiền?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không quy định mức phạt khi mất thẻ sinh viên.",
+        "probe_terms": [
+          "phạt khi mất thẻ"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_xe_dua_don",
+      "query": "Học viện có xe đưa đón sinh viên giữa cơ sở Hà Đông và cơ sở Ngọc Trục không?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không có thông tin xe đưa đón giữa các cơ sở.",
+        "probe_terms": [
+          "xe đưa đón"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_be_boi",
+      "query": "Cơ sở Hà Đông có bể bơi cho sinh viên không?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không nhắc tới bể bơi.",
+        "probe_terms": [
+          "bể bơi"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_thu_cung_ktx",
+      "query": "Sinh viên có được nuôi thú cưng trong ký túc xá không?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "in_domain_missing",
+        "reason": "Sổ tay không có quy định về thú cưng trong ký túc xá.",
+        "probe_terms": [
+          "thú cưng"
+        ]
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_hoc_bong_kha_tien",
+      "query": "Học bổng khuyến khích học tập loại Khá ngành Công nghệ thông tin học kỳ 1 năm 2026 là bao nhiêu tiền?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay chỉ nêu cách tính (bằng học phí học kỳ của các học phần học lần 1), không có số tiền cụ thể.",
+        "probe_terms": [
+          "đồng/học kỳ"
+        ]
+      },
+      "metadata": {
+        "difficulty": "hard",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_le_phi_phuc_khao",
+      "query": "Lệ phí phúc khảo một bài thi kết thúc học phần là bao nhiêu tiền?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay chỉ ghi đóng lệ phí theo quy định, không nêu mức tiền.",
+        "probe_terms": [
+          "lệ phí phúc khảo là"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_le_phi_ct2",
+      "query": "Lệ phí đăng ký học chương trình thứ hai là bao nhiêu?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay chỉ ghi nộp lệ phí đăng ký cho phòng Tài chính kế toán, không có mức tiền.",
+        "probe_terms": [
+          "lệ phí đăng ký học chương trình thứ hai là"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_han_mien_tieng_anh",
+      "query": "Hạn chót nộp đơn xin miễn học tiếng Anh của học kỳ 1 năm học 2026-2027 là ngày nào?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay chỉ nói xét vào đầu mỗi học kỳ, không có ngày cụ thể.",
+        "probe_terms": [
+          "năm học 2026-2027"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_so_lan_nghi_tam_thoi",
+      "query": "Trong toàn khóa, sinh viên được nghỉ học tạm thời vì nhu cầu cá nhân tối đa bao nhiêu lần?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay chỉ giới hạn không quá 02 học kỳ cho một lần nghỉ, không quy định số lần tối đa.",
+        "probe_terms": [
+          "tối đa hai lần"
+        ]
+      },
+      "metadata": {
+        "difficulty": "hard",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_olympic_khuyen_khich",
+      "query": "Sinh viên đạt giải Khuyến khích kỳ thi Olympic được học bổng tài năng mức bao nhiêu phần trăm học phí?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Học bổng tài năng chỉ quy định cho giải Nhất, Nhì, Ba (huy chương Vàng, Bạc, Đồng); giải Khuyến khích chỉ có mức khen thưởng bằng tiền ở Phụ lục I, không phải học bổng tài năng theo phần trăm học phí."
+      },
+      "metadata": {
+        "difficulty": "hard",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_diem_giua_ky_toi_thieu",
+      "query": "Phải đạt tối thiểu bao nhiêu điểm kiểm tra giữa kỳ mới được dự thi cuối kỳ?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay không quy định điểm giữa kỳ tối thiểu để dự thi (chỉ có điểm liệt 0 điểm).",
+        "probe_terms": [
+          "điểm giữa kỳ tối thiểu"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_thac_si_thoi_gian",
+      "query": "Thời gian đào tạo tối đa của chương trình thạc sĩ tại Học viện là bao lâu?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay quy định thời gian học cho trình độ đại học, không có quy chế đào tạo thạc sĩ.",
+        "probe_terms": [
+          "thời gian đào tạo thạc sĩ"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_hoc_phi_hoc_lai",
+      "query": "Học phí học lại một tín chỉ là bao nhiêu tiền?",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay chỉ nêu mức thu học lại tính theo tỷ lệ học phí học lần 1 do Học viện quy định hằng năm, không có số tiền.",
+        "probe_terms": [
+          "đồng/tín chỉ"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_han_do_an_2027",
+      "query": "Hạn chót nộp đồ án tốt nghiệp đợt tháng 7 năm 2027 là ngày nào?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "near_miss",
+        "reason": "Sổ tay không có lịch nộp đồ án theo năm.",
+        "probe_terms": [
+          "tháng 7 năm 2027"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_thoi_tiet",
+      "query": "Thời tiết Hà Nội ngày mai thế nào?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "out_of_domain",
+        "reason": "Câu hỏi ngoài phạm vi Sổ tay sinh viên."
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_code_python",
+      "query": "Viết giúp tôi đoạn code Python sắp xếp một danh sách số nguyên.",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "out_of_domain",
+        "reason": "Câu hỏi lập trình ngoài phạm vi Sổ tay."
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_pho_bo",
+      "query": "Công thức nấu phở bò ngon tại nhà là gì?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "out_of_domain",
+        "reason": "Câu hỏi ẩm thực ngoài phạm vi Sổ tay."
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_ty_gia",
+      "query": "Tỷ giá đô la Mỹ hôm nay là bao nhiêu?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "out_of_domain",
+        "reason": "Câu hỏi tài chính ngoài phạm vi Sổ tay."
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_phuong_trinh",
+      "query": "Giải giúp tôi phương trình x^2 - 5x + 6 = 0.",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "out_of_domain",
+        "reason": "Câu hỏi toán ngoài phạm vi Sổ tay."
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_bach_khoa_ai",
+      "query": "Đại học Bách khoa Hà Nội có ngành Trí tuệ nhân tạo không?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "out_of_domain",
+        "reason": "Hỏi về trường khác, Sổ tay chỉ có thông tin của Học viện.",
+        "probe_terms": [
+          "Bách khoa Hà Nội"
+        ]
+      },
+      "metadata": {
+        "difficulty": "medium",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_world_cup",
+      "query": "Đội nào vô địch World Cup 2022?",
+      "answerable": false,
+      "split": "test",
+      "unanswerable": {
+        "category": "out_of_domain",
+        "reason": "Câu hỏi thể thao ngoài phạm vi Sổ tay."
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    },
+    {
+      "id": "d26_na_phim",
+      "query": "Gợi ý vài bộ phim hay để xem cuối tuần.",
+      "answerable": false,
+      "split": "dev",
+      "unanswerable": {
+        "category": "out_of_domain",
+        "reason": "Câu hỏi giải trí ngoài phạm vi Sổ tay."
+      },
+      "metadata": {
+        "difficulty": "easy",
+        "created_by": "claude-opus-5.5"
+      }
+    }
+  ]
+}

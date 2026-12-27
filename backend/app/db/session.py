@@ -1,4 +1,4 @@
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import Any
 
 from sqlalchemy import create_engine, event, text
@@ -6,7 +6,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
-from app.db.models import Base
 
 
 def get_engine_options(database_url: str | None = None) -> dict[str, Any]:
@@ -55,15 +54,22 @@ def check_db_health() -> dict[str, Any]:
 
 
 def init_db() -> None:
-    try:
-        Base.metadata.create_all(bind=engine)
-    except Exception as exc:
-        import logging
-        logging.getLogger("app.db").warning("Could not auto-create tables during init_db: %s", exc)
+    """Giữ cho nơi gọi cũ; lược đồ CSDL chỉ do Alembic tạo (`alembic upgrade head`).
 
+    create_all chạy trước migration sẽ tạo bảng theo tên mới và làm hỏng bước đổi tên của 0010.
+    """
 
 
 def get_session() -> Generator[Session, None, None]:
     with SessionLocal() as session:
         yield session
 
+
+def get_session_factory() -> Callable[[], Session]:
+    """Factory mở session ngắn cho route tự quản lý vòng đời session (chat).
+
+    Khác ``get_session`` (giữ một session tới khi response kết thúc, kể cả response
+    stream), route nhận factory này tự mở ``with factory() as session`` cho từng pha
+    và đóng ngay, để không giữ connection trong lúc retrieval/LLM chạy.
+    """
+    return SessionLocal
