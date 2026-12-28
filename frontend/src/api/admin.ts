@@ -221,6 +221,8 @@ export const models = {
       method: "POST",
       body: { profile_id: profileId, reasoning_effort: reasoningEffort },
     }),
+  setGraphLlm: (profileId: string | null) =>
+    api<ModelRegistry>("model-profiles/graph-llm", { method: "POST", body: { profile_id: profileId } }),
   listProviderModels: (
     payload: { kind: ModelKind; provider: string; base_url?: string | null; api_key?: string; profile_id?: string },
     signal?: AbortSignal

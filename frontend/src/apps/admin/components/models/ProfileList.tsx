@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, Check, Clock, Cpu, KeyRound, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Clock, Cpu, KeyRound, Loader2, Pencil, Plus, Search, Share2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -88,7 +88,8 @@ export function KindCard({
           {profiles.map((profile) => {
             const isActive = profile.id === activeId;
             const isQueryLlm = kind === "llm" && registry.query_llm?.profile_id === profile.id;
-            const deleteBlocked = isActive || isQueryLlm;
+            const isGraphLlm = kind === "llm" && registry.graph_llm?.profile_id === profile.id;
+            const deleteBlocked = isActive || isQueryLlm || isGraphLlm;
             const isRunning = runtime ? runtime.profile_id === profile.id : false;
             const pendingRestart = isActive && Boolean(runtime?.restart_required) && !isRunning;
             const dimIssue = kind === "embedding" ? embeddingDimIssue(registry, profile.dimension) : null;
@@ -122,6 +123,11 @@ export function KindCard({
                     {isQueryLlm ? (
                       <Tag tone="success" icon={<Search className="size-3" aria-hidden="true" />}>
                         Xử lý truy vấn
+                      </Tag>
+                    ) : null}
+                    {isGraphLlm ? (
+                      <Tag tone="success" icon={<Share2 className="size-3" aria-hidden="true" />}>
+                        Trích quan hệ
                       </Tag>
                     ) : null}
                     {dimIssue ? (

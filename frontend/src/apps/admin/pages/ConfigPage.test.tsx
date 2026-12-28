@@ -50,6 +50,9 @@ const EXPERIMENT = {
   audience_priority_enabled: true,
   audience_context_enabled: true,
   official_priority_enabled: true,
+  graph_curriculum_enabled: false,
+  graph_regulation_enabled: false,
+  graph_aggregate_enabled: false,
 };
 
 describe("ConfigPage", () => {
@@ -96,6 +99,9 @@ describe("ConfigPage", () => {
         audience_priority_enabled: true,
         audience_context_enabled: true,
         official_priority_enabled: true,
+        graph_curriculum_enabled: false,
+        graph_regulation_enabled: false,
+        graph_aggregate_enabled: false,
       },
     });
 

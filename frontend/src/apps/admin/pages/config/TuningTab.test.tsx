@@ -34,6 +34,9 @@ function makeConfig(overrides: { [K in keyof TuningConfig]?: Partial<TuningConfi
       audience_priority_enabled: true,
       audience_context_enabled: true,
       official_priority_enabled: true,
+      graph_curriculum_enabled: false,
+      graph_regulation_enabled: false,
+      graph_aggregate_enabled: false,
     },
     llm: { temperature: 0, timeout: 30, max_retries: 2 },
     retrieval: {

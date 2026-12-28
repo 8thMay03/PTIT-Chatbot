@@ -12,7 +12,10 @@ type FlagKey =
   | "cache_enabled"
   | "audience_priority_enabled"
   | "audience_context_enabled"
-  | "official_priority_enabled";
+  | "official_priority_enabled"
+  | "graph_curriculum_enabled"
+  | "graph_regulation_enabled"
+  | "graph_aggregate_enabled";
 type ChoiceKey = "retrieval_mode";
 
 export type ConfigRow =
@@ -103,6 +106,30 @@ export const CONFIG_ROWS: ConfigRow[] = [
     name: "OFFICIAL_PRIORITY_ENABLED",
     component: "bộ truy xuất",
     note: "Đoạn từ văn bản chính thức đứng trước đoạn không chính thức cùng mức liên quan; không bỏ đoạn nào.",
+  },
+  {
+    kind: "flag",
+    key: "graph_curriculum_enabled",
+    label: "Đồ thị chương trình đào tạo",
+    name: "GRAPH_CURRICULUM_ENABLED",
+    component: "đồ thị tri thức",
+    note: "Trả lời câu về học phần, tín chỉ, chương trình bằng danh sách lấy từ Neo4j. Câu có dấu hiệu hỏi chương trình thêm một lần gọi LLM. Neo4j không chạy thì câu hỏi đi luồng thường.",
+  },
+  {
+    kind: "flag",
+    key: "graph_regulation_enabled",
+    label: "Đồ thị quy chế",
+    name: "GRAPH_REGULATION_ENABLED",
+    component: "đồ thị tri thức",
+    note: "Thêm tối đa hai đoạn liên quan qua đồ thị cho câu hỏi quy chế nhiều bước. Không gọi thêm LLM.",
+  },
+  {
+    kind: "flag",
+    key: "graph_aggregate_enabled",
+    label: "Đồ thị cho câu tổng hợp",
+    name: "GRAPH_AGGREGATE_ENABLED",
+    component: "đồ thị tri thức",
+    note: "Câu hỏi dạng liệt kê, tổng hợp về quy chế được gom đoạn qua đồ thị, tối đa 12 đoạn.",
   },
 ];
 

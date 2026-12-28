@@ -228,6 +228,8 @@ export interface RetrievalTestChunk {
   parent_id?: string;
   document_id?: string;
   source_name?: string;
+  /** Đoạn thêm qua đồ thị quy chế, không qua xếp hạng lại. */
+  from_graph?: boolean;
   heading?: string;
   section_path?: string;
   chunk_index?: number;
@@ -270,6 +272,54 @@ export interface RetrievalTestSource {
   locator?: string | null;
 }
 
+/** Một quan hệ của đồ thị đã đi qua khi trả lời. */
+export interface GraphRelation {
+  source: string;
+  relation: string;
+  target: string;
+  chunk_id?: string | null;
+}
+
+/** Bước "Tra đồ thị chương trình đào tạo": khớp thì có mẫu câu và quan hệ, không thì có `reason`. */
+export interface CurriculumGraphTrace {
+  matched: boolean;
+  reason: string;
+  route?: {
+    template: string;
+    programmes: string[];
+    courses: string[];
+    semesters: number[];
+    specialisation?: string | null;
+    kind?: string | null;
+  };
+  programmes?: string[];
+  courses?: string[];
+  rows?: number;
+  dropped_rows?: number;
+  graph_ms?: number;
+  relations?: GraphRelation[];
+}
+
+/** Một đoạn được thêm qua đồ thị quy chế: đoạn cũ → thực thể chung → đoạn mới. */
+export interface RegulationPath {
+  chunk_id: string;
+  entity: string;
+  score?: number;
+  /** Quan hệ ở đoạn đã có; null khi gom theo thực thể nhắc trong câu hỏi. */
+  from: (GraphRelation & { quote?: string }) | null;
+  to: GraphRelation & { quote?: string };
+}
+
+/** Bước "Thêm đoạn qua đồ thị quy chế"; `added` = 0 thì `reason` nói vì sao. */
+export interface RegulationGraphTrace {
+  added: number;
+  reason: string;
+  mode?: "extend" | "gather";
+  dropped?: Record<string, number>;
+  graph_ms?: number;
+  paths?: RegulationPath[];
+}
+
 export interface RetrievalTestResult {
   query: string;
   pipeline?: RetrievalPipeline;
@@ -290,6 +340,8 @@ export interface RetrievalTestResult {
       thresholds: RetrievalGateThresholds;
     };
     guardrail?: { allowed: boolean; reason?: string };
+    /** Bước đồ thị tri thức; chỉ có ở màn Thử câu hỏi. */
+    graph?: { curriculum?: CurriculumGraphTrace; regulation?: RegulationGraphTrace };
   };
   /** Thời gian từng bước truy xuất (ms), theo thứ tự chạy. */
   timings?: Array<{ step: string; elapsed_ms: number }>;
@@ -453,6 +505,10 @@ export interface ExperimentConfig {
   audience_context_enabled: boolean;
   /** A1: đưa đoạn từ văn bản chính thức lên trước (sắp xếp ổn định, không lọc). */
   official_priority_enabled: boolean;
+  /** Đồ thị tri thức trong Neo4j, mỗi nhóm câu hỏi một cờ. */
+  graph_curriculum_enabled: boolean;
+  graph_regulation_enabled: boolean;
+  graph_aggregate_enabled: boolean;
 }
 
 /** Phần GET /config tab Tham số đọc (mục 2.7.1, env-to-admin-config). */
@@ -574,12 +630,18 @@ export interface QueryLlmSelection {
   reasoning_effort: QueryReasoningEffort | null;
 }
 
+/** Mô hình trích quan hệ quy chế; profile_id null = chưa chọn, lệnh trích sẽ dừng. */
+export interface GraphLlmSelection {
+  profile_id: string | null;
+}
+
 export interface ModelRegistry {
   profiles: ModelProfile[];
   active: Record<ModelKind, string | null>;
   embedding_runtime?: EmbeddingRuntime;
   env_defaults?: Record<ModelKind, { provider: string; model: string | null }>;
   query_llm?: QueryLlmSelection;
+  graph_llm?: GraphLlmSelection;
   secret_encryption_enabled: boolean;
 }
 

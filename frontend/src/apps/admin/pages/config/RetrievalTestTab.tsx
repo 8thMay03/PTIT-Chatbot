@@ -13,6 +13,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { retrieval as retrievalApi } from "@/api/admin";
 import { errorMessage, isAbortError } from "@/api/errors";
 import type {
+  CurriculumGraphTrace,
+  GraphRelation,
+  RegulationGraphTrace,
+  RegulationPath,
   RetrievalGateThresholds,
   RetrievalPipeline,
   RetrievalTestChunk,
@@ -42,10 +46,59 @@ const REASON_COPY: Record<string, string> = {
   passed: "Mọi tín hiệu đang dùng đều đạt ngưỡng nên chatbot sẽ gọi mô hình trả lời.",
   passed_uncalibrated_model:
     "Các tín hiệu đang dùng đều đạt ngưỡng; mô hình nhúng chưa hiệu chỉnh nên bỏ qua tín hiệu ngữ nghĩa.",
+  graph_match: "Khớp đồ thị chương trình đào tạo nên trả lời bằng danh sách dựng sẵn, không xét ngưỡng căn cứ.",
   no_context: "Không tìm thấy đoạn tài liệu nào phù hợp nên chatbot sẽ từ chối.",
   below_bm25_norm: "Độ khớp từ khóa của đoạn tốt nhất thấp hơn ngưỡng nên chatbot sẽ từ chối.",
   below_vector: "Độ tương đồng ngữ nghĩa của đoạn tốt nhất thấp hơn ngưỡng nên chatbot sẽ từ chối.",
   below_rerank: "Điểm xếp hạng lại của đoạn tốt nhất thấp hơn ngưỡng nên chatbot sẽ từ chối.",
+};
+
+/** Vì sao đồ thị không trả lời câu này; câu đi tiếp luồng truy xuất thường. */
+const GRAPH_REASON: Record<string, string> = {
+  disabled: "Đồ thị chương trình đào tạo đang tắt.",
+  no_rule_match: "Câu hỏi không thuộc dạng tra cứu chương trình đào tạo.",
+  no_known_name: "Câu hỏi không nhắc tới học phần, ngành hay chương trình nào có trong đồ thị.",
+  no_template: "Câu hỏi không khớp mẫu câu nào của đồ thị.",
+  invalid_route: "Mô hình ngôn ngữ không chọn được mẫu câu hợp lệ.",
+  wrong_parameters: "Câu hỏi thiếu tên chương trình hoặc học phần mà mẫu câu cần.",
+  unknown_course: "Không nhận ra tên học phần trong đồ thị.",
+  ambiguous_course: "Tên học phần viết không dấu khớp nhiều học phần khác nhau.",
+  unknown_programme: "Không nhận ra tên ngành hoặc chương trình trong đồ thị.",
+  unknown_specialisation: "Chương trình này không có chuyên ngành được hỏi.",
+  no_rows: "Đồ thị không có kết quả cho câu hỏi này.",
+  no_valid_chunk: "Có kết quả nhưng đoạn gốc không còn dùng được (tài liệu đã xóa, bị thay, hết hạn hoặc nhóm đang tắt).",
+  stale_rows: "Một phần đoạn gốc đã đổi hoặc không còn dùng được nên không trả lời thiếu.",
+  llm_not_configured: "Chưa cấu hình mô hình xử lý truy vấn.",
+  skipped_budget: "Lượt hỏi không còn đủ thời gian để tra đồ thị.",
+};
+
+/** Lỗi thật sự của đồ thị, khác với việc câu hỏi không khớp. */
+const REGULATION_REASON: Record<string, string> = {
+  disabled: "Đồ thị quy chế đang tắt.",
+  weak_context: "Các đoạn đã chọn chưa đủ căn cứ nên không thêm đoạn; đồ thị không cứu câu thiếu căn cứ.",
+  no_entity: "Các đoạn đã chọn không có quan hệ nào trong đồ thị quy chế.",
+  no_related_chunk: "Không có đoạn liên quan nào dùng được.",
+  no_known_name: "Câu tổng hợp không nhắc tới thực thể nào có trong đồ thị quy chế.",
+  not_aggregate: "Câu hỏi không phải dạng tổng hợp.",
+  no_room: "Đã đủ số đoạn tối đa.",
+};
+const GRAPH_ERROR: Record<string, string> = {
+  timeout: "Đồ thị trả lời quá thời gian cho phép.",
+  graph_error: "Neo4j không chạy hoặc trả lỗi.",
+  graph_cooldown: "Neo4j vừa lỗi nên tạm bỏ qua trong 30 giây.",
+  not_configured: "Chưa cấu hình địa chỉ hoặc mật khẩu Neo4j.",
+  llm_error: "Mô hình ngôn ngữ lỗi khi chọn mẫu câu.",
+  internal_error: "Lỗi khi tra đồ thị; xem nhật ký backend.",
+  no_session: "Không mở được cơ sở dữ liệu để kiểm tra đoạn gốc.",
+};
+
+const GRAPH_TEMPLATE: Record<string, string> = {
+  hoc_phan_cua_chuong_trinh: "Học phần của một chương trình",
+  chuong_trinh_co_hoc_phan: "Chương trình nào có học phần",
+  hoc_phan_chung: "Học phần chung của hai chương trình",
+  hoc_phan_khac_nhau: "Học phần khác nhau giữa hai chương trình",
+  hoc_ky_tin_chi_cua_hoc_phan: "Học kỳ và tín chỉ của học phần",
+  tong_theo_hoc_ky: "Tổng tín chỉ, số học phần",
 };
 
 const SIGNALS: Array<{ key: string; label: string; threshold: keyof RetrievalGateThresholds }> = [
@@ -347,6 +400,127 @@ function AnswerBlock({ result }: { result: RetrievalTestResult }) {
   );
 }
 
+/** Số quan hệ của đồ thị hiện sẵn; câu liệt kê cả chương trình có thể đi qua vài trăm quan hệ. */
+const RELATION_PREVIEW = 8;
+
+function RelationList({ relations, total }: { relations: GraphRelation[]; total: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? relations : relations.slice(0, RELATION_PREVIEW);
+  return (
+    <div className="space-y-2">
+      <ul className="space-y-1.5 text-sm [overflow-wrap:anywhere]" aria-label="Quan hệ đã đi qua">
+        {shown.map((item, index) => (
+          <li key={`${item.source}-${item.target}-${index}`} className="border-l-2 pl-2.5" data-relation="">
+            <span className="font-medium">{item.target}</span>
+            <span className="block text-xs text-muted-foreground">
+              {item.source}, {item.relation}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {relations.length > RELATION_PREVIEW ? (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? `Thu gọn về ${RELATION_PREVIEW} quan hệ đầu` : `Hiện ${relations.length} quan hệ`}
+        </Button>
+      ) : null}
+      {expanded && total > relations.length ? muted(`Chỉ gửi ${relations.length} trên ${total} quan hệ.`) : null}
+    </div>
+  );
+}
+
+/** Nội dung bước đồ thị: khớp (mẫu, tham số, quan hệ, đoạn gốc), bỏ qua, hoặc lỗi. */
+function GraphStepBody({ trace, chunks }: { trace: CurriculumGraphTrace; chunks: RetrievalTestChunk[] }) {
+  if (!trace.matched) {
+    const failure = GRAPH_ERROR[trace.reason];
+    return (
+      <p className={failure ? "text-sm text-destructive" : "text-sm text-muted-foreground"} data-graph={failure ? "error" : "skipped"}>
+        {failure ?? GRAPH_REASON[trace.reason] ?? `Bỏ qua: ${trace.reason}`}
+        {trace.reason === "disabled" ? null : " Câu hỏi đi tiếp luồng truy xuất thường."}
+      </p>
+    );
+  }
+  const route = trace.route;
+  const rows: Array<[string, string | undefined]> = [
+    ["Mẫu câu", route ? (GRAPH_TEMPLATE[route.template] ?? route.template) : undefined],
+    ["Chương trình", trace.programmes?.join(", ")],
+    ["Học phần", trace.courses?.join(", ")],
+    ["Học kỳ", route?.semesters.join(", ")],
+    ["Chuyên ngành", route?.specialisation ?? undefined],
+    ["Số kết quả", trace.rows === undefined ? undefined : String(trace.rows - (trace.dropped_rows ?? 0))],
+    ["Bị loại (đoạn gốc không dùng được)", trace.dropped_rows ? String(trace.dropped_rows) : undefined],
+    ["Thời gian truy vấn Neo4j", trace.graph_ms === undefined ? undefined : ms(trace.graph_ms)],
+  ];
+  return (
+    <div className="space-y-3" data-graph="matched">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm [overflow-wrap:anywhere]">
+        {rows
+          .filter(([, value]) => value)
+          .map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="max-w-40 text-muted-foreground">{label}</dt>
+              <dd className="min-w-0">{value}</dd>
+            </div>
+          ))}
+      </dl>
+      {trace.relations?.length ? <RelationList relations={trace.relations} total={trace.rows ?? 0} /> : null}
+      {chunks.length ? (
+        <div className="space-y-2" data-list="graph">
+          {muted(`${chunks.length} đoạn gốc được trích dẫn.`)}
+          <CollapsibleChunks chunks={chunks} stage="Đồ thị chương trình đào tạo, bước 3" unit="đoạn" />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Một quan hệ kèm câu trích nguyên văn ở đoạn chứa nó. */
+function PathStep({ relation }: { relation: RegulationPath["to"] }) {
+  return (
+    <span className="block">
+      {relation.source} <span className="text-muted-foreground">{relation.relation}</span> {relation.target}
+      {relation.quote ? <span className="block text-xs text-muted-foreground">“{relation.quote}”</span> : null}
+    </span>
+  );
+}
+
+/** Nội dung bước đồ thị quy chế: mỗi đoạn thêm kèm đường đi đoạn cũ → thực thể chung → đoạn mới. */
+function RegulationStepBody({ trace, chunks }: { trace: RegulationGraphTrace; chunks: RetrievalTestChunk[] }) {
+  if (!trace.added) {
+    const failure = GRAPH_ERROR[trace.reason];
+    return (
+      <p className={failure ? "text-sm text-destructive" : "text-sm text-muted-foreground"} data-graph={failure ? "error" : "skipped"}>
+        {failure ?? REGULATION_REASON[trace.reason] ?? `Bỏ qua: ${trace.reason}`}
+        {failure ? " Giữ nguyên các đoạn của bước 6." : null}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-3" data-graph="matched">
+      {muted(
+        trace.mode === "gather"
+          ? `Câu tổng hợp: gom thêm ${trace.added} đoạn nhắc tới thực thể trong câu hỏi.`
+          : `Thêm ${trace.added} đoạn nối với các đoạn ở bước 6 qua thực thể chung.`
+      )}
+      <ul className="space-y-2 text-sm [overflow-wrap:anywhere]" aria-label="Đường đi trong đồ thị">
+        {(trace.paths ?? []).map((path) => (
+          <li key={path.chunk_id} className="space-y-1 border-l-2 pl-2.5" data-path={path.chunk_id}>
+            <span className="block text-xs text-muted-foreground">
+              {path.from ? "Thực thể chung" : "Thực thể trong câu hỏi"}: <span className="font-medium text-foreground">{path.entity}</span>
+            </span>
+            {path.from ? <PathStep relation={path.from} /> : null}
+            <PathStep relation={path.to} />
+          </li>
+        ))}
+      </ul>
+      {chunks.length ? (
+        <div data-list="regulation">
+          <CollapsibleChunks chunks={chunks} stage="Đồ thị quy chế, bước 7" unit="đoạn" />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Số ứng viên trước xếp hạng lại hiện sẵn; phần còn lại mở bằng nút. */
 const CANDIDATE_PREVIEW = 5;
 
@@ -373,15 +547,15 @@ function ChunkList({
   );
 }
 
-function CandidateList({ chunks }: { chunks: RetrievalTestChunk[] }) {
+function CollapsibleChunks({ chunks, stage, unit }: { chunks: RetrievalTestChunk[]; stage: string; unit: string }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? chunks : chunks.slice(0, CANDIDATE_PREVIEW);
   return (
     <div className="space-y-2">
-      <ChunkList chunks={shown} stage="RAG cải tiến · bước 4, trước xếp hạng lại" />
+      <ChunkList chunks={shown} stage={stage} />
       {chunks.length > CANDIDATE_PREVIEW ? (
         <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
-          {expanded ? `Thu gọn về ${CANDIDATE_PREVIEW} ứng viên đầu` : `Hiện đủ ${chunks.length} ứng viên`}
+          {expanded ? `Thu gọn về ${CANDIDATE_PREVIEW} ${unit} đầu` : `Hiện đủ ${chunks.length} ${unit}`}
         </Button>
       ) : null}
     </div>
@@ -407,7 +581,9 @@ interface Run {
 
 type StepPhase = "running" | "waiting" | "failed";
 
-const IMPROVED_ORDER = ["guardrail", "query_rewrite", "multi_query", "retrieve", "rerank", "gate"];
+const IMPROVED_ORDER = ["guardrail", "query_rewrite", "graph_curriculum", "multi_query", "retrieve", "rerank", "graph_regulation", "gate"];
+/** Các bước không chạy khi đồ thị đã trả lời. */
+const SKIPPED_BY_GRAPH = ["multi_query", "retrieve", "rerank", "graph_regulation"];
 const BASIC_ORDER = ["retrieve"];
 
 function startRun(query: string, pipeline: RetrievalPipeline, generate: boolean): Run {
@@ -431,6 +607,7 @@ function applyTraceEvent(run: Run, event: RetrievalTraceEvent): Run {
   if (event.elapsed_ms !== undefined && event.step !== "generate" && event.step !== "gate") {
     result.timings = [...(result.timings ?? []), { step: event.step, elapsed_ms: event.elapsed_ms }];
   }
+  const finished = new Set([...run.progress.done, event.step]);
   switch (event.step) {
     case "guardrail":
       debug.guardrail = { allowed: detail.allowed !== false, reason: detail.reason as string | undefined };
@@ -439,6 +616,10 @@ function applyTraceEvent(run: Run, event: RetrievalTraceEvent): Run {
       debug.rewritten_query = detail.rewritten_query as string | undefined;
       debug.corrected_query = detail.corrected_query as string | undefined;
       debug.query_corrected = detail.query_corrected === true;
+      break;
+    case "graph_curriculum":
+      debug.graph = { curriculum: detail as unknown as CurriculumGraphTrace };
+      if (detail.matched === true) SKIPPED_BY_GRAPH.forEach((step) => finished.add(step));
       break;
     case "query_decomposition":
       debug.query_decomposed = detail.decomposed === true;
@@ -454,6 +635,12 @@ function applyTraceEvent(run: Run, event: RetrievalTraceEvent): Run {
     case "rerank":
       debug.selected_chunks = detail.selected_chunks as RetrievalTestChunk[] | undefined;
       break;
+    case "graph_regulation": {
+      const { added_chunks: added, ...regulation } = detail;
+      debug.graph = { ...debug.graph, regulation: regulation as unknown as RegulationGraphTrace };
+      if (added) debug.selected_chunks = [...(debug.selected_chunks ?? []), ...(added as RetrievalTestChunk[])];
+      break;
+    }
     case "gate":
       result.strong_context = detail.strong_context === true;
       debug.confidence = detail.confidence as RetrievalTestResult["retrieval_debug"]["confidence"];
@@ -462,7 +649,7 @@ function applyTraceEvent(run: Run, event: RetrievalTraceEvent): Run {
       result = { ...result, ...(detail as Partial<RetrievalTestResult>), generate_ms: event.elapsed_ms };
       break;
   }
-  return { result, progress: { ...run.progress, done: new Set([...run.progress.done, event.step]) } };
+  return { result, progress: { ...run.progress, done: finished } };
 }
 
 /** Pha hiển thị của một bước khi đang stream; `undefined` = đã có dữ liệu, hiện bình thường. */
@@ -548,12 +735,17 @@ function ImprovedSteps({ result, progress }: { result: RetrievalTestResult; prog
   };
   const phase = (key: string) => stepPhase(progress, key);
   const blocked = debug.guardrail?.allowed === false;
-  const selected = debug.selected_chunks ?? [];
+  const selected = (debug.selected_chunks ?? []).filter((chunk) => !chunk.from_graph);
+  const fromGraph = (debug.selected_chunks ?? []).filter((chunk) => chunk.from_graph);
+  const regulation = debug.graph?.regulation;
   const retrieved = debug.retrieved_chunks ?? [];
   const reranked = selected.some((chunk) => chunk.rerank_score !== undefined && chunk.rerank_score !== null);
   const queries = debug.sub_queries?.length ? debug.sub_queries : (debug.retrieval_queries ?? []);
   const confidence = debug.confidence;
+  const graph = debug.graph?.curriculum;
+  const answeredByGraph = graph?.matched === true;
   const notRun = muted("Không chạy vì câu hỏi bị chặn ở bước 1.");
+  const notNeeded = muted("Không chạy vì đồ thị đã trả lời ở bước 3.");
 
   return (
     <ol className="list-none">
@@ -593,14 +785,26 @@ function ImprovedSteps({ result, progress }: { result: RetrievalTestResult; prog
       </Step>
       <Step
         index={3}
+        stepKey="graph_curriculum"
+        title="Tra đồ thị chương trình đào tạo"
+        elapsed={timing("graph_curriculum")}
+        skipped={blocked || !answeredByGraph}
+        phase={phase("graph_curriculum")}
+      >
+        {blocked ? notRun : <GraphStepBody trace={graph ?? { matched: false, reason: "disabled" }} chunks={answeredByGraph ? selected : []} />}
+      </Step>
+      <Step
+        index={4}
         stepKey="multi_query"
         title={debug.query_decomposed ? "Tách ý" : "Tạo truy vấn"}
         elapsed={timing("query_decomposition", "multi_query")}
-        skipped={blocked}
+        skipped={blocked || answeredByGraph}
         phase={phase("multi_query")}
       >
         {blocked ? (
           notRun
+        ) : answeredByGraph ? (
+          notNeeded
         ) : queries.length > 1 ? (
           <ul className="list-disc pl-5 text-sm">
             {queries.map((item) => (
@@ -612,20 +816,22 @@ function ImprovedSteps({ result, progress }: { result: RetrievalTestResult; prog
         )}
       </Step>
       <Step
-        index={4}
+        index={5}
         stepKey="retrieve"
         title="Truy xuất (BM25 + vector)"
         elapsed={timing("retrieve")}
-        skipped={blocked}
+        skipped={blocked || answeredByGraph}
         phase={phase("retrieve")}
       >
         {blocked ? (
           notRun
+        ) : answeredByGraph ? (
+          notNeeded
         ) : retrieved.length ? (
           <>
             {muted(`${retrieved.length} ứng viên, trộn thứ hạng BM25 và vector bằng RRF. Đây là danh sách trước xếp hạng lại.`)}
             <div data-list="before">
-              <CandidateList chunks={retrieved} />
+              <CollapsibleChunks chunks={retrieved} stage="RAG cải tiến · bước 5, trước xếp hạng lại" unit="ứng viên" />
             </div>
           </>
         ) : (
@@ -633,25 +839,27 @@ function ImprovedSteps({ result, progress }: { result: RetrievalTestResult; prog
         )}
       </Step>
       <Step
-        index={5}
+        index={6}
         stepKey="rerank"
         title="Xếp hạng lại"
         elapsed={timing("rerank")}
-        skipped={blocked || !reranked}
+        skipped={blocked || answeredByGraph || !reranked}
         phase={phase("rerank")}
       >
         {blocked ? (
           notRun
+        ) : answeredByGraph ? (
+          notNeeded
         ) : selected.length ? (
           <div className="space-y-2" data-list="after">
             {muted(
               reranked
-                ? `Chấm lại từng cặp câu hỏi và đoạn, giữ ${selected.length} đoạn đưa cho LLM. Nhãn cho biết hạng ở bước 4.`
+                ? `Chấm lại từng cặp câu hỏi và đoạn, giữ ${selected.length} đoạn đưa cho LLM. Nhãn cho biết hạng ở bước 5.`
                 : `Đang tắt xếp hạng lại; giữ ${selected.length} đoạn đầu đưa cho LLM.`
             )}
             <ChunkList
               chunks={selected}
-              stage="RAG cải tiến · bước 5, sau xếp hạng lại"
+              stage="RAG cải tiến · bước 6, sau xếp hạng lại"
               beforeRank={new Map(retrieved.map((chunk) => [chunkKey(chunk), chunk.rank]))}
             />
           </div>
@@ -659,22 +867,39 @@ function ImprovedSteps({ result, progress }: { result: RetrievalTestResult; prog
           muted("Không có đoạn nào để xếp hạng.")
         )}
       </Step>
-      <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped={blocked} phase={phase("gate")}>
+      <Step
+        index={7}
+        stepKey="graph_regulation"
+        title="Thêm đoạn qua đồ thị quy chế"
+        elapsed={timing("graph_regulation")}
+        skipped={blocked || !regulation?.added}
+        phase={phase("graph_regulation")}
+      >
+        {blocked ? (
+          notRun
+        ) : answeredByGraph ? (
+          notNeeded
+        ) : (
+          <RegulationStepBody trace={regulation ?? { added: 0, reason: "disabled" }} chunks={fromGraph} />
+        )}
+      </Step>
+      <Step index={8} stepKey="gate" title="Cổng đủ căn cứ" skipped={blocked} phase={phase("gate")}>
         {blocked ? (
           notRun
         ) : confidence ? (
           <>
             <p className="text-sm">{REASON_COPY[confidence.reason] ?? `Lý do: ${confidence.reason}`}</p>
-            <SignalTable signals={confidence.signals} thresholds={confidence.thresholds} />
+            {fromGraph.length ? muted("Chỉ xét các đoạn ở bước 6, không tính đoạn thêm qua đồ thị.") : null}
+            {answeredByGraph ? null : <SignalTable signals={confidence.signals} thresholds={confidence.thresholds} />}
           </>
         ) : null}
       </Step>
-      <AnswerStep index={7} result={result} progress={progress} />
+      <AnswerStep index={9} result={result} progress={progress} />
     </ol>
   );
 }
 
-/** RAG cơ bản theo cùng khung 7 bước để đặt cạnh RAG cải tiến; bước nó không có hiện mờ. */
+/** RAG cơ bản theo cùng khung 9 bước để đặt cạnh RAG cải tiến; bước nó không có hiện mờ. */
 function BasicSteps({ result, progress }: { result: RetrievalTestResult; progress?: Progress }) {
   const selected = result.retrieval_debug.selected_chunks ?? [];
   const retrieve = (result.timings ?? []).find((item) => item.step === "retrieve");
@@ -687,11 +912,14 @@ function BasicSteps({ result, progress }: { result: RetrievalTestResult; progres
       <Step index={2} stepKey="query_rewrite" title="Sửa và viết lại câu" skipped>
         {muted(`Giữ nguyên câu gốc: ${result.query}`)}
       </Step>
-      <Step index={3} stepKey="multi_query" title="Tạo truy vấn" skipped>
+      <Step index={3} stepKey="graph_curriculum" title="Tra đồ thị chương trình đào tạo" skipped>
+        {absent}
+      </Step>
+      <Step index={4} stepKey="multi_query" title="Tạo truy vấn" skipped>
         {absent}
       </Step>
       <Step
-        index={4}
+        index={5}
         stepKey="retrieve"
         title="Truy xuất (vector)"
         elapsed={retrieve?.elapsed_ms}
@@ -700,19 +928,22 @@ function BasicSteps({ result, progress }: { result: RetrievalTestResult; progres
         {selected.length ? (
           <div className="space-y-2" data-list="basic">
             {muted(`Nhúng câu gốc, lấy ${selected.length} đoạn gần nhất theo cosine và đưa thẳng cho LLM.`)}
-            <ChunkList chunks={selected} stage="RAG cơ bản · bước 4, truy xuất vector" />
+            <ChunkList chunks={selected} stage="RAG cơ bản · bước 5, truy xuất vector" />
           </div>
         ) : (
           muted("Không tìm thấy đoạn nào.")
         )}
       </Step>
-      <Step index={5} stepKey="rerank" title="Xếp hạng lại" skipped>
+      <Step index={6} stepKey="rerank" title="Xếp hạng lại" skipped>
         {absent}
       </Step>
-      <Step index={6} stepKey="gate" title="Cổng đủ căn cứ" skipped>
+      <Step index={7} stepKey="graph_regulation" title="Thêm đoạn qua đồ thị quy chế" skipped>
+        {absent}
+      </Step>
+      <Step index={8} stepKey="gate" title="Cổng đủ căn cứ" skipped>
         {muted("Không có ở RAG cơ bản: luôn gọi LLM.")}
       </Step>
-      <AnswerStep index={7} result={result} progress={progress} />
+      <AnswerStep index={9} result={result} progress={progress} />
     </ol>
   );
 }
@@ -777,7 +1008,7 @@ function ResultCard({ pipeline, run }: { pipeline: RetrievalPipeline; run?: Run 
             <TableBody>
               {result.retrieval_ms !== undefined ? (
                 <TableRow>
-                  <TableCell className="text-muted-foreground">Tổng truy xuất (bước 1–6)</TableCell>
+                  <TableCell className="text-muted-foreground">Tổng truy xuất (bước 1–7)</TableCell>
                   <TableCell className="text-right tabular-nums text-muted-foreground">{ms(result.retrieval_ms)}</TableCell>
                 </TableRow>
               ) : null}

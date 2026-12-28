@@ -11,6 +11,7 @@ const mockModels = {
   update: vi.fn(),
   remove: vi.fn(),
   setQueryLlm: vi.fn(),
+  setGraphLlm: vi.fn(),
   listProviderModels: vi.fn(),
   test: vi.fn(),
 };
@@ -417,9 +418,9 @@ describe("ModelsTab", () => {
     expect(buttonByText(editor, "Thêm hồ sơ")!.disabled).toBe(true);
   });
 
-  function queryCard(): HTMLElement {
-    const title = [...container.querySelectorAll("[id]")].find((el) => el.textContent?.trim() === "Mô hình xử lý truy vấn");
-    if (!title) throw new Error("Không thấy thẻ Mô hình xử lý truy vấn");
+  function queryCard(name = "Mô hình xử lý truy vấn"): HTMLElement {
+    const title = [...container.querySelectorAll("[id]")].find((el) => el.textContent?.trim() === name);
+    if (!title) throw new Error(`Không thấy thẻ ${name}`);
     return container.querySelector<HTMLElement>(`[aria-labelledby="${title.id}"]`)!;
   }
 
@@ -484,6 +485,29 @@ describe("ModelsTab", () => {
     );
     expect(effortSelect().textContent).toContain("Để mô hình tự quyết");
   });
+
+  it("thẻ trích quan hệ quy chế: chưa chọn thì nói rõ, chọn thì lưu ngay và khoá nút xóa, bỏ chọn được", async () => {
+    await renderTab(makeRegistry());
+    const select = () =>
+      queryCard("Mô hình trích quan hệ quy chế").querySelector<HTMLButtonElement>('button[aria-label="Hồ sơ LLM"]')!;
+    expect(select().textContent).toContain("Chưa chọn (không trích)");
+
+    mockModels.setGraphLlm.mockResolvedValue(makeRegistry({ graph_llm: { profile_id: "llm-gpt" } }));
+    await choose(select(), "GPT-4o mini");
+    expect(mockModels.setGraphLlm).toHaveBeenCalledWith("llm-gpt");
+    await vi.waitFor(() => expect(rowOf(container, "GPT-4o mini").textContent).toContain("Trích quan hệ"));
+    expect(
+      container.querySelector<HTMLButtonElement>('[aria-label="Không xóa được GPT-4o mini: hồ sơ đang dùng"]')?.disabled
+    ).toBe(true);
+
+    mockModels.setGraphLlm.mockRejectedValue(new ApiError({ status: 422, detail: "Không lưu được." }));
+    await choose(select(), "Chưa chọn");
+    expect(mockModels.setGraphLlm).toHaveBeenLastCalledWith(null);
+    await vi.waitFor(() =>
+      expect(mockNotify.error).toHaveBeenCalledWith("Không đổi được mô hình trích quan hệ quy chế", "Không lưu được.")
+    );
+    expect(select().textContent).toContain("GPT-4o mini");
+  });
 });
 
 describe("ConfigPage — tab", () => {
@@ -507,6 +531,9 @@ describe("ConfigPage — tab", () => {
         audience_priority_enabled: true,
         audience_context_enabled: true,
         official_priority_enabled: true,
+        graph_curriculum_enabled: false,
+        graph_regulation_enabled: false,
+        graph_aggregate_enabled: false,
       },
     });
     mockModels.registry.mockResolvedValue(makeRegistry());

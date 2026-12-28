@@ -17,6 +17,7 @@ const isActive = (job: ParseJob) => ACTIVE.has(job.status);
 /** Nhãn việc đang chạy theo loại job. */
 function jobLabel(job: ParseJob): string {
   if (job.kind === "embed") return "Nhúng lại vector";
+  if (job.kind === "graph") return "Cập nhật đồ thị tri thức";
   if (job.kind === "upload") return "Tải lên và trích xuất";
   return "Trích xuất tài liệu";
 }
@@ -90,7 +91,9 @@ export function ExtractJobsPanel({
             text:
               justFinished.status === "succeeded"
                 ? `Đã xong ${justFinished.file_name ?? "tài liệu"}`
-                : justFinished.error || "Trích xuất thất bại",
+                : justFinished.kind === "graph"
+                  ? `Cập nhật đồ thị thất bại: ${justFinished.error || "lỗi không rõ"}. Tài liệu vẫn được nạp; chia đoạn lại để thử lại.`
+                  : justFinished.error || "Trích xuất thất bại",
           });
           window.setTimeout(() => alive && setNote((current) => (current?.id === justFinished?.id ? null : current)), NOTE_MS);
         }

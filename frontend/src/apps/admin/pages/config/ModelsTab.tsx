@@ -11,6 +11,7 @@ import { ModelRuntimeCard } from "@/apps/admin/components/models/ModelRuntimeCar
 import { DeleteProfileDialog, DimensionWarningDialog } from "@/apps/admin/components/models/ProfileConfirmDialogs";
 import { ProfileDialog } from "@/apps/admin/components/models/ProfileDialog";
 import { KindCard } from "@/apps/admin/components/models/ProfileList";
+import { GraphLlmCard } from "@/apps/admin/components/models/GraphLlmCard";
 import { QueryLlmCard } from "@/apps/admin/components/models/QueryLlmCard";
 import { KIND_LABELS, embeddingDimIssue, runningEmbeddingDim } from "@/apps/admin/lib/modelCatalog";
 
@@ -28,6 +29,7 @@ export function ModelsTab() {
   const [dimWarning, setDimWarning] = useState<DimWarning | null>(null);
   const [activating, setActivating] = useState<string | null>(null);
   const [savingQueryLlm, setSavingQueryLlm] = useState(false);
+  const [savingGraphLlm, setSavingGraphLlm] = useState(false);
 
   const load = useCallback((signal?: AbortSignal) => {
     setLoadError("");
@@ -108,6 +110,18 @@ export function ModelsTab() {
     }
   };
 
+  const changeGraphLlm = async (profileId: string | null) => {
+    setSavingGraphLlm(true);
+    try {
+      setRegistry(await modelsApi.setGraphLlm(profileId));
+      notify.success("Đã cập nhật mô hình trích quan hệ quy chế");
+    } catch (err) {
+      notify.error("Không đổi được mô hình trích quan hệ quy chế", errorMessage(err));
+    } finally {
+      setSavingGraphLlm(false);
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleting) return;
     const next = await modelsApi.remove(deleting.id);
@@ -141,7 +155,12 @@ export function ModelsTab() {
             onEdit={(profile) => setEditor({ kind, profile, key: Date.now() })}
             onDelete={setDeleting}
           />
-          {kind === "llm" ? <QueryLlmCard registry={registry} saving={savingQueryLlm} onChange={changeQueryLlm} /> : null}
+          {kind === "llm" ? (
+            <>
+              <QueryLlmCard registry={registry} saving={savingQueryLlm} onChange={changeQueryLlm} />
+              <GraphLlmCard registry={registry} saving={savingGraphLlm} onChange={changeGraphLlm} />
+            </>
+          ) : null}
         </Fragment>
       ))}
 
