@@ -1,0 +1,1271 @@
+{
+  "schema_version": 2,
+  "name": "ptit_ctdt_v1_kiem_lai",
+  "description": "Câu mới soạn sau khi đã sửa hệ thống theo các câu sai của ptit_ctdt_v1, trước khi chạy lại; chỉ để kiểm lại, không dùng để chỉnh. Câu hỏi về chương trình đào tạo, đo pha 1 của đồ thị tri thức. Đáp án đọc thẳng từ các tệp chương trình đào tạo bằng bộ đọc riêng, không qua đồ thị. metadata: template (mẫu câu đúng), expect (graph | normal_flow), profile_cohort (khóa trong hồ sơ người hỏi), programmes (tệp chương trình đúng), expected_items (mọi phần tử của danh sách, mỗi phần tử là các cách viết chấp nhận được), expected_values (các giá trị phải có trong câu trả lời).",
+  "corpus": {
+    "documents": [
+      "ctdt_chuong-trinh-an-toan-thong-tin-chat-luong-cao.md",
+      "ctdt_chuong-trinh-cong-nghe-cong-nghiep-van-hoa-dinh-huong-dien-anh-so.md",
+      "ctdt_chuong-trinh-cong-nghe-thong-tin-dinh-huong-ung-dung.md",
+      "ctdt_chuong-trinh-cong-nghe-thong-tin-viet-nhat.md",
+      "ctdt_chuong-trinh-cong-nghe-vi-mach-ban-dan.md",
+      "ctdt_chuong-trinh-ky-thuat-du-lieu-nganh-mang-may-tinh-va-truyen-thong-du-lieu.md",
+      "ctdt_chuong-trinh-ky-thuat-truyen-thong-hang-khong-vu-tru.md",
+      "ctdt_chuong-trinh-logistics-trong-kinh-te-tam-thap.md",
+      "ctdt_chuong-trinh-logistics-va-quan-tri-chuoi-cung-ung.md",
+      "ctdt_chuong-trinh-quan-he-cong-chung-nganh-marketing.md",
+      "ctdt_chuong-trinh-quan-tri-doi-moi-sang-tao-va-khoi-nghiep.md",
+      "ctdt_chuong-trinh-thiet-ke-do-hoa-game.md",
+      "ctdt_chuong-trinh-thiet-ke-va-phat-trien-game.md",
+      "ctdt_chuong-trinh-tri-tue-nhan-tao.md",
+      "ctdt_chuong-trinh-uav-va-robot-di-dong-tu-hanh.md",
+      "ctdt_nganh-an-toan-thong-tin-2025.md",
+      "ctdt_nganh-bao-chi-journalism.md",
+      "ctdt_nganh-cong-nghe-da-phuong-tien.md",
+      "ctdt_nganh-cong-nghe-internet-van-vat-iot.md",
+      "ctdt_nganh-cong-nghe-ky-thuat-dien-dien-tu-2025.md",
+      "ctdt_nganh-cong-nghe-tai-chinh-fintech.md",
+      "ctdt_nganh-cong-nghe-thong-tin-2025.md",
+      "ctdt_nganh-cong-nghe-thong-tin-he-clc.md",
+      "ctdt_nganh-cong-nghe-thong-tin.md",
+      "ctdt_nganh-ke-toan-2025.md",
+      "ctdt_nganh-ke-toan-chat-luong-cao-chuan-quoc-te-acca.md",
+      "ctdt_nganh-khoa-hoc-may-tinh.md",
+      "ctdt_nganh-ky-thuat-dien-tu-vien-thong-2025.md",
+      "ctdt_nganh-ky-thuat-dieu-khien-va-tu-dong-hoa.md",
+      "ctdt_nganh-marketing-2025.md",
+      "ctdt_nganh-marketing-he-clc.md",
+      "ctdt_nganh-quan-tri-kinh-doanh-2025.md",
+      "ctdt_nganh-thuong-mai-dien-tu.md",
+      "ctdt_nganh-truyen-thong-da-phuong-tien-2025.md",
+      "ctdt_phan-tich-du-lieu-trong-tai-chinh-kinh-doanh.md",
+      "ctdt_tri-tue-nhan-tao-van-vat-aiot.md",
+      "ctdt_truyen-thong-da-phuong-tien-chat-luong-cao.md"
+    ],
+    "labeled_at": "2026-12-28"
+  },
+  "cases": [
+    {
+      "id": "ctdt_m_ky_thuat_so",
+      "query": "Kỹ thuật số là môn của những ngành nào?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "1 chương trình có học phần Kỹ thuật số: Công nghệ thông tin.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-cong-nghe-thong-tin.md",
+          "terms": [
+            "Kỹ thuật số"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "chuong_trinh_co_hoc_phan",
+        "expect": "graph",
+        "expected_items": [
+          [
+            "Công nghệ thông tin",
+            "Ngành Công nghệ thông tin"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_quan_tri_hoc",
+      "query": "nhung chuong trinh nao co mon quan tri hoc",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "7 chương trình có học phần Quản trị học: Logistics trong kinh tế tầm thấp; Logistics và quản trị chuỗi cung ứng; Quan hệ công chúng (Ngành Marketing); Quản trị Đổi mới sáng tạo và khởi nghiệp; Marketing (Áp dụng từ 2025); Quản trị kinh doanh (Áp dụng từ 2025); Thương mại điện tử.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_chuong-trinh-logistics-trong-kinh-te-tam-thap.md",
+          "terms": [
+            "Quản trị học"
+          ]
+        },
+        {
+          "doc_id": "ctdt_chuong-trinh-logistics-va-quan-tri-chuoi-cung-ung.md",
+          "terms": [
+            "Quản trị học"
+          ]
+        },
+        {
+          "doc_id": "ctdt_chuong-trinh-quan-he-cong-chung-nganh-marketing.md",
+          "terms": [
+            "Quản trị học"
+          ]
+        },
+        {
+          "doc_id": "ctdt_chuong-trinh-quan-tri-doi-moi-sang-tao-va-khoi-nghiep.md",
+          "terms": [
+            "Quản trị học"
+          ]
+        },
+        {
+          "doc_id": "ctdt_nganh-marketing-2025.md",
+          "terms": [
+            "Quản trị học"
+          ]
+        },
+        {
+          "doc_id": "ctdt_nganh-quan-tri-kinh-doanh-2025.md",
+          "terms": [
+            "Quản trị học"
+          ]
+        },
+        {
+          "doc_id": "ctdt_nganh-thuong-mai-dien-tu.md",
+          "terms": [
+            "Quản trị học"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "chuong_trinh_co_hoc_phan",
+        "expect": "graph",
+        "expected_items": [
+          [
+            "Logistics trong kinh tế tầm thấp",
+            "Chương trình Logistics trong kinh tế tầm thấp"
+          ],
+          [
+            "Logistics và quản trị chuỗi cung ứng",
+            "Chương trình Logistics và quản trị chuỗi cung ứng"
+          ],
+          [
+            "Quan hệ công chúng (Ngành Marketing)",
+            "Chương trình Quan hệ công chúng (Ngành Marketing)",
+            "Quan hệ công chúng"
+          ],
+          [
+            "Quản trị Đổi mới sáng tạo và khởi nghiệp",
+            "Chương trình Quản trị Đổi mới sáng tạo và khởi nghiệp"
+          ],
+          [
+            "Marketing (Áp dụng từ 2025)",
+            "Ngành Marketing (Áp dụng từ 2025)",
+            "Marketing"
+          ],
+          [
+            "Quản trị kinh doanh (Áp dụng từ 2025)",
+            "Ngành Quản trị kinh doanh (Áp dụng từ 2025)",
+            "Quản trị kinh doanh"
+          ],
+          [
+            "Thương mại điện tử",
+            "Ngành Thương mại điện tử"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_ai_hk5",
+      "query": "Trí tuệ nhân tạo học kỳ 5 có môn gì?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Trí tuệ nhân tạo, học kỳ 5: Kinh tế chính trị Mác Lênin; Tiếng Anh (Course 3 Plus); Xử lý ảnh; Lập trình web; Mạng máy tính; Nhập môn Học máy; Xử lý ngôn ngữ tự nhiên.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_chuong-trinh-tri-tue-nhan-tao.md",
+          "terms": [
+            "Kinh tế chính trị Mác Lênin"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_phan_cua_chuong_trinh",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_chuong-trinh-tri-tue-nhan-tao.md"
+        ],
+        "profile_cohort": "D25",
+        "expected_items": [
+          [
+            "Kinh tế chính trị Mác Lênin",
+            "kinh tế chính trị mác lênin"
+          ],
+          [
+            "Tiếng Anh (Course 3 Plus)",
+            "tiếng anh course 3 plus"
+          ],
+          [
+            "Xử lý ảnh",
+            "xử lý ảnh"
+          ],
+          [
+            "Lập trình web",
+            "lập trình web"
+          ],
+          [
+            "Mạng máy tính",
+            "mạng máy tính"
+          ],
+          [
+            "Nhập môn Học máy",
+            "nhập môn học máy"
+          ],
+          [
+            "Xử lý ngôn ngữ tự nhiên",
+            "xử lý ngôn ngữ tự nhiên"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_iot_nam3",
+      "query": "nam 3 nganh iot hoc nhung mon nao",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Công nghệ Internet vạn vật (IoT), học kỳ 5, 6: Chủ nghĩa xã hội khoa học; Tiếng Anh A22/B12; Mạch điện tử nâng cao; Vi điều khiển trong IoT; Tín hiệu và hệ thống; Lý thuyết thông tin và mã hóa; Kỹ thuật lập trình; Phương pháp luận nghiên cứu khoa học; Xử lý số tín hiệu; Đồ án cơ sở; Cấu trúc dữ liệu và giải thuật; Mạng cảm biến; Cơ sở điều khiển tự động; Cơ sở kỹ thuật các hệ thống viễn thông; Mạng máy tính.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-cong-nghe-internet-van-vat-iot.md",
+          "terms": [
+            "Chủ nghĩa xã hội khoa học"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_phan_cua_chuong_trinh",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-cong-nghe-internet-van-vat-iot.md"
+        ],
+        "expected_items": [
+          [
+            "Chủ nghĩa xã hội khoa học",
+            "chủ nghĩa xã hội khoa học"
+          ],
+          [
+            "Tiếng Anh A22/B12",
+            "tiếng anh a22 b12"
+          ],
+          [
+            "Mạch điện tử nâng cao",
+            "mạch điện tử nâng cao"
+          ],
+          [
+            "Vi điều khiển trong IoT",
+            "vi điều khiển trong iot"
+          ],
+          [
+            "Tín hiệu và hệ thống",
+            "tín hiệu và hệ thống"
+          ],
+          [
+            "Lý thuyết thông tin và mã hóa",
+            "lý thuyết thông tin và mã hóa"
+          ],
+          [
+            "Kỹ thuật lập trình",
+            "kỹ thuật lập trình"
+          ],
+          [
+            "Phương pháp luận nghiên cứu khoa học",
+            "phương pháp luận nghiên cứu khoa học"
+          ],
+          [
+            "Xử lý số tín hiệu",
+            "xử lý số tín hiệu"
+          ],
+          [
+            "Đồ án cơ sở",
+            "đồ án cơ sở"
+          ],
+          [
+            "Cấu trúc dữ liệu và giải thuật",
+            "cấu trúc dữ liệu và giải thuật"
+          ],
+          [
+            "Mạng cảm biến",
+            "mạng cảm biến"
+          ],
+          [
+            "Cơ sở điều khiển tự động",
+            "cơ sở điều khiển tự động"
+          ],
+          [
+            "Cơ sở kỹ thuật các hệ thống viễn thông",
+            "cơ sở kỹ thuật các hệ thống viễn thông"
+          ],
+          [
+            "Mạng máy tính",
+            "mạng máy tính"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_qtkd_hk3_4",
+      "query": "Quản trị kinh doanh D25 kỳ 3 và kỳ 4 gồm các học phần nào?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Quản trị kinh doanh (Áp dụng từ 2025), học kỳ 3, 4: Chủ nghĩa xã hội khoa học; Tiếng Anh (Course 2); Toán kinh tế; Kinh tế vĩ mô 1; Nguyên lý cơ bản về logistics và quản lý chuỗi cung ứng; Thống kê doanh nghiệp; Lịch sử Đảng cộng sản Việt Nam; Tiếng Anh (Course 3); Kế toán cho kinh doanh; Marketing căn bản; Hệ thống thông tin quản lý; Thương mại điện tử căn bản.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-quan-tri-kinh-doanh-2025.md",
+          "terms": [
+            "Chủ nghĩa xã hội khoa học"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_phan_cua_chuong_trinh",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-quan-tri-kinh-doanh-2025.md"
+        ],
+        "expected_items": [
+          [
+            "Chủ nghĩa xã hội khoa học",
+            "chủ nghĩa xã hội khoa học"
+          ],
+          [
+            "Tiếng Anh (Course 2)",
+            "tiếng anh course 2"
+          ],
+          [
+            "Toán kinh tế",
+            "toán kinh tế"
+          ],
+          [
+            "Kinh tế vĩ mô 1",
+            "kinh tế vĩ mô 1"
+          ],
+          [
+            "Nguyên lý cơ bản về logistics và quản lý chuỗi cung ứng",
+            "nguyên lý cơ bản về logistics và quản lý chuỗi cung ứng"
+          ],
+          [
+            "Thống kê doanh nghiệp",
+            "thống kê doanh nghiệp"
+          ],
+          [
+            "Lịch sử Đảng cộng sản Việt Nam",
+            "lịch sử đảng cộng sản việt nam"
+          ],
+          [
+            "Tiếng Anh (Course 3)",
+            "tiếng anh course 3"
+          ],
+          [
+            "Kế toán cho kinh doanh",
+            "kế toán cho kinh doanh"
+          ],
+          [
+            "Marketing căn bản",
+            "marketing căn bản"
+          ],
+          [
+            "Hệ thống thông tin quản lý",
+            "hệ thống thông tin quản lý"
+          ],
+          [
+            "Thương mại điện tử căn bản",
+            "thương mại điện tử căn bản"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_attt_tu_chon",
+      "query": "ATTT khóa D25 có những môn tự chọn nào?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành An toàn thông tin (Áp dụng từ 2025), học kỳ 7, 8: Phân tích dữ liệu lớn cho ATTT; Nhập môn Blockchain; Nhập môn điều tra số; An toàn IoT; Quản trị an toàn hệ thống; Mật mã học nâng cao; Phát triển phần mềm an toàn; An toàn hệ điều hành; Các kỹ thuật giấu tin; An toàn cho AI; Các nền tảng Blockchain; Ứng dụng Blockchain trong tài sản số; Nhập môn DevOps; Điều tra số cho đám mây; Điều tra số trên thiết bị di động; Giám sát an toàn mạng.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-an-toan-thong-tin-2025.md",
+          "terms": [
+            "Phân tích dữ liệu lớn cho ATTT"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_phan_cua_chuong_trinh",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-an-toan-thong-tin-2025.md"
+        ],
+        "expected_items": [
+          [
+            "Phân tích dữ liệu lớn cho ATTT",
+            "phân tích dữ liệu lớn cho attt"
+          ],
+          [
+            "Nhập môn Blockchain",
+            "nhập môn blockchain"
+          ],
+          [
+            "Nhập môn điều tra số",
+            "nhập môn điều tra số"
+          ],
+          [
+            "An toàn IoT",
+            "an toàn iot"
+          ],
+          [
+            "Quản trị an toàn hệ thống",
+            "quản trị an toàn hệ thống"
+          ],
+          [
+            "Mật mã học nâng cao",
+            "mật mã học nâng cao"
+          ],
+          [
+            "Phát triển phần mềm an toàn",
+            "phát triển phần mềm an toàn"
+          ],
+          [
+            "An toàn hệ điều hành",
+            "an toàn hệ điều hành"
+          ],
+          [
+            "Các kỹ thuật giấu tin",
+            "các kỹ thuật giấu tin"
+          ],
+          [
+            "An toàn cho AI",
+            "an toàn cho ai"
+          ],
+          [
+            "Các nền tảng Blockchain",
+            "các nền tảng blockchain"
+          ],
+          [
+            "Ứng dụng Blockchain trong tài sản số",
+            "ứng dụng blockchain trong tài sản số"
+          ],
+          [
+            "Nhập môn DevOps",
+            "nhập môn devops"
+          ],
+          [
+            "Điều tra số cho đám mây",
+            "điều tra số cho đám mây"
+          ],
+          [
+            "Điều tra số trên thiết bị di động",
+            "điều tra số trên thiết bị di động"
+          ],
+          [
+            "Giám sát an toàn mạng",
+            "giám sát an toàn mạng"
+          ]
+        ],
+        "optional_items": [
+          [
+            "Học phần tự chọn 1"
+          ],
+          [
+            "Học phần tự chọn 2"
+          ],
+          [
+            "Học phần tự chọn 3"
+          ],
+          [
+            "Học phần tự chọn 4"
+          ],
+          [
+            "Học phần tự chọn 1"
+          ],
+          [
+            "Học phần tự chọn 2"
+          ],
+          [
+            "Học phần tự chọn 3"
+          ],
+          [
+            "Học phần tự chọn 3"
+          ],
+          [
+            "Học phần tự chọn 1"
+          ],
+          [
+            "Học phần tự chọn 2"
+          ],
+          [
+            "Học phần tự chọn 3"
+          ],
+          [
+            "Học phần tự chọn 4"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_chung_mkt_qtkd",
+      "query": "Marketing D25 và Quản trị kinh doanh D25 có học phần nào trùng nhau?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "26 học phần có ở cả Ngành Marketing (Áp dụng từ 2025) và Ngành Quản trị kinh doanh (Áp dụng từ 2025): Nhập môn Công nghệ số và Ứng dụng AI; Toán cao cấp cho kinh tế; Pháp luật và Sở hữu trí tuệ; Kinh tế vi mô 1; Marketing căn bản; Triết học Mác-Lênin; Tiếng Anh Course 1 (); Lý thuyết xác suất và thống kê; Kinh tế vĩ mô 1; Kinh tế chính trị Mác- Lênin; Tiếng Anh Course 2; Kế toán cho kinh doanh; Kinh tế lượng; Quản trị học; Chủ nghĩa xã hội khoa học; Tiếng Anh Course 3; Phương pháp luận nghiên cứu khoa học; Phân tích kinh doanh; Tư tưởng Hồ chí Minh; Tiếng Anh Course 3 Plus; Luật kinh doanh; Lịch sử Đảng cộng sản Việt Nam; Marketing số; Marketing quốc tế; Thực tập tốt nghiệp; Khóa luận tốt nghiệp.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-marketing-2025.md",
+          "terms": [
+            "Nhập môn Công nghệ số và Ứng dụng AI"
+          ]
+        },
+        {
+          "doc_id": "ctdt_nganh-quan-tri-kinh-doanh-2025.md",
+          "terms": [
+            "Triết học Mác-Lênin"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_phan_chung",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-marketing-2025.md",
+          "ctdt_nganh-quan-tri-kinh-doanh-2025.md"
+        ],
+        "expected_items": [
+          [
+            "Nhập môn Công nghệ số và Ứng dụng AI",
+            "nhập môn công nghệ số và ứng dụng ai",
+            "Nhập môn công nghệ số và ứng dụng AI"
+          ],
+          [
+            "Toán cao cấp cho kinh tế",
+            "toán cao cấp cho kinh tế"
+          ],
+          [
+            "Pháp luật và Sở hữu trí tuệ",
+            "pháp luật và sở hữu trí tuệ",
+            "Pháp luật và sở hữu trí tuệ"
+          ],
+          [
+            "Kinh tế vi mô 1",
+            "kinh tế vi mô 1"
+          ],
+          [
+            "Marketing căn bản",
+            "marketing căn bản"
+          ],
+          [
+            "Triết học Mác-Lênin",
+            "triết học mác lênin"
+          ],
+          [
+            "Tiếng Anh Course 1 ()",
+            "tiếng anh course 1",
+            "Tiếng Anh (Course 1) ()"
+          ],
+          [
+            "Lý thuyết xác suất và thống kê",
+            "lý thuyết xác suất và thống kê"
+          ],
+          [
+            "Kinh tế vĩ mô 1",
+            "kinh tế vĩ mô 1"
+          ],
+          [
+            "Kinh tế chính trị Mác- Lênin",
+            "kinh tế chính trị mác lênin",
+            "Kinh tế chính trị Mác-Lênin"
+          ],
+          [
+            "Tiếng Anh Course 2",
+            "tiếng anh course 2",
+            "Tiếng Anh (Course 2)"
+          ],
+          [
+            "Kế toán cho kinh doanh",
+            "kế toán cho kinh doanh"
+          ],
+          [
+            "Kinh tế lượng",
+            "kinh tế lượng"
+          ],
+          [
+            "Quản trị học",
+            "quản trị học"
+          ],
+          [
+            "Chủ nghĩa xã hội khoa học",
+            "chủ nghĩa xã hội khoa học"
+          ],
+          [
+            "Tiếng Anh Course 3",
+            "tiếng anh course 3",
+            "Tiếng Anh (Course 3)"
+          ],
+          [
+            "Phương pháp luận nghiên cứu khoa học",
+            "phương pháp luận nghiên cứu khoa học"
+          ],
+          [
+            "Phân tích kinh doanh",
+            "phân tích kinh doanh"
+          ],
+          [
+            "Tư tưởng Hồ chí Minh",
+            "tư tưởng hồ chí minh",
+            "Tư tưởng Hồ Chí Minh"
+          ],
+          [
+            "Tiếng Anh Course 3 Plus",
+            "tiếng anh course 3 plus",
+            "Tiếng Anh (Course 3 Plus)"
+          ],
+          [
+            "Luật kinh doanh",
+            "luật kinh doanh"
+          ],
+          [
+            "Lịch sử Đảng cộng sản Việt Nam",
+            "lịch sử đảng cộng sản việt nam"
+          ],
+          [
+            "Marketing số",
+            "marketing số"
+          ],
+          [
+            "Marketing quốc tế",
+            "marketing quốc tế"
+          ],
+          [
+            "Thực tập tốt nghiệp",
+            "thực tập tốt nghiệp"
+          ],
+          [
+            "Khóa luận tốt nghiệp",
+            "khóa luận tốt nghiệp"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_chung_iot_khmt",
+      "query": "mon hoc chung cua nganh IoT va khoa hoc may tinh la gi",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "17 học phần có ở cả Ngành Công nghệ Internet vạn vật (IoT) và Ngành Khoa học máy tính (áp dụng từ khóa 2026): Triết học Mác-Lênin; Đại số; Giải tích 1; Giải tích 2; Xác suất thống kê; Tư tưởng Hồ Chí Minh; Lịch sử Đảng Cộng Sản Việt Nam; Kinh tế chính trị Mác Lênin; Điện tử số; Chủ nghĩa xã hội khoa học; Phương pháp luận nghiên cứu khoa học; Cấu trúc dữ liệu và giải thuật; Mạng máy tính; Cơ sở dữ liệu; Điện toán đám mây; Đồ án tốt nghiệp; Thực tập tốt nghiệp.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-cong-nghe-internet-van-vat-iot.md",
+          "terms": [
+            "Triết học Mác-Lênin"
+          ]
+        },
+        {
+          "doc_id": "ctdt_nganh-khoa-hoc-may-tinh.md",
+          "terms": [
+            "Triết học Mác-Lênin"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_phan_chung",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-cong-nghe-internet-van-vat-iot.md",
+          "ctdt_nganh-khoa-hoc-may-tinh.md"
+        ],
+        "profile_cohort": "D26",
+        "expected_items": [
+          [
+            "Triết học Mác-Lênin",
+            "triết học mác lênin"
+          ],
+          [
+            "Đại số",
+            "đại số"
+          ],
+          [
+            "Giải tích 1",
+            "giải tích 1"
+          ],
+          [
+            "Giải tích 2",
+            "giải tích 2"
+          ],
+          [
+            "Xác suất thống kê",
+            "xác suất thống kê"
+          ],
+          [
+            "Tư tưởng Hồ Chí Minh",
+            "tư tưởng hồ chí minh"
+          ],
+          [
+            "Lịch sử Đảng Cộng Sản Việt Nam",
+            "lịch sử đảng cộng sản việt nam",
+            "Lịch sử Đảng cộng sản VN"
+          ],
+          [
+            "Kinh tế chính trị Mác Lênin",
+            "kinh tế chính trị mác lênin",
+            "Kinh tế chính trị Mác-Lênin"
+          ],
+          [
+            "Điện tử số",
+            "điện tử số"
+          ],
+          [
+            "Chủ nghĩa xã hội khoa học",
+            "chủ nghĩa xã hội khoa học"
+          ],
+          [
+            "Phương pháp luận nghiên cứu khoa học",
+            "phương pháp luận nghiên cứu khoa học"
+          ],
+          [
+            "Cấu trúc dữ liệu và giải thuật",
+            "cấu trúc dữ liệu và giải thuật"
+          ],
+          [
+            "Mạng máy tính",
+            "mạng máy tính"
+          ],
+          [
+            "Cơ sở dữ liệu",
+            "cơ sở dữ liệu"
+          ],
+          [
+            "Điện toán đám mây",
+            "điện toán đám mây"
+          ],
+          [
+            "Đồ án tốt nghiệp",
+            "đồ án tốt nghiệp"
+          ],
+          [
+            "Thực tập tốt nghiệp",
+            "thực tập tốt nghiệp"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_khac_mkt",
+      "query": "Marketing CLC dạy những môn nào mà Marketing khóa D25 không dạy?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "32 học phần có ở Chương trình Marketing hệ CLC mà không có ở Ngành Marketing (Áp dụng từ 2025): Nguyên lý Marketing; Tiếng Anh (Course 1)_CLC; Kinh tế vi mô; Xác xuất và thống kê trong kinh tế; Tin học cơ sở (theo chuẩn quốc tế); Tiếng Anh (Course 2)_CLC; Kinh tế vĩ mô; Tiếng Anh (Course 3)_CLC; Kế toán quản trị phục vụ cho việc ra quyết định; Quản trị tổ chức; Marketing chiến lược; Nghiên cứu marketing; Hệ thống thông tin trong kinh doanh; Pháp luật đại cương; Khởi sự doanh nghiệp; Quản trị giá; Quản trị dự án marketing; Marketing B2B; Phân tích hoạt động sản xuất kinh doanh; Quản trị kênh phân phối; Phương pháp nghiên cứu khoa học trong marketing; Thiết kế UI/UX; Sáng tạo và phát triển nội dung số; Công nghệ Marketing số; Chuyên đề: Xu hướng công nghệ marketing số; Phát triển sản phẩm mới và cải tiến; Marketing đa kênh; Marketing di động; Trí tuệ kinh doanh và marketing; Chỉ số marketing; Marketing xã; Thực tập và tốt nghiệp hoặc học phần thay thế tốt nghiệp.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-marketing-he-clc.md",
+          "terms": [
+            "Nguyên lý Marketing"
+          ]
+        },
+        {
+          "doc_id": "ctdt_nganh-marketing-2025.md",
+          "terms": [
+            "Nhập môn Công nghệ số và Ứng dụng AI"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_phan_khac_nhau",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-marketing-he-clc.md",
+          "ctdt_nganh-marketing-2025.md"
+        ],
+        "expected_items": [
+          [
+            "Nguyên lý Marketing",
+            "nguyên lý marketing"
+          ],
+          [
+            "Tiếng Anh (Course 1)_CLC",
+            "tiếng anh course 1 clc"
+          ],
+          [
+            "Kinh tế vi mô",
+            "kinh tế vi mô"
+          ],
+          [
+            "Xác xuất và thống kê trong kinh tế",
+            "xác xuất và thống kê trong kinh tế"
+          ],
+          [
+            "Tin học cơ sở (theo chuẩn quốc tế)",
+            "tin học cơ sở theo chuẩn quốc tế"
+          ],
+          [
+            "Tiếng Anh (Course 2)_CLC",
+            "tiếng anh course 2 clc"
+          ],
+          [
+            "Kinh tế vĩ mô",
+            "kinh tế vĩ mô"
+          ],
+          [
+            "Tiếng Anh (Course 3)_CLC",
+            "tiếng anh course 3 clc"
+          ],
+          [
+            "Kế toán quản trị phục vụ cho việc ra quyết định",
+            "kế toán quản trị phục vụ cho việc ra quyết định"
+          ],
+          [
+            "Quản trị tổ chức",
+            "quản trị tổ chức"
+          ],
+          [
+            "Marketing chiến lược",
+            "marketing chiến lược"
+          ],
+          [
+            "Nghiên cứu marketing",
+            "nghiên cứu marketing"
+          ],
+          [
+            "Hệ thống thông tin trong kinh doanh",
+            "hệ thống thông tin trong kinh doanh"
+          ],
+          [
+            "Pháp luật đại cương",
+            "pháp luật đại cương"
+          ],
+          [
+            "Khởi sự doanh nghiệp",
+            "khởi sự doanh nghiệp"
+          ],
+          [
+            "Quản trị giá",
+            "quản trị giá"
+          ],
+          [
+            "Quản trị dự án marketing",
+            "quản trị dự án marketing"
+          ],
+          [
+            "Marketing B2B",
+            "marketing b2b"
+          ],
+          [
+            "Phân tích hoạt động sản xuất kinh doanh",
+            "phân tích hoạt động sản xuất kinh doanh"
+          ],
+          [
+            "Quản trị kênh phân phối",
+            "quản trị kênh phân phối"
+          ],
+          [
+            "Phương pháp nghiên cứu khoa học trong marketing",
+            "phương pháp nghiên cứu khoa học trong marketing"
+          ],
+          [
+            "Thiết kế UI/UX",
+            "thiết kế ui ux"
+          ],
+          [
+            "Sáng tạo và phát triển nội dung số",
+            "sáng tạo và phát triển nội dung số"
+          ],
+          [
+            "Công nghệ Marketing số",
+            "công nghệ marketing số"
+          ],
+          [
+            "Chuyên đề: Xu hướng công nghệ marketing số",
+            "chuyên đề xu hướng công nghệ marketing số"
+          ],
+          [
+            "Phát triển sản phẩm mới và cải tiến",
+            "phát triển sản phẩm mới và cải tiến"
+          ],
+          [
+            "Marketing đa kênh",
+            "marketing đa kênh"
+          ],
+          [
+            "Marketing di động",
+            "marketing di động"
+          ],
+          [
+            "Trí tuệ kinh doanh và marketing",
+            "trí tuệ kinh doanh và marketing"
+          ],
+          [
+            "Chỉ số marketing",
+            "chỉ số marketing"
+          ],
+          [
+            "Marketing xã",
+            "marketing xã"
+          ],
+          [
+            "Thực tập và tốt nghiệp hoặc học phần thay thế tốt nghiệp",
+            "thực tập và tốt nghiệp hoặc học phần thay thế tốt nghiệp"
+          ]
+        ],
+        "optional_items": [
+          [
+            "Học phần lựa chọn 1 ()"
+          ],
+          [
+            "Học phần lựa chọn 2 ()"
+          ],
+          [
+            "Học phần lựa chọn 3 ()"
+          ],
+          [
+            "Học phần lựa chọn 1 ()"
+          ],
+          [
+            "Học phần lựa chọn 2 ()"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_khac_ai_khmt",
+      "query": "Trí tuệ nhân tạo có học phần nào mà Khoa học máy tính không có?",
+      "query_type": "comparison",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "32 học phần có ở Ngành Trí tuệ nhân tạo mà không có ở Ngành Khoa học máy tính (áp dụng từ khóa 2026): Pháp luật đại cương; Lập trình Python cơ bản; Phương pháp lập trình cơ bản; Khoa học dữ liệu cơ bản; Nền tảng phát triển trí tuệ nhân tạo; Phân tích yêu cầu phần mềm; Kiến trúc và thiết kế phần mềm; Phát triển phần mềm hướng dịch vụ; Tương tác người máy; Xây dựng phần mềm an toàn; Lập trình mạng; Khai phá dữ liệu; Tiếng Nhật chuyên ngành; Lý thuyết đồ thị; Trí tuệ nhân tạo cơ bản; Xử lý ảnh; Nhập môn Học máy; Đạo đức và chính sách TTNT; Pháp luật luận NCKH; Nhập môn robostics; Lập trình song song; Mô hình tạo sinh; Mô hình học máy đồ thị và ứng dụng; Phân tích dữ liệu chuỗi thời gian; Trí tuệ nhân tạo cho tính toán biên; Mô hình ngôn ngữ lớn; Thị giác máy tính; Trí tuệ nhân tạo cho an toàn bảo mật TT; Công cụ triển khai và vận hành ứng dụng TTNT; Học tăng cường và ứng dụng; Phát triển ứng dụng TTNT; Thực tập và tốt nghiệp.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_chuong-trinh-tri-tue-nhan-tao.md",
+          "terms": [
+            "Pháp luật đại cương"
+          ]
+        },
+        {
+          "doc_id": "ctdt_nganh-khoa-hoc-may-tinh.md",
+          "terms": [
+            "Triết học Mác-Lênin"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_phan_khac_nhau",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_chuong-trinh-tri-tue-nhan-tao.md",
+          "ctdt_nganh-khoa-hoc-may-tinh.md"
+        ],
+        "profile_cohort": "D26",
+        "expected_items": [
+          [
+            "Pháp luật đại cương",
+            "pháp luật đại cương"
+          ],
+          [
+            "Lập trình Python cơ bản",
+            "lập trình python cơ bản"
+          ],
+          [
+            "Phương pháp lập trình cơ bản",
+            "phương pháp lập trình cơ bản"
+          ],
+          [
+            "Khoa học dữ liệu cơ bản",
+            "khoa học dữ liệu cơ bản"
+          ],
+          [
+            "Nền tảng phát triển trí tuệ nhân tạo",
+            "nền tảng phát triển trí tuệ nhân tạo"
+          ],
+          [
+            "Phân tích yêu cầu phần mềm",
+            "phân tích yêu cầu phần mềm"
+          ],
+          [
+            "Kiến trúc và thiết kế phần mềm",
+            "kiến trúc và thiết kế phần mềm"
+          ],
+          [
+            "Phát triển phần mềm hướng dịch vụ",
+            "phát triển phần mềm hướng dịch vụ"
+          ],
+          [
+            "Tương tác người máy",
+            "tương tác người máy"
+          ],
+          [
+            "Xây dựng phần mềm an toàn",
+            "xây dựng phần mềm an toàn"
+          ],
+          [
+            "Lập trình mạng",
+            "lập trình mạng"
+          ],
+          [
+            "Khai phá dữ liệu",
+            "khai phá dữ liệu"
+          ],
+          [
+            "Tiếng Nhật chuyên ngành",
+            "tiếng nhật chuyên ngành"
+          ],
+          [
+            "Lý thuyết đồ thị",
+            "lý thuyết đồ thị"
+          ],
+          [
+            "Trí tuệ nhân tạo cơ bản",
+            "trí tuệ nhân tạo cơ bản"
+          ],
+          [
+            "Xử lý ảnh",
+            "xử lý ảnh"
+          ],
+          [
+            "Nhập môn Học máy",
+            "nhập môn học máy"
+          ],
+          [
+            "Đạo đức và chính sách TTNT",
+            "đạo đức và chính sách ttnt",
+            "đạo đức và chính sách trí tuệ nhân tạo"
+          ],
+          [
+            "Pháp luật luận NCKH",
+            "pháp luật luận nghiên cứu khoa học"
+          ],
+          [
+            "Nhập môn robostics",
+            "nhập môn robostics"
+          ],
+          [
+            "Lập trình song song",
+            "lập trình song song"
+          ],
+          [
+            "Mô hình tạo sinh",
+            "mô hình tạo sinh"
+          ],
+          [
+            "Mô hình học máy đồ thị và ứng dụng",
+            "mô hình học máy đồ thị và ứng dụng"
+          ],
+          [
+            "Phân tích dữ liệu chuỗi thời gian",
+            "phân tích dữ liệu chuỗi thời gian"
+          ],
+          [
+            "Trí tuệ nhân tạo cho tính toán biên",
+            "trí tuệ nhân tạo cho tính toán biên"
+          ],
+          [
+            "Mô hình ngôn ngữ lớn",
+            "mô hình ngôn ngữ lớn"
+          ],
+          [
+            "Thị giác máy tính",
+            "thị giác máy tính"
+          ],
+          [
+            "Trí tuệ nhân tạo cho an toàn bảo mật TT",
+            "trí tuệ nhân tạo cho an toàn bảo mật tt",
+            "trí tuệ nhân tạo cho an toàn bảo mật truyền thông"
+          ],
+          [
+            "Công cụ triển khai và vận hành ứng dụng TTNT",
+            "công cụ triển khai và vận hành ứng dụng ttnt",
+            "công cụ triển khai và vận hành ứng dụng trí tuệ nhân tạo"
+          ],
+          [
+            "Học tăng cường và ứng dụng",
+            "học tăng cường và ứng dụng"
+          ],
+          [
+            "Phát triển ứng dụng TTNT",
+            "phát triển ứng dụng ttnt",
+            "phát triển ứng dụng trí tuệ nhân tạo"
+          ],
+          [
+            "Thực tập và tốt nghiệp",
+            "thực tập và tốt nghiệp"
+          ]
+        ],
+        "optional_items": [
+          [
+            "Học phần tự chọn"
+          ],
+          [
+            "Học phần tự chọn"
+          ],
+          [
+            "Học phần tự chọn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_hk_ktvm_tmdt",
+      "query": "nganh marketing khoa d25 hoc marketing can ban ky may",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Marketing (Áp dụng từ 2025): Marketing căn bản ở học kỳ 1, 3 tín chỉ.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-marketing-2025.md",
+          "terms": [
+            "Marketing căn bản"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_ky_tin_chi_cua_hoc_phan",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-marketing-2025.md"
+        ],
+        "expected_values": [
+          [
+            "học kỳ 1",
+            "kỳ 1"
+          ],
+          [
+            "3 tín chỉ"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_hk_hdh_khmt",
+      "query": "Hệ điều hành ngành Khoa học máy tính bao nhiêu tín chỉ, ở học kỳ mấy?",
+      "query_type": "single_hop",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Khoa học máy tính (áp dụng từ khóa 2026): Hệ điều hành ở học kỳ 4, 3 tín chỉ.",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-khoa-hoc-may-tinh.md",
+          "terms": [
+            "Hệ điều hành"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "hoc_ky_tin_chi_cua_hoc_phan",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-khoa-hoc-may-tinh.md"
+        ],
+        "profile_cohort": "D26",
+        "expected_values": [
+          [
+            "học kỳ 4",
+            "kỳ 4"
+          ],
+          [
+            "3 tín chỉ"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_tong_tmdt_hk3",
+      "query": "Học kỳ 3 ngành Thương mại điện tử có mấy tín chỉ?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Thương mại điện tử, học kỳ 3: Thương mại điện tử: 18 tín chỉ (6 học phần bắt buộc).",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_nganh-thuong-mai-dien-tu.md",
+          "terms": [
+            "Chủ nghĩa xã hội khoa học"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "tong_theo_hoc_ky",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_nganh-thuong-mai-dien-tu.md"
+        ],
+        "expected_values": [
+          [
+            "18 tín chỉ"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_tong_ai",
+      "query": "Chương trình Trí tuệ nhân tạo tổng cộng bao nhiêu tín chỉ?",
+      "query_type": "aggregation",
+      "answerable": true,
+      "split": "test",
+      "ground_truth": "Ngành Trí tuệ nhân tạo: Trí tuệ nhân tạo: 154 tín chỉ (45 học phần bắt buộc).",
+      "required_claims": [],
+      "evidence": [
+        {
+          "doc_id": "ctdt_chuong-trinh-tri-tue-nhan-tao.md",
+          "terms": [
+            "Giái tích 1"
+          ]
+        }
+      ],
+      "metadata": {
+        "template": "tong_theo_hoc_ky",
+        "expect": "graph",
+        "programmes": [
+          "ctdt_chuong-trinh-tri-tue-nhan-tao.md"
+        ],
+        "profile_cohort": "D25",
+        "expected_values": [
+          [
+            "154 tín chỉ"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ctdt_m_na_tq_csdl",
+      "query": "Muốn học Cơ sở dữ liệu thì cần học xong môn gì?",
+      "query_type": "single_hop",
+      "answerable": false,
+      "split": "test",
+      "ground_truth": "",
+      "unanswerable": {
+        "category": "not_in_corpus",
+        "reason": "Chương trình đào tạo trong kho không ghi học phần tiên quyết; không được suy từ thứ tự học kỳ."
+      },
+      "metadata": {
+        "template": "khong",
+        "expect": "normal_flow"
+      }
+    },
+    {
+      "id": "ctdt_m_na_mon_thien_van",
+      "query": "Ngành Kế toán có học Thiên văn học đại cương không, ở kỳ nào?",
+      "query_type": "single_hop",
+      "answerable": false,
+      "split": "test",
+      "ground_truth": "",
+      "unanswerable": {
+        "category": "false_premise",
+        "reason": "Không chương trình nào có học phần này."
+      },
+      "metadata": {
+        "template": "khong",
+        "expect": "normal_flow"
+      }
+    }
+  ]
+}

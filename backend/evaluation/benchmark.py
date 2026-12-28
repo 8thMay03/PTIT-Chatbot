@@ -177,6 +177,9 @@ def summarize_retrieval(records: list[dict], top_k: int) -> dict:
     quality["mrr"] = mean_or_none([1.0 / item["first_hit_rank"] if item["first_hit_rank"] else 0.0 for item in scored])
     quality[f"coverage@{top_k}"] = mean_or_none([item["coverage"][f"coverage@{top_k}"] for item in scored])
     quality[f"all_groups@{top_k}"] = rate([item["all_groups_rank"] is not None for item in scored])
+    # Đồ thị quy chế thêm đoạn sau top_k: coverage@top_k không thấy các đoạn đó, coverage_all thì có.
+    quality["coverage_all"] = mean_or_none([item["coverage"].get("coverage_all", item["coverage"][f"coverage@{top_k}"]) for item in scored])
+    quality["mean_contexts"] = mean_or_none([float(len(item.get("contexts") or [])) for item in scored])
 
     answerable = [item for item in records if item["answerable"]]
     unanswerable = [item for item in records if not item["answerable"]]
@@ -452,7 +455,11 @@ def retrieve_case(chain: Any, case: EvalCase, top_k: int) -> dict:
         "first_hit_rank": rank,
         "matched_term": matched,
         "all_groups_rank": all_groups_rank(ranks) if ranks else None,
-        "coverage": coverage_by_k(ranks, (top_k,)) if ranks else {},
+        "coverage": {
+            **coverage_by_k(ranks, (top_k,)),
+            "coverage_all": round(sum(rank is not None for rank, _ in ranks) / len(ranks), 6),
+        } if ranks else {},
+        "graph": debug.get("graph") or {},
         "contexts": [replay_context(context) for context in contexts],
     }
 
@@ -493,7 +500,7 @@ def run_retrieval(cases: list[EvalCase], top_k: int, warmup: int) -> list[dict]:
                     "decomposition_reason": None,
                     "first_hit_rank": None,
                     "all_groups_rank": None,
-                    "coverage": {f"coverage@{top_k}": 0.0},
+                    "coverage": {f"coverage@{top_k}": 0.0, "coverage_all": 0.0},
                     "contexts": [],
                 }
             )
