@@ -17,6 +17,8 @@ profile đang được chọn (``settings.<kind>_profile_id``):
 - Xử lý truy vấn (sửa câu, rewrite, multi-query LLM): admin chọn thêm một profile LLM
   (``settings.query_llm_profile_id``) và mức suy luận cho các bước này; trường của profile
   được chép vào ``settings.query_llm_*`` như LLM. ``None`` = dùng model chat.
+- Trích quan hệ quy chế cho đồ thị tri thức: chỉ lưu id (``settings.graph_llm_profile_id``), khóa
+  đọc từ profile lúc chạy (:func:`graph_llm`). ``None`` = chưa chọn, không thay bằng model chat.
 
 API key chỉ lưu dạng bản mã (app.core.config_crypto) và không bao giờ trả về client.
 Lỗi bất kỳ để DB và settings đang chạy như trước thao tác.
@@ -26,7 +28,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -44,7 +46,13 @@ from app.core.config_crypto import (
 from app.db.models import ModelProfile
 from app.llm.base import QUERY_REASONING_EFFORTS
 
+if TYPE_CHECKING:
+    from app.graph.extraction import ExtractionModel
+
 logger = logging.getLogger(__name__)
+
+# Trích quan hệ chạy ngoài lượt hỏi: chờ lâu hơn chat vì đầu ra dài và mô hình có thể suy luận.
+GRAPH_LLM_TIMEOUT_SECONDS = 180.0
 
 KINDS = ("llm", "embedding", "reranker")
 
@@ -287,6 +295,7 @@ def registry_state(session: Session) -> dict:
             "profile_id": settings.query_llm_profile_id,
             "reasoning_effort": settings.query_llm_reasoning_effort,
         },
+        "graph_llm": {"profile_id": settings.graph_llm_profile_id},
         "secret_encryption_enabled": is_secret_encryption_configured(),
     }
 
@@ -411,6 +420,41 @@ def _is_query_llm(row: ModelProfile) -> bool:
     return row.kind == "llm" and settings.query_llm_profile_id == row.id
 
 
+def select_graph_llm(session: Session, profile_id: str | None) -> None:
+    """Chọn profile LLM để trích quan hệ quy chế; ``None`` = chưa chọn, không trích được."""
+    row = _get(session, profile_id) if profile_id else None
+    if row is not None and row.kind != "llm":
+        raise ConfigValidationError("Mô hình trích quan hệ phải là một cấu hình LLM.")
+    if row is not None:
+        _llm_profile_key(row)  # khóa không giải mã được hoặc địa chỉ không được phép: báo ngay lúc chọn
+    with config_store.settings_transaction(session):
+        settings.graph_llm_profile_id = row.id if row is not None else None
+
+
+def graph_llm(session: Session) -> ExtractionModel | None:
+    """LLM của profile đã chọn để trích quan hệ. ``None`` khi chưa chọn: không bao giờ thay bằng model chat."""
+    from app.graph.extraction import ExtractionModel
+    from app.llm.factory import create_llm_provider_from_config
+
+    row = session.get(ModelProfile, settings.graph_llm_profile_id) if settings.graph_llm_profile_id else None
+    if row is None or row.kind != "llm":
+        return None
+    params = row.params or {}
+    base_url = _profile_base_url(row)
+    provider = create_llm_provider_from_config(
+        provider=row.provider,
+        model=row.model,
+        api_key=_llm_profile_key(row),
+        base_url=base_url,
+        endpoint=params.get("endpoint"),
+        deployment_name=params.get("deployment_name"),
+        api_version=params.get("api_version"),
+        timeout=GRAPH_LLM_TIMEOUT_SECONDS,
+    )
+    where = base_url or params.get("endpoint") or ""
+    return ExtractionModel(provider, f"{row.provider}:{row.model or params.get('deployment_name')}@{where}")
+
+
 def _check_embedding_dimension(row: ModelProfile) -> None:
     dimension = (row.params or {}).get("dimension")
     if not isinstance(dimension, int) or dimension > settings.vector_dim:
@@ -522,6 +566,10 @@ def delete_profile(session: Session, profile_id: str) -> None:
     if _is_query_llm(row):
         raise ProfileConflict(
             f"'{row.name}' đang được dùng cho xử lý truy vấn. Chọn mô hình khác trước khi xoá."
+        )
+    if row.kind == "llm" and settings.graph_llm_profile_id == row.id:
+        raise ProfileConflict(
+            f"'{row.name}' đang được dùng để trích quan hệ quy chế. Chọn mô hình khác trước khi xoá."
         )
     session.delete(row)
     session.commit()

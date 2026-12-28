@@ -247,6 +247,27 @@ class Settings(BaseSettings):
     query_decomposition_max_queries: int = Field(
         default=3, ge=2, le=5, alias="QUERY_DECOMPOSITION_MAX_QUERIES"
     )
+    # Đồ thị tri thức trong Neo4j (ADR 0003): bản sao suy ra từ PostgreSQL, ba cờ độc lập, mặc
+    # định tắt. Tắt hết thì backend không mở kết nối Neo4j nào.
+    graph_curriculum_enabled: bool = Field(default=False, alias="GRAPH_CURRICULUM_ENABLED")
+    graph_regulation_enabled: bool = Field(default=False, alias="GRAPH_REGULATION_ENABLED")
+    graph_aggregate_enabled: bool = Field(default=False, alias="GRAPH_AGGREGATE_ENABLED")
+    # Kết nối chỉ đặt qua biến môi trường, không lưu DB và không hiện ở API cấu hình.
+    neo4j_uri: str = Field(default="bolt://127.0.0.1:7687", alias="NEO4J_URI")
+    neo4j_user: str = Field(default="neo4j", alias="NEO4J_USER")
+    neo4j_password: str | None = Field(default=None, alias="NEO4J_PASSWORD")
+    # Quá thời gian này thì lượt hỏi bỏ qua đồ thị và đi luồng thường.
+    graph_query_timeout_ms: int = Field(default=500, ge=50, le=10000, alias="GRAPH_QUERY_TIMEOUT_MS")
+    # Số đoạn đồ thị được thêm cho câu quy chế nhiều bước, và tổng số đoạn của câu tổng hợp.
+    graph_max_extra_chunks: int = Field(default=2, ge=0, le=8, alias="GRAPH_MAX_EXTRA_CHUNKS")
+    graph_aggregate_max_chunks: int = Field(default=12, ge=4, le=30, alias="GRAPH_AGGREGATE_MAX_CHUNKS")
+    # Cấu hình LLM (model_profiles) dùng để trích xuất đồ thị quy chế; trống = không trích xuất.
+    graph_llm_profile_id: str | None = Field(default=None, alias="GRAPH_LLM_PROFILE_ID")
+    # Tên tệp được trích quan hệ quy chế, cách nhau bằng ";". Tài liệu ngoài danh sách không bao giờ
+    # bị gửi cho LLM trích.
+    graph_regulation_documents: str = Field(
+        default="Sổ tay sinh viên D26.pdf", alias="GRAPH_REGULATION_DOCUMENTS"
+    )
     conversation_memory_enabled: bool = Field(default=True, alias="CONVERSATION_MEMORY_ENABLED")
     conversation_memory_max_messages: int = Field(
         default=6,
@@ -756,6 +777,9 @@ def get_runtime_config_dict() -> dict:
             # Vẫn giữ trong khối "retrieval" để client cũ đọc được.
             "audience_context_enabled": settings.audience_context_enabled,
             "official_priority_enabled": settings.official_priority_enabled,
+            "graph_curriculum_enabled": settings.graph_curriculum_enabled,
+            "graph_regulation_enabled": settings.graph_regulation_enabled,
+            "graph_aggregate_enabled": settings.graph_aggregate_enabled,
         },
         "guardrails": {
             "scope_enabled": settings.guardrail_scope_enabled,
@@ -1120,6 +1144,9 @@ def update_runtime_config(payload: dict) -> dict:
         "audience_context_enabled",
         "official_priority_enabled",
         "fixed_chunks_enabled",
+        "graph_curriculum_enabled",
+        "graph_regulation_enabled",
+        "graph_aggregate_enabled",
     ):
         if experiment.get(key) is not None:
             setattr(settings, key, bool(experiment[key]))

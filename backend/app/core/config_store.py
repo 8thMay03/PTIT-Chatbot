@@ -124,6 +124,10 @@ PERSISTED_FIELDS = SECRET_FIELDS | frozenset(
         "query_llm_deployment_name",
         "query_llm_api_version",
         "query_llm_reasoning_effort",
+        "graph_curriculum_enabled",
+        "graph_regulation_enabled",
+        "graph_aggregate_enabled",
+        "graph_llm_profile_id",
     }
 )
 

@@ -114,6 +114,40 @@ Các biến chỉ `docker-compose.yml` đọc (không thuộc `Settings`):
 | `POSTGRES_PORT` | `5433` | Cổng Postgres mở ra máy host. |
 | `PTIT_AUTO_INGEST` | `true` | `backend/docker-entrypoint.sh` tự nạp tài liệu trong `data/` khi khởi động container. |
 
+## Đồ thị tri thức (Neo4j)
+
+Tính năng tùy chọn (ADR 0003): đồ thị là bản sao suy ra từ PostgreSQL, xóa đi dựng lại được. Ba cờ độc lập, mặc định tắt; tắt hết thì backend không mở kết nối Neo4j.
+
+1. Đặt `NEO4J_PASSWORD` trong `.env` (ít nhất 8 ký tự).
+2. `docker compose --profile graph up -d` để chạy thêm Neo4j (giao diện tại http://localhost:7474).
+3. `docker compose exec backend python -m scripts.graph rebuild` để dựng đồ thị chương trình đào tạo.
+4. Bật cờ ở trang Cấu hình, tab Chatbot.
+
+Đồ thị quy chế (hai cờ `GRAPH_REGULATION_ENABLED`, `GRAPH_AGGREGATE_ENABLED`) dựng riêng, vì phải gọi LLM đọc từng đoạn của Sổ tay sinh viên:
+
+1. Chọn hồ sơ ở thẻ "Mô hình trích quan hệ quy chế", tab Mô hình. Chưa chọn thì mọi lệnh trích dừng ngay, không dùng thay mô hình trả lời.
+2. `python -m scripts.graph regulation-trial --price-in <USD/1M token> --price-out <USD/1M token>` trích thử 20 đoạn, in tỷ lệ bị loại và chi phí ước tính cho cả sổ tay, ghi bảng để xem tay. Chưa ghi gì vào Neo4j.
+3. `python -m scripts.graph regulation-build` trích phần còn thiếu rồi ghi vào Neo4j. Kết quả trích lưu trong PostgreSQL theo nội dung đoạn, mô hình và phiên bản prompt, nên chạy lại hoặc bị ngắt giữa chừng không phải trả tiền lại.
+4. `python -m scripts.graph regulation-sample` xuất 100 quan hệ ngẫu nhiên để chấm tay (điền cột `dung_sai`); `regulation-names` xuất các cặp tên gần giống để duyệt vào `backend/app/graph/data/bi_danh_quy_che.csv`, sửa xong chạy lại `regulation-build`.
+
+Bảng xuất ra nằm ở `backend/evaluation/reports/`.
+
+| Biến | Mặc định | Admin | Ý nghĩa |
+|---|---|---|---|
+| `GRAPH_CURRICULUM_ENABLED` | `false` | Chatbot | Trả lời câu hỏi về chương trình đào tạo bằng đồ thị; câu trả lời do hệ thống dựng, không qua LLM viết. |
+| `GRAPH_REGULATION_ENABLED` | `false` | Chatbot | Thêm đoạn liên quan qua đồ thị quy chế cho câu hỏi nhiều bước. |
+| `GRAPH_AGGREGATE_ENABLED` | `false` | Chatbot | Gom đoạn qua đồ thị quy chế cho câu hỏi tổng hợp. |
+| `NEO4J_URI` | `bolt://127.0.0.1:7687` |  | Địa chỉ Neo4j khi chạy backend trên máy host. Trong Docker, `docker-compose.yml` tự đặt thành `bolt://neo4j:7687`. |
+| `NEO4J_USER` | `neo4j` |  | Tài khoản Neo4j. |
+| `NEO4J_PASSWORD` | (trống) |  | Mật khẩu Neo4j; trống thì đồ thị coi như chưa cấu hình. |
+| `GRAPH_QUERY_TIMEOUT_MS` | `500` |  | Thời gian tối đa (50..10000 ms) cho phần đồ thị của một lượt hỏi; quá thì đi luồng thường. |
+| `GRAPH_MAX_EXTRA_CHUNKS` | `2` |  | Số đoạn tối đa đồ thị quy chế thêm vào câu hỏi nhiều bước (0..8). |
+| `GRAPH_AGGREGATE_MAX_CHUNKS` | `12` |  | Tổng số đoạn tối đa của câu tổng hợp (4..30). |
+| `GRAPH_REGULATION_DOCUMENTS` | `Sổ tay sinh viên D26.pdf` |  | Tên tệp các tài liệu được trích vào đồ thị quy chế, ngăn cách bằng dấu `;`. |
+| `GRAPH_LLM_PROFILE_ID` | (trống) | Mô hình | Id cấu hình LLM dùng để trích xuất đồ thị quy chế. Trống thì việc trích xuất dừng và báo, không tự dùng model chat. |
+
+Các biến chỉ `docker-compose.yml` đọc: `NEO4J_HTTP_PORT` (mặc định `7474`) và `NEO4J_BOLT_PORT` (mặc định `7687`), cổng mở ra máy host.
+
 ## Tài liệu và phân tích (parser)
 
 | Biến | Mặc định | Admin | Ý nghĩa |

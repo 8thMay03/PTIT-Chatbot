@@ -281,6 +281,21 @@ class Chunk(Base):
     message_sources: Mapped[list[MessageSource]] = relationship(back_populates="chunk")
 
 
+class GraphExtraction(Base):
+    """Đầu ra thô của LLM khi trích quan hệ quy chế từ một đoạn (:mod:`app.graph.extraction`)."""
+
+    __tablename__ = "graph_extractions"
+
+    # Dấu vân tay của nội dung đoạn, mô hình và phiên bản prompt.
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model: Mapped[str] = mapped_column(String(300), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Không có khóa ngoại: chia lại đoạn không được làm mất kết quả đã trả tiền.
+    chunk_id: Mapped[str] = mapped_column(String, nullable=False)
+    output: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
     __table_args__ = (Index("ix_conversations_user", "user_id", "updated_at"),)

@@ -149,8 +149,14 @@ class EmbedJobResult(BaseModel):
     skipped: int = 0
 
 
+class GraphJobResult(BaseModel):
+    """Kết quả job cập nhật đồ thị: số quan hệ đã ghi cho tài liệu."""
+
+    relations: int = 0
+
+
 class ParseJobItem(BaseModel):
-    """Progress and result of a background parse or embed (``kind == "embed"``) run."""
+    """Progress and result of a background parse, embed or graph run (see ``kind``)."""
 
     id: str
     kind: str
@@ -163,7 +169,7 @@ class ParseJobItem(BaseModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error: str | None = None
-    result: DocumentItem | EmbedJobResult | None = None
+    result: DocumentItem | EmbedJobResult | GraphJobResult | None = None
     progress: int = 0
     progress_message: str | None = None
 
@@ -584,6 +590,10 @@ class ExperimentConfigPayload(BaseModel):
     audience_context_enabled: bool = True
     # A1: đưa đoạn từ văn bản chính thức lên trước (sắp xếp ổn định, không lọc).
     official_priority_enabled: bool = True
+    # Đồ thị tri thức (Neo4j), mỗi nhóm câu hỏi một cờ.
+    graph_curriculum_enabled: bool = False
+    graph_regulation_enabled: bool = False
+    graph_aggregate_enabled: bool = False
 
 
 class UpdateExperimentConfig(BaseModel):
@@ -600,6 +610,9 @@ class UpdateExperimentConfig(BaseModel):
     audience_priority_enabled: bool | None = None
     audience_context_enabled: bool | None = None
     official_priority_enabled: bool | None = None
+    graph_curriculum_enabled: bool | None = None
+    graph_regulation_enabled: bool | None = None
+    graph_aggregate_enabled: bool | None = None
     chunk_strategy: Literal["fixed", "legal"] | None = None
     fixed_chunks_enabled: bool | None = None
 
@@ -795,6 +808,12 @@ class SelectQueryLLMRequest(BaseModel):
     reasoning_effort: QueryReasoningEffort | None
 
 
+class SelectGraphLLMRequest(BaseModel):
+    """Chọn mô hình trích quan hệ quy chế; None: chưa chọn."""
+
+    profile_id: str | None
+
+
 class TestModelProfileLLMRequest(TestLLMRequest):
     # Không nhập api_key thì dùng khoá đã lưu của profile này.
     profile_id: str | None = None
@@ -885,12 +904,17 @@ class QueryLLMInfo(BaseModel):
     reasoning_effort: QueryReasoningEffort | None = None
 
 
+class GraphLLMInfo(BaseModel):
+    profile_id: str | None = None
+
+
 class ModelRegistryResponse(BaseModel):
     profiles: list[ModelProfileItem]
     active: ActiveModelProfiles
     embedding_runtime: EmbeddingRuntimeInfo
     env_defaults: EnvModelDefaults
     query_llm: QueryLLMInfo = Field(default_factory=QueryLLMInfo)
+    graph_llm: GraphLLMInfo = Field(default_factory=GraphLLMInfo)
     secret_encryption_enabled: bool = False
 
 

@@ -12,6 +12,10 @@ switching the embedding model. They run on their own worker so a long parse
 does not hold them back, and are listed with parse jobs so clients poll one
 endpoint. Vectors are committed batch by batch; a restart keeps finished
 batches and the rest still counts as needing embedding.
+
+Graph jobs (kind ``graph``) refresh one document's part of the Neo4j knowledge
+graph after its chunks changed. They run one at a time on their own worker and
+never block parsing, moving or deleting a document.
 """
 
 from __future__ import annotations
@@ -31,6 +35,13 @@ from app.ingestion.pipeline import IngestionPipeline, ingestion_pipeline
 from app.ingestion.uploads import prepare_upload, sanitize_filename
 
 ACTIVE_STATUSES = frozenset({"queued", "running"})
+# Job không khóa tài liệu: chạy song song với parse, chuyển, xóa.
+NON_BLOCKING_KINDS = frozenset({"embed", "graph"})
+_FAILED_MESSAGES = {
+    "embed": "Nhúng thất bại",
+    "extract": "Trích xuất thất bại",
+    "graph": "Cập nhật đồ thị thất bại",
+}
 
 
 class ParseJobConflict(RuntimeError):
@@ -73,6 +84,7 @@ class ParseJobManager:
         self._pipeline = pipeline or ingestion_pipeline
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="ptit-parse")
         self._embed_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ptit-embed")
+        self._graph_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ptit-graph")
         self._lock = threading.Lock()
         self._jobs: OrderedDict[str, ParseJob] = OrderedDict()
         # Reserve the key before staging/parsing so two requests cannot overwrite
@@ -206,6 +218,23 @@ class ParseJobManager:
         self._embed_executor.submit(self._run_embed, job.id, key, include_current, scope)
         return job
 
+    def enqueue_graph(self, document_id: str, *, label: str | None = None) -> ParseJob | None:
+        """Cập nhật đồ thị cho một tài liệu; None khi đã có job đang chờ (job đó sẽ đọc bản mới nhất)."""
+        key = f"graph:{document_id}"
+        with self._lock:
+            if key in self._active_keys:
+                return None
+            job = self._add_locked(
+                job_id=self._reserve_locked(key),
+                kind="graph",
+                document_id=document_id,
+                file_name=label,
+                parser_name=None,
+                dataset_id=_dataset_for_document(document_id),
+            )
+        self._graph_executor.submit(self._run_graph, job.id, key, document_id)
+        return job
+
     # ---- Read state ----
 
     def get(self, job_id: str) -> ParseJob | None:
@@ -231,10 +260,10 @@ class ParseJobManager:
         return list(reversed(jobs))[:limit]
 
     def active_for_document(self, document_id: str) -> ParseJob | None:
-        """Job parse/tải lên đang chạy của tài liệu (job nhúng không chặn xoá/chuyển/parse)."""
+        """Job parse/tải lên đang chạy của tài liệu (job nhúng, đồ thị không chặn xoá/chuyển/parse)."""
         with self._lock:
             for job in self._jobs.values():
-                if job.document_id == document_id and job.kind != "embed" and job.status in ACTIVE_STATUSES:
+                if job.document_id == document_id and job.kind not in NON_BLOCKING_KINDS and job.status in ACTIVE_STATUSES:
                     return job
         return None
 
@@ -347,6 +376,21 @@ class ParseJobManager:
             return
         self._finish(job_id, key, status="succeeded", result=result)
 
+    def _run_graph(self, job_id: str, key: str, document_id: str) -> None:
+        from app.graph.sync import sync_document
+
+        # Nhả khóa ngay khi bắt đầu: tài liệu được chia đoạn lại giữa lúc job này đang đọc thì lần
+        # sau phải có job mới xếp hàng, nếu không đồ thị sẽ trỏ tới đoạn cũ.
+        with self._lock:
+            self._active_keys.pop(key, None)
+        self._mark_running(job_id, "Đang cập nhật đồ thị tri thức")
+        try:
+            result = sync_document(document_id, on_progress=self._progress_callback(job_id))
+        except Exception as exc:  # noqa: BLE001 - Neo4j lỗi chỉ làm hỏng job này, tài liệu đã nạp xong.
+            self._finish(job_id, key, status="failed", error=_error_text(exc))
+            return
+        self._finish(job_id, key, status="succeeded", result=result)
+
     def _progress_callback(self, job_id: str):
         def report(percent: int, message: str) -> None:
             self._update_progress(job_id, percent, message)
@@ -442,15 +486,10 @@ class ParseJobManager:
                     progress=100 if succeeded else job.progress,
                     progress_message="Hoàn tất"
                     if succeeded
-                    else (
-                        "Nhúng thất bại"
-                        if job.kind == "embed"
-                        else "Trích xuất thất bại"
-                        if job.kind == "extract"
-                        else "Parse thất bại"
-                    ),
+                    else _FAILED_MESSAGES.get(job.kind, "Parse thất bại"),
                 )
-            self._active_keys.pop(key, None)
+            if self._active_keys.get(key) == job_id:
+                self._active_keys.pop(key)
             self._prune_locked()
 
     def _prune_locked(self) -> None:

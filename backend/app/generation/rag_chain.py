@@ -4,11 +4,12 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from app.core.config import settings
 from app.generation.citations import public_citations
 from app.generation.confidence import assess_context, thresholds_from_settings
-from app.generation.llm import answer_with_llm
+from app.generation.llm import answer_with_llm, finalize_prebuilt_answer
 from app.generation.multi_query import VietnameseMultiQueryGenerator
 from app.generation.query_corrector import QueryCorrectionResult
 from app.generation.query_decomposer import (
@@ -36,6 +37,10 @@ from app.retrieval.audience import (
 )
 from app.retrieval.multi_query import fuse_multi_query_results, merge_decomposed_results
 from app.retrieval.reranker import API_RERANK_PROVIDERS, Reranker
+
+if TYPE_CHECKING:
+    from app.graph.curriculum_answer import CurriculumAnswerer, CurriculumOutcome
+    from app.graph.regulation_search import GraphExtra, RegulationSearch
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +124,14 @@ class PreparedQuery:
     # None: câu được phép truy xuất; ngược lại là out_of_scope / injection.
     answer_status: str | None
     user_context: UserContext | None = None
+    # Câu nối tiếp hội thoại: câu gốc thiếu ngữ cảnh, chỉ câu đã viết lại mới đủ nghĩa.
+    follow_up: bool = False
+
+    @property
+    def graph_question(self) -> str:
+        """Câu để tra tên trong đồ thị. Bước sửa câu có thể đổi tên học phần ("van vat may" → "vẫn vật
+        lý", "CTDL&GT" → "ctdl>"), còn đồ thị tự nhận tên viết tắt và không dấu, nên dùng câu gốc."""
+        return self.rewritten_query if self.follow_up else self.question
 
     @property
     def allowed(self) -> bool:
@@ -131,7 +144,10 @@ class PreparedQuery:
         retrieval_debug: dict,
         strong_context: bool,
         related_pool: list[dict] | None = None,
+        prebuilt_answer: str | None = None,
     ) -> dict:
+        """``prebuilt_answer``: câu trả lời hệ thống đã viết xong từ ``contexts`` (``[n]`` theo
+        ``numbered_contexts``). Có thì caller phát luôn câu này thay vì gọi LLM viết."""
         if not self.allowed:
             status = self.answer_status
         else:
@@ -147,6 +163,7 @@ class PreparedQuery:
             "answer_status": status,
             # Hồ sơ của lượt, để caller sinh câu trả lời truyền tường minh vào prompt (QT4).
             "user_context": self.user_context,
+            "prebuilt_answer": prebuilt_answer if strong_context else None,
         }
 
 
@@ -160,7 +177,10 @@ class RagChain:
         llm_provider: BaseLLMProvider | None = None,
         query_decomposer: VietnameseQueryDecomposer | None = None,
         context_info_loader: Callable[[list[dict]], dict[str, dict]] | None = None,
+        curriculum_answerer: "CurriculumAnswerer | None" = None,
+        regulation_search: "RegulationSearch | None" = None,
     ) -> None:
+        self._regulation_search = regulation_search
         self.retriever = retriever_ or retriever
         self.query_rewriter = query_rewriter or VietnameseQueryRewriter()
         self.multi_query_generator = multi_query_generator or VietnameseMultiQueryGenerator()
@@ -171,6 +191,7 @@ class RagChain:
         # lượt. Mặc định mượn session của kho vector (như ``make_audience_loader``); bộ truy xuất
         # giả trong test không có session nên không truy vấn DB.
         self.context_info_loader = context_info_loader or _default_context_info_loader(self.retriever)
+        self._curriculum_answerer = curriculum_answerer
 
     def answer(
         self,
@@ -214,16 +235,19 @@ class RagChain:
         if not result["strong_context"]:
             return {"answer": NO_CONTEXT_ANSWER, "sources": [], "contexts": [], "answer_status": NO_CONTEXT, **base}
 
-        provider = llm_provider or self.llm_provider
-        answer = answer_with_llm(
-            question,
-            result["contexts"],
-            history=safe_history,
-            provider=provider,
-            budget=budget,
-            reasoning_effort=reasoning_effort,
-            user_context=user_context,
-        )
+        prebuilt = result.get("prebuilt_answer")
+        if prebuilt:
+            answer = finalize_prebuilt_answer(prebuilt, result["contexts"])
+        else:
+            answer = answer_with_llm(
+                question,
+                result["contexts"],
+                history=safe_history,
+                provider=llm_provider or self.llm_provider,
+                budget=budget,
+                reasoning_effort=reasoning_effort,
+                user_context=user_context,
+            )
         # Câu từ chối không kèm nguồn: khối "nguồn" dưới câu từ chối là trích dẫn giả.
         refused = is_refusal(answer)
         return {
@@ -380,6 +404,7 @@ class RagChain:
                 guardrail={"allowed": True, "reason": scope_reason},
                 answer_status=None,
                 user_context=user_context,
+                follow_up=bool(history) and settings.follow_up_rewrite_enabled,
             )
         }
 
@@ -415,6 +440,26 @@ class RagChain:
 
         timer = _StepTimer()
         rewritten_query = prepared.rewritten_query
+
+        # Khớp đồ thị: câu về chương trình đào tạo được trả lời bằng danh sách đầy đủ lấy từ Neo4j,
+        # không xét ngưỡng căn cứ. Không khớp hoặc đồ thị lỗi thì đi tiếp luồng thường bên dưới.
+        graph_debug: dict = {}
+        if settings.graph_curriculum_enabled:
+            outcome = self._try_curriculum(prepared, dataset_ids, budget)
+            graph_debug["curriculum"] = {**outcome.debug, "matched": outcome.answer is not None}
+            if trace:
+                # Danh sách quan hệ có thể dài vài trăm dòng: chỉ gửi cho màn Thử câu hỏi, không lưu
+                # vào hội thoại.
+                graph_debug["curriculum"]["relations"] = outcome.relations
+            step = timer.event("graph_curriculum", graph_debug["curriculum"])
+            if trace:
+                yield step
+            if outcome.answer is not None:
+                yield {"result": self._curriculum_result(prepared, outcome, top_k, dataset_ids, graph_debug)}
+                return
+
+        elif trace:
+            yield timer.event("graph_curriculum", {"matched": False, "reason": "disabled"})
 
         decomposition = QueryDecompositionResult(sub_queries=[rewritten_query])
         if settings.query_decomposition_enabled:
@@ -505,6 +550,34 @@ class RagChain:
         thresholds = thresholds_from_settings()
         decision = assess_context(contexts, thresholds)
         strong_context = decision.strong
+        if settings.graph_regulation_enabled or settings.graph_aggregate_enabled:
+            # Ngưỡng căn cứ đã quyết ở trên, chỉ từ đoạn cũ: đoạn đồ thị không cứu được câu thiếu
+            # căn cứ. Đoạn cũ giữ nguyên thứ tự, đoạn mới nối vào sau.
+            extra = self._extend_with_graph(
+                prepared.graph_question,
+                contexts,
+                strong_context,
+                related_pool or candidates.contexts,
+                targets,
+                dataset_ids,
+            )
+            graph_debug["regulation"] = dict(extra.debug)
+            if trace:
+                graph_debug["regulation"]["paths"] = extra.paths
+            added: list[dict] = []
+            if extra.contexts:
+                _annotate_context_info(extra.contexts, self.context_info_loader)
+                added = [
+                    {**_debug_chunk(context, rank), "from_graph": True}
+                    for rank, context in enumerate(extra.contexts, start=len(contexts) + 1)
+                ]
+                contexts = [*contexts, *extra.contexts]
+                selected_chunks = [*selected_chunks, *added]
+            step = timer.event("graph_regulation", {**graph_debug["regulation"], "added_chunks": added})
+            if trace:
+                yield step
+        elif trace:
+            yield timer.event("graph_regulation", {"added": 0, "reason": "disabled"})
         retrieval_debug = {
             "original_query": question,
             "rewritten_query": rewritten_query,
@@ -527,6 +600,8 @@ class RagChain:
             "sub_queries": decomposition.sub_queries if decomposition.decomposed else [],
             "decomposition_reason": decomposition.reason,
         }
+        if graph_debug:
+            retrieval_debug["graph"] = graph_debug
         if prepared.user_context is not None:
             retrieval_debug["user_context"] = prepared.user_context.as_dict()
         if any(item is not None for item in targets):
@@ -545,6 +620,112 @@ class RagChain:
                 related_pool=related_pool,
             )
         }
+
+    def curriculum_answerer(self) -> "CurriculumAnswerer | None":
+        """Tạo khi cần; bộ truy xuất giả trong test không có session thì không có đồ thị."""
+        if self._curriculum_answerer is None:
+            factory = getattr(getattr(self.retriever, "vector_store", None), "session_factory", None)
+            if factory is None:
+                return None
+            from app.graph.curriculum_answer import CurriculumAnswerer
+
+            self._curriculum_answerer = CurriculumAnswerer(factory)
+        return self._curriculum_answerer
+
+    def regulation_search(self) -> "RegulationSearch | None":
+        if self._regulation_search is None:
+            factory = getattr(getattr(self.retriever, "vector_store", None), "session_factory", None)
+            if factory is None:
+                return None
+            from app.graph.regulation_search import RegulationSearch
+
+            self._regulation_search = RegulationSearch(
+                factory, audience_loader=getattr(self.retriever, "audience_loader", None)
+            )
+        return self._regulation_search
+
+    def _extend_with_graph(
+        self,
+        question: str,
+        contexts: list[dict],
+        strong_context: bool,
+        pool: list[dict],
+        targets: list[AudienceTarget | None],
+        dataset_ids: list[str] | None,
+    ) -> "GraphExtra":
+        """Câu tổng hợp thì gom theo thực thể (pha 3), còn lại thêm vài đoạn liên quan (pha 2)."""
+        from app.graph.regulation_search import GraphExtra
+
+        search = self.regulation_search()
+        if search is None or not strong_context:
+            reason = "no_session" if search is None else "weak_context"
+            return GraphExtra(reason, debug={"reason": reason, "added": 0})
+        options = {"pool": pool, "targets": targets, "dataset_ids": dataset_ids}
+        if settings.graph_aggregate_enabled:
+            room = settings.graph_aggregate_max_chunks - len(contexts)
+            extra = search.gather(question, contexts, limit=room, **options)
+            extra.debug["mode"] = "gather"
+            if extra.contexts or not settings.graph_regulation_enabled:
+                return extra
+            not_gathered = extra.reason
+        else:
+            not_gathered = None
+        extra = search.extend(question, contexts, limit=settings.graph_max_extra_chunks, **options)
+        extra.debug["mode"] = "extend"
+        if not_gathered is not None:
+            extra.debug["gather_reason"] = not_gathered
+        return extra
+
+    def _try_curriculum(
+        self, prepared: PreparedQuery, dataset_ids: list[str] | None, budget: LLMBudget | None
+    ) -> "CurriculumOutcome":
+        from app.graph.curriculum_answer import CurriculumOutcome
+
+        answerer = self.curriculum_answerer()
+        if answerer is None:
+            return CurriculumOutcome("no_session", debug={"reason": "no_session"})
+        return answerer.try_answer(
+            prepared.graph_question,
+            profile_cohort=prepared.user_context.cohort if prepared.user_context else None,
+            dataset_ids=dataset_ids,
+            budget=budget,
+        )
+
+    def _curriculum_result(
+        self,
+        prepared: PreparedQuery,
+        outcome: "CurriculumOutcome",
+        top_k: int,
+        dataset_ids: list[str] | None,
+        graph_debug: dict,
+    ) -> dict:
+        contexts = outcome.contexts
+        _annotate_context_info(contexts, self.context_info_loader)
+        selected = [_debug_chunk(context, rank) for rank, context in enumerate(contexts, start=1)]
+        retrieval_debug = {
+            "original_query": prepared.question,
+            "rewritten_query": prepared.rewritten_query,
+            **prepared.correction_fields,
+            "retrieval_queries": [],
+            "requested_top_k": top_k,
+            "candidate_count": len(contexts),
+            "dataset_ids": dataset_ids,
+            "retrieved_chunks": selected,
+            "selected_chunks": selected,
+            "strong_context": True,
+            "confidence": {"reason": "graph_match", "signals": {}, "thresholds": {}},
+            "guardrail": prepared.guardrail,
+            "graph": graph_debug,
+        }
+        if prepared.user_context is not None:
+            retrieval_debug["user_context"] = prepared.user_context.as_dict()
+        return prepared.result(
+            contexts=contexts,
+            retrieval_debug=retrieval_debug,
+            strong_context=True,
+            related_pool=contexts[: settings.related_pool_size],
+            prebuilt_answer=outcome.answer,
+        )
 
     def _collect_decomposed(
         self,

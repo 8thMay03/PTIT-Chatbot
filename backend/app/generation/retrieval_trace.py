@@ -1,7 +1,8 @@
 """Màn Thử câu hỏi: chạy một câu qua RAG cải tiến hoặc RAG cơ bản và phát vết từng bước.
 
 - **Cải tiến** (``improved``): đúng pipeline của chat với cấu hình đã lưu — kiểm tra phạm vi, sửa
-  và viết lại câu, truy xuất lai BM25 + vector, xếp hạng lại, cổng đủ căn cứ, kiểm trích dẫn.
+  và viết lại câu, tra đồ thị chương trình đào tạo, truy xuất lai BM25 + vector, xếp hạng lại, thêm
+  đoạn qua đồ thị quy chế, cổng đủ căn cứ, kiểm trích dẫn. Hai bước đồ thị chỉ có trong vết này.
 - **Cơ bản** (``basic``): câu giữ nguyên → nhúng → top-k cosine → LLM. Không viết lại, không BM25,
   không xếp hạng lại, không cổng, không kiểm trích dẫn; dùng để so sánh trên cùng chỉ mục.
 
@@ -19,7 +20,7 @@ from typing import Any, Literal
 
 from app.generation.answer_control import classify_answer
 from app.generation.citations import public_citations
-from app.generation.llm import answer_with_llm
+from app.generation.llm import answer_with_llm, finalize_prebuilt_answer
 from app.generation.rag_chain import ANSWERED, NO_CONTEXT, RagChain, _debug_chunk
 from app.guardrails import refusal_answer
 from app.llm import describe_error
@@ -71,7 +72,8 @@ def iter_retrieval_test(
 ) -> Iterator[dict[str, Any]]:
     """Phát ``step`` theo thứ tự pipeline rồi ``result``.
 
-    Bước cải tiến: ``guardrail``, ``query_rewrite``, (``query_decomposition``), ``multi_query``,
+    Bước cải tiến: ``guardrail``, ``query_rewrite``, ``graph_curriculum`` (khớp thì bỏ qua các bước
+    truy xuất phía sau), (``query_decomposition``), ``multi_query``,
     ``retrieve`` (kèm ``retrieved_chunks``), ``rerank`` (kèm ``selected_chunks``), ``gate``, rồi
     ``generate`` nếu bật. Câu bị chặn ở guardrail đi thẳng tới ``generate``/``result``. Bước cơ
     bản: ``retrieve`` rồi ``generate``. ``no_context_for(retrieval_debug)`` dựng câu không đủ căn
@@ -174,8 +176,9 @@ def _generate(
         return _outcome(refusal_answer(reason), result.get("answer_status"), [], llm_called=False)
     if not result.get("strong_context"):
         return _outcome(no_context_for(retrieval_debug), NO_CONTEXT, [], llm_called=False)
+    prebuilt = result.get("prebuilt_answer")
     try:
-        answer = answer_with_llm(question, contexts)
+        answer = finalize_prebuilt_answer(prebuilt, contexts) if prebuilt else answer_with_llm(question, contexts)
     except Exception as exc:  # noqa: BLE001 - lỗi LLM hiện cho admin, vết truy xuất vẫn trả về
         logger.warning("Thử câu hỏi: LLM lỗi khi sinh câu trả lời: %s", describe_error(exc))
         return {"answer": None, "answer_status": None, "sources": [], "llm_called": True, "answer_error": describe_error(exc)}
@@ -185,7 +188,7 @@ def _generate(
     if replace:
         answer = no_context_for(retrieval_debug)
     sources = public_citations(contexts) if status == ANSWERED else []
-    return _outcome(answer, status, sources, llm_called=True)
+    return _outcome(answer, status, sources, llm_called=not prebuilt)
 
 
 def _outcome(answer: str, status: str | None, sources: list[dict], *, llm_called: bool) -> dict[str, Any]:

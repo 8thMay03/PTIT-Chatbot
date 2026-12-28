@@ -69,6 +69,10 @@ def _query_effort_kwargs(llm: BaseLLMProvider, reasoning_effort: str | None) -> 
 _rejected_query_efforts: set[tuple[str, str, str]] = set()
 
 
+# Giá trị mặc định của ``effort``: lấy mức trong cấu hình lúc gọi. Khác None (= không gửi mức suy luận).
+_CONFIGURED_EFFORT = "configured"
+
+
 def generate_query_step(
     llm: BaseLLMProvider,
     messages: list[dict[str, str]],
@@ -76,13 +80,16 @@ def generate_query_step(
     max_tokens: int,
     temperature: float = 0.0,
     budget: LLMBudget | None = None,
+    effort: str | None = _CONFIGURED_EFFORT,
 ) -> str:
     """Gọi LLM cho một bước xử lý truy vấn (sửa câu, rewrite, multi-query).
 
     Gửi kèm ``settings.query_llm_reasoning_effort``; model trả 400/422 vì tham số này thì gọi
     lại một lần không kèm nó (vẫn giữ ``enable_thinking: false``) và nhớ để lần sau không gửi.
+    ``effort``: truyền tường minh khi bước gọi không theo cấu hình đó (trích quan hệ quy chế).
     """
-    effort = settings.query_llm_reasoning_effort
+    if effort == _CONFIGURED_EFFORT:
+        effort = settings.query_llm_reasoning_effort
     key = (type(llm).__name__, str(getattr(llm, "model_name", "")), effort or "")
     kwargs = _query_effort_kwargs(llm, effort)
     if key in _rejected_query_efforts:
@@ -234,6 +241,11 @@ def _normalize_answer_citations(answer: str, contexts: list[dict]) -> str:
     if is_refusal(answer, valid_ids):
         return _strip_citations(answer, keep_ids=())
     return _strip_citations(answer, keep_ids=valid_ids)
+
+
+def finalize_prebuilt_answer(answer: str, contexts: list[dict]) -> str:
+    """Chuẩn hóa trích dẫn của câu trả lời dựng sẵn như câu do LLM viết."""
+    return _normalize_answer_citations(answer, contexts)
 
 
 def _strip_citations(answer: str, keep_ids: Collection[int]) -> str:

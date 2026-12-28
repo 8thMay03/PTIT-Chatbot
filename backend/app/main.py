@@ -11,6 +11,8 @@ from app.core.config_store import load_persisted_config
 from app.core.model_profiles import load_selected_embedding_at_startup
 from app.db import init_db
 from app.embeddings import embedding_runtime
+from app.graph.client import close_graph_client
+from app.graph.sync import warm_up_in_background as warm_up_graph
 from app.ingestion import pipeline as ingestion_pipeline_module
 from app.suggestions.verifier import suggestion_verifier
 
@@ -29,10 +31,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     ingestion_pipeline_module.adopt_unsigned_vectors()
     # Chạy thử câu hỏi phổ biến ở luồng nền (SUGGESTION_CHECK_INTERVAL_SECONDS = 0 thì không chạy).
     suggestion_verifier.start()
+    # Cờ đồ thị tắt thì không mở kết nối nào.
+    warm_up_graph()
     try:
         yield
     finally:
         suggestion_verifier.stop()
+        close_graph_client()
 
 
 def create_app() -> FastAPI:

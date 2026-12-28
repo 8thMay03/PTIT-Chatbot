@@ -215,6 +215,13 @@ class _ParsedDocument:
         )
 
 
+def _schedule_graph_sync(document_ids: list[str]) -> None:
+    """Đoạn vừa thay: đồ thị tri thức (nếu bật) phải trỏ sang đoạn mới. Chạy nền, không ném lỗi."""
+    from app.graph.sync import schedule_document_sync
+
+    schedule_document_sync(document_ids)
+
+
 class IngestionPipeline:
     def __init__(
         self,
@@ -242,6 +249,7 @@ class IngestionPipeline:
 
         # The next keyword search lazily rebuilds one shared in-memory BM25 index.
         invalidate_bm25_cache()
+        _schedule_graph_sync([record.id for record in document_records])
 
         return {
             "documents": len(document_records),
@@ -600,6 +608,7 @@ class IngestionPipeline:
 
         self._replace_vectors(existing_ids, chunks_payload, embeddings)
         invalidate_bm25_cache()
+        _schedule_graph_sync([document_id])
         report(99, "Đã lập chỉ mục")
         return item
 
@@ -679,6 +688,7 @@ class IngestionPipeline:
 
         self._replace_vectors(existing_ids, chunks_payload, embeddings)
         invalidate_bm25_cache()
+        _schedule_graph_sync([item.id for item in parsed])
         return {
             "documents": len(parsed),
             "chunks": len(chunks_payload),
@@ -836,6 +846,7 @@ class IngestionPipeline:
 
     def delete_dataset(self, dataset_id: str) -> dict:
         """Xóa hẳn nhóm cùng tài liệu, đoạn, vector và file nguồn (file/vector sau commit)."""
+        from app.ingestion.jobs import NON_BLOCKING_KINDS as _NON_BLOCKING_KINDS
         from app.ingestion.jobs import parse_jobs as _parse_jobs
 
         init_db()
@@ -849,7 +860,7 @@ class IngestionPipeline:
             )
             # Job tải lên chưa có document_id nên phải tra cả theo nhóm; job nhúng không chặn.
             busy = any(
-                job.kind != "embed"
+                job.kind not in _NON_BLOCKING_KINDS
                 for job in _parse_jobs.list(dataset_id=dataset_id, active_only=True, limit=10_000)
             ) or any(_parse_jobs.active_for_document(doc_id) is not None for doc_id in doc_ids)
             if busy:

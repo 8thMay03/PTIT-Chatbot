@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas import (
     ActivateModelProfileRequest,
+    SelectGraphLLMRequest,
     SelectQueryLLMRequest,
     AdminLoginRequest,
     AdminSessionResponse,
@@ -64,6 +65,7 @@ from app.api.schemas import (
     DocumentMarkdown,
     EmbeddingStatusResponse,
     EmbedJobResult,
+    GraphJobResult,
     FullConfigResponse,
     IngestResponse,
     ListProviderModelsRequest,
@@ -101,7 +103,7 @@ from app.core.config_store import (
     reset_config as reset_stored_config,
 )
 from app.db import check_db_health, get_session, get_session_factory
-from app.db.models import Feedback, Message, User
+from app.db.models import Document, Feedback, Message, User
 from app.db.repositories import (
     DatasetConflict,
     DatasetNotFound,
@@ -168,6 +170,7 @@ from app.generation.llm import (
 from app.generation.rag_chain import ANSWERED, ERROR, NO_CONTEXT, OUT_OF_SCOPE, UserContext, rag_chain
 from app.generation.refusal import is_refusal
 from app.generation.retrieval_trace import iter_retrieval_test, run_retrieval_test
+from app.graph.sync import warm_up_in_background as warm_up_graph
 from app.guardrails import filter_safe_history, refusal_answer
 from app.ingestion import ingestion_pipeline
 from app.suggestions.answering import answer_once, no_context_answer_for, sources_with_document_info
@@ -384,7 +387,13 @@ def update_config(
             status_code=503,
             detail="Không lưu được cấu hình vào cơ sở dữ liệu; cấu hình chưa thay đổi.",
         ) from exc
-    # Mục 2.7.1: mỗi lần đổi cấu hình, xóa toàn bộ bộ nhớ đệm để số đo không lẫn cấu hình trước.
+    _clear_answer_cache_after_config_change(session)
+    warm_up_graph()
+    return _config_response(updated, read_saved_at(session))
+
+
+def _clear_answer_cache_after_config_change(session: Session) -> None:
+    """Mục 2.7.1: mỗi lần đổi cấu hình, xóa toàn bộ bộ nhớ đệm để số đo không lẫn cấu hình trước."""
     from app.cache import answer_cache
 
     try:
@@ -393,7 +402,6 @@ def update_config(
     except SQLAlchemyError:
         session.rollback()
         logger.exception("Không xóa được bộ nhớ đệm sau khi đổi cấu hình")
-    return _config_response(updated, read_saved_at(session))
 
 
 @router.post("/config/reset", response_model=FullConfigResponse, dependencies=[Depends(require_admin)])
@@ -406,6 +414,8 @@ def reset_config(session: Session = Depends(get_config_store_session)) -> FullCo
             status_code=503,
             detail="Không xoá được cấu hình đã lưu trong cơ sở dữ liệu; cấu hình chưa thay đổi.",
         ) from exc
+    # Khôi phục mặc định cũng có thể đổi cờ (ví dụ cờ đồ thị) nên câu đã lưu không còn dùng được.
+    _clear_answer_cache_after_config_change(session)
     return _config_response(reset_data, read_saved_at(session))
 
 
@@ -538,6 +548,18 @@ def select_query_llm_profile(
         session,
         lambda: model_profiles.select_query_llm(session, request.profile_id, request.reasoning_effort),
     )
+
+
+@router.post(
+    "/model-profiles/graph-llm",
+    response_model=ModelRegistryResponse,
+    dependencies=[Depends(require_admin)],
+)
+def select_graph_llm_profile(
+    request: SelectGraphLLMRequest,
+    session: Session = Depends(get_config_store_session),
+) -> ModelRegistryResponse:
+    return _run_registry_write(session, lambda: model_profiles.select_graph_llm(session, request.profile_id))
 
 
 @router.post(
@@ -1318,6 +1340,31 @@ def chunk_single_document(document_id: str) -> DocumentItem:
     return DocumentItem(**result)
 
 
+@router.post(
+    "/documents/{document_id}/graph",
+    response_model=ParseJobItem,
+    status_code=202,
+    dependencies=[Depends(require_admin)],
+)
+def sync_document_graph(document_id: str, session: Session = Depends(get_session)) -> ParseJobItem:
+    """Chạy lại việc cập nhật đồ thị tri thức cho một tài liệu (sau khi job trước lỗi)."""
+    from app.graph import sync as graph_sync
+
+    document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài liệu.")
+    if not graph_sync.graph_enabled():
+        raise HTTPException(status_code=409, detail="Các cờ đồ thị tri thức đang tắt.")
+    if not graph_sync.documents_in_graph([document_id]):
+        raise HTTPException(status_code=409, detail="Tài liệu này không dùng cho đồ thị tri thức đang bật.")
+    if not graph_sync.is_reachable():
+        raise HTTPException(status_code=503, detail="Neo4j không chạy hoặc chưa cấu hình.")
+    job = parse_jobs.enqueue_graph(document_id, label=document.file_name)
+    if job is None:
+        raise HTTPException(status_code=409, detail="Tài liệu đã có tác vụ cập nhật đồ thị đang chờ.")
+    return _parse_job_payload(job)
+
+
 @router.get("/documents/{document_id}/markdown", response_model=DocumentMarkdown, dependencies=[Depends(require_admin)])
 def get_document_markdown(document_id: str, session: Session = Depends(get_session)) -> DocumentMarkdown:
     row = get_document_with_chunk_count(session, document_id)
@@ -1746,6 +1793,8 @@ def embed_document_api(
 
 
 def _parse_job_payload(job: ParseJob) -> ParseJobItem:
+    typed_result = {"embed": EmbedJobResult, "graph": GraphJobResult}.get(job.kind)
+    result = typed_result(**job.result) if typed_result is not None and job.result else job.result
     return ParseJobItem(
         id=job.id,
         kind=job.kind,
@@ -1758,7 +1807,7 @@ def _parse_job_payload(job: ParseJob) -> ParseJobItem:
         started_at=job.started_at,
         finished_at=job.finished_at,
         error=job.error,
-        result=EmbedJobResult(**job.result) if job.kind == "embed" and job.result else job.result,
+        result=result,
         progress=job.progress,
         progress_message=job.progress_message,
     )
@@ -2271,6 +2320,9 @@ def _iter_chat_stream_events(
     elif not retrieval["strong_context"]:
         no_context = _no_context_answer_for(session_factory, retrieval["retrieval_debug"])
         stream = iter([StreamDelta(kind=CONTENT_DELTA, text=no_context)])
+    elif retrieval.get("prebuilt_answer"):
+        # Câu trả lời hệ thống đã dựng xong: không gọi LLM viết, các bước kiểm sau đó giữ nguyên.
+        stream = iter([StreamDelta(kind=CONTENT_DELTA, text=retrieval["prebuilt_answer"])])
     else:
         stream = stream_answer_deltas_with_llm(
             request.message,
